@@ -6,6 +6,7 @@ set -eu
 cd "$(dirname "$0")/.."
 folder="${1:-$HOME/.local/bin}"
 swift build -c release --product keynook
+products="$(swift build -c release --product keynook --show-bin-path)"
 mkdir -p "$folder"
-install -m 755 .build/release/keynook "$folder/keynook"
+install -m 755 "$products/keynook" "$folder/keynook"
 echo "Installed $folder/keynook"

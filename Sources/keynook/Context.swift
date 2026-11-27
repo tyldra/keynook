@@ -30,7 +30,8 @@ struct Context {
     let invoked = CommandLine.arguments.first ?? "keynook"
     if invoked.contains("/") {
       let base = URL(filePath: fileManager.currentDirectoryPath, directoryHint: .isDirectory)
-      return URL(filePath: invoked, relativeTo: base).standardizedFileURL.path
+      return URL(filePath: invoked, relativeTo: base).standardizedFileURL.path(
+        percentEncoded: false)
     }
     for directory in (variables["PATH"] ?? "").split(separator: ":") {
       let candidate = "\(directory)/\(invoked)"

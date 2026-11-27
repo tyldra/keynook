@@ -69,41 +69,56 @@ import Testing
   @Test func loginAgentRunsPublishQuietly() throws {
     let agent = LoginAgent(home: URL(filePath: "/Users/me"))
     let data = try agent.propertyList(executable: "/Users/me/.local/bin/keynook")
-    let plist = try #require(
-      try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
-    #expect(plist["Label"] as? String == "keynook.publish")
+    struct Agent: Decodable {
+      let label: String
+      let programArguments: [String]
+      let runAtLoad: Bool
+
+      enum CodingKeys: String, CodingKey {
+        case label = "Label"
+        case programArguments = "ProgramArguments"
+        case runAtLoad = "RunAtLoad"
+      }
+    }
+    let plist = try PropertyListDecoder().decode(Agent.self, from: data)
+    #expect(plist.label == "keynook.publish")
+    #expect(plist.programArguments == ["/Users/me/.local/bin/keynook", "publish", "--quiet"])
+    #expect(plist.runAtLoad)
     #expect(
-      plist["ProgramArguments"] as? [String] == [
-        "/Users/me/.local/bin/keynook", "publish", "--quiet",
-      ])
-    #expect(plist["RunAtLoad"] as? Bool == true)
-    #expect(agent.plistFile.path == "/Users/me/Library/LaunchAgents/keynook.publish.plist")
+      agent.plistFile.path(percentEncoded: false)
+        == "/Users/me/Library/LaunchAgents/keynook.publish.plist")
   }
 
   @Test func environmentPicksTheConfigFolder() {
     let home = URL(filePath: "/Users/me")
     #expect(
-      KeynookEnvironment(variables: [:], home: home).registryFile.path
+      KeynookEnvironment(variables: [:], home: home).registryFile.path(percentEncoded: false)
         == "/Users/me/.config/keynook/keys")
     #expect(
-      KeynookEnvironment(variables: ["XDG_CONFIG_HOME": "/x"], home: home).registryFile.path
+      KeynookEnvironment(variables: ["XDG_CONFIG_HOME": "/x"], home: home).registryFile.path(
+        percentEncoded: false)
         == "/x/keynook/keys")
     let custom = KeynookEnvironment(
       variables: ["KEYNOOK_CONFIG_DIR": "/tmp/k", "KEYNOOK_SERVICE_PREFIX": "test"], home: home)
-    #expect(custom.registryFile.path == "/tmp/k/keys")
+    #expect(custom.registryFile.path(percentEncoded: false) == "/tmp/k/keys")
     #expect(custom.servicePrefix == "test")
     #expect(
       custom.display(home.appending(path: ".config/keynook/keys")) == "~/.config/keynook/keys")
+    // The real home folder comes as a folder URL, whose path ends in "/".
+    let folderHome = URL(filePath: "/Users/me", directoryHint: .isDirectory)
+    #expect(
+      KeynookEnvironment(variables: [:], home: folderHome).display(
+        folderHome.appending(path: ".config/keynook/keys")) == "~/.config/keynook/keys")
   }
 }
 
 @Suite struct ShellIntegrationTests {
   /// A stand-in keynook that prints one export for `env` and records each call.
   func fakeKeynook(in directory: URL) throws -> String {
-    let path = directory.appending(path: "keynook").path
+    let path = directory.appending(path: "keynook").path(percentEncoded: false)
     let script = """
       #!/bin/sh
-      echo call >> '\(directory.path)/calls'
+      echo call >> '\(directory.path(percentEncoded: false))/calls'
       [ "$1" = env ] && printf '%s\\n' "export FAKE_KEY='loaded value'"
       exit 0
       """

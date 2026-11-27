@@ -1,4 +1,5 @@
-import ArgumentParser
+// Public because Keynook adds ExpressibleByArgument conformances to public KeynookCore types.
+public import ArgumentParser
 import Foundation
 import KeynookCore
 
@@ -169,7 +170,7 @@ struct Import: ParsableCommand {
   func run() throws {
     let context = Context.current()
     let file = URL(filePath: (registry as NSString).expandingTildeInPath)
-    guard FileManager.default.fileExists(atPath: file.path) else {
+    guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
       throw KeynookError(
         "Couldn't find apienv's key list at \(registry).", hint: "Point to it with --registry.")
     }

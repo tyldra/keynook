@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 /// Where key values live.
 public protocol SecretStore: Sendable {

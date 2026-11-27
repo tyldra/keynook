@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 /// The list of key names Keynook manages, one per line, in `~/.config/keynook/keys`.
 ///
@@ -32,7 +32,8 @@ public struct Registry: Sendable {
     } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
       return Contents(names: [], problems: [])
     } catch {
-      throw KeynookError("Couldn't read \(file.path): \(error.localizedDescription)")
+      throw KeynookError(
+        "Couldn't read \(file.path(percentEncoded: false)): \(error.localizedDescription)")
     }
     return Self.parse(text)
   }
@@ -46,10 +47,13 @@ public struct Registry: Sendable {
         at: directory, withIntermediateDirectories: true,
         attributes: [.posixPermissions: 0o700])
     } catch {
-      throw KeynookError("Couldn't create \(directory.path): \(error.localizedDescription)")
+      throw KeynookError(
+        "Couldn't create \(directory.path(percentEncoded: false)): \(error.localizedDescription)")
     }
-    let lockPath = directory.appending(path: ".\(file.lastPathComponent).lock").path
-    let lock = open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    let lockPath = directory.appending(path: ".\(file.lastPathComponent).lock").path(
+      percentEncoded: false)
+    // SAFETY: open copies the path string for the call; the descriptor is closed by the defer.
+    let lock = unsafe open(lockPath, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
     guard lock >= 0 else { throw KeynookError("Couldn't open \(lockPath): \(Self.lastErrno)") }
     defer { close(lock) }
     guard flock(lock, LOCK_EX) == 0 else {
@@ -60,7 +64,7 @@ public struct Registry: Sendable {
     guard contents.problems.isEmpty else {
       let lines = contents.problems.map(\.description).joined(separator: "; ")
       throw KeynookError(
-        "\(file.path) has lines Keynook can't read (\(lines)).",
+        "\(file.path(percentEncoded: false)) has lines Keynook can't read (\(lines)).",
         hint: "Fix or delete those lines, then try again.")
     }
     let before = contents.names
@@ -69,9 +73,10 @@ public struct Registry: Sendable {
       do {
         try Data(Self.render(contents.names).utf8).write(to: file, options: .atomic)
         try FileManager.default.setAttributes(
-          [.posixPermissions: 0o600], ofItemAtPath: file.path)
+          [.posixPermissions: 0o600], ofItemAtPath: file.path(percentEncoded: false))
       } catch {
-        throw KeynookError("Couldn't save \(file.path): \(error.localizedDescription)")
+        throw KeynookError(
+          "Couldn't save \(file.path(percentEncoded: false)): \(error.localizedDescription)")
       }
     }
     return output
@@ -103,5 +108,5 @@ public struct Registry: Sendable {
     return header + names.map { "\($0.rawValue)\n" }.joined()
   }
 
-  private static var lastErrno: String { String(cString: strerror(errno)) }
+  private static var lastErrno: String { lastSystemErrorMessage }
 }

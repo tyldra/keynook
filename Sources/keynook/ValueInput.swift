@@ -19,7 +19,12 @@ struct ValueInput: ParsableArguments {
       }
       raw = text
     } else if !Terminal.isTerminal(STDIN_FILENO) {
-      raw = String(decoding: FileHandle.standardInput.readDataToEndOfFile(), as: UTF8.self)
+      do {
+        raw = String(decoding: try FileHandle.standardInput.readToEnd() ?? Data(), as: UTF8.self)
+      } catch {
+        throw KeynookError(
+          "Couldn't read the value from standard input: \(error.localizedDescription)")
+      }
     } else {
       raw = try Terminal.readHidden(prompt: "Value for \(name) (hidden): ")
       if raw.utf8.count >= Self.terminalLineLimit {

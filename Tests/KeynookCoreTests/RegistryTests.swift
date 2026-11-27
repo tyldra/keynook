@@ -23,8 +23,9 @@ import Testing
     try registry.update { $0 += [name("B_KEY"), name("A_KEY")] }
     #expect(try registry.load().names == [name("B_KEY"), name("A_KEY")])
     let manager = FileManager.default
-    let folder = try manager.attributesOfItem(atPath: file.deletingLastPathComponent().path)
-    let saved = try manager.attributesOfItem(atPath: file.path)
+    let folder = try manager.attributesOfItem(
+      atPath: file.deletingLastPathComponent().path(percentEncoded: false))
+    let saved = try manager.attributesOfItem(atPath: file.path(percentEncoded: false))
     #expect(folder[.posixPermissions] as? Int == 0o700)
     #expect(saved[.posixPermissions] as? Int == 0o600)
   }

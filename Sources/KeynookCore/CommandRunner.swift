@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 import Synchronization
 
 /// The result of a finished child process.
@@ -54,7 +54,9 @@ public struct SystemCommandRunner: CommandRunner {
     let errorReader = errors.fileHandleForReading
     let drained = DispatchSemaphore(value: 0)
     Thread.detachNewThread {
-      collected.store(errorReader.readDataToEndOfFile())
+      // Only diagnostic text is lost if stderr can't be read; the exit status still reports
+      // the failure.
+      collected.store((try? errorReader.readToEnd()) ?? Data())
       drained.signal()
     }
     if let feed, let input {
@@ -64,10 +66,15 @@ public struct SystemCommandRunner: CommandRunner {
       try? writer.write(contentsOf: input)
       try? writer.close()
     }
-    let stdout = output.fileHandleForReading.readDataToEndOfFile()
+    let stdout = Result { try output.fileHandleForReading.readToEnd() ?? Data() }
     process.waitUntilExit()
     drained.wait()
-    return ProcessResult(status: process.terminationStatus, stdout: stdout, stderr: collected.data)
+    switch stdout {
+    case .success(let data):
+      return ProcessResult(status: process.terminationStatus, stdout: data, stderr: collected.data)
+    case .failure(let error):
+      throw KeynookError("Couldn't read the output of \(executable): \(error.localizedDescription)")
+    }
   }
 }
 

@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 /// A launchd agent that runs `keynook publish` at each login, so apps opened afterwards
 /// get every key in their environment.
@@ -24,7 +24,7 @@ public struct LoginAgent: Sendable {
       "ProgramArguments": [executable, "publish", "--quiet"],
       "RunAtLoad": true,
       "ProcessType": "Background",
-      "StandardErrorPath": logFile.path,
+      "StandardErrorPath": logFile.path(percentEncoded: false),
     ]
     return try PropertyListSerialization.data(fromPropertyList: plist, format: .xml, options: 0)
   }
@@ -39,7 +39,8 @@ public struct LoginAgent: Sendable {
         at: logFile.deletingLastPathComponent(), withIntermediateDirectories: true)
       try propertyList(executable: executable).write(to: plistFile, options: .atomic)
     } catch {
-      throw KeynookError("Couldn't write \(plistFile.path): \(error.localizedDescription)")
+      throw KeynookError(
+        "Couldn't write \(plistFile.path(percentEncoded: false)): \(error.localizedDescription)")
     }
     // Unload an earlier copy first; it fails harmlessly when none is loaded.
     _ = try runner.run(Self.tool, ["bootout", "\(domain)/\(Self.label)"], input: nil)
@@ -47,7 +48,8 @@ public struct LoginAgent: Sendable {
     // launchd can take a moment to finish unloading, and refuses to load the same label until
     // it has, so try a few times.
     for attempt in 1...5 {
-      result = try runner.run(Self.tool, ["bootstrap", domain, plistFile.path], input: nil)
+      result = try runner.run(
+        Self.tool, ["bootstrap", domain, plistFile.path(percentEncoded: false)], input: nil)
       if result.status == 0 { return }
       if attempt < 5 { usleep(200_000) }
     }
@@ -57,23 +59,37 @@ public struct LoginAgent: Sendable {
   /// Unloads and deletes the agent. Returns false when it wasn't installed.
   public func uninstall() throws -> Bool {
     _ = try runner.run(Self.tool, ["bootout", "\(domain)/\(Self.label)"], input: nil)
-    guard FileManager.default.fileExists(atPath: plistFile.path) else { return false }
+    guard FileManager.default.fileExists(atPath: plistFile.path(percentEncoded: false)) else {
+      return false
+    }
     do {
       try FileManager.default.removeItem(at: plistFile)
     } catch {
-      throw KeynookError("Couldn't delete \(plistFile.path): \(error.localizedDescription)")
+      throw KeynookError(
+        "Couldn't delete \(plistFile.path(percentEncoded: false)): \(error.localizedDescription)")
     }
     return true
   }
 
   public func status() -> AgentStatus {
     guard let data = try? Data(contentsOf: plistFile) else { return .notInstalled }
-    let plist = try? PropertyListSerialization.propertyList(from: data, format: nil)
-    let program = ((plist as? [String: Any])?["ProgramArguments"] as? [String])?.first
+    // An unreadable plist still counts as installed, with an unknown program, so doctor
+    // reports it instead of offering to install a second agent.
+    let program = (try? PropertyListDecoder().decode(InstalledPlist.self, from: data))?
+      .programArguments?.first
     // Only the exit status is used: launchctl's output for a service can include the
     // environment it runs with, which holds every published key.
     let listed = try? runner.run(Self.tool, ["list", Self.label], input: nil)
     return .installed(program: program, loaded: listed?.status == 0)
+  }
+}
+
+/// The part of an installed agent's plist that `status` reads.
+private struct InstalledPlist: Decodable {
+  let programArguments: [String]?
+
+  enum CodingKeys: String, CodingKey {
+    case programArguments = "ProgramArguments"
   }
 }
 

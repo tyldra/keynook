@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 /// Where Keynook keeps its files, and the settings tests and other setups can override.
 public struct KeynookEnvironment: Sendable {
@@ -27,8 +27,10 @@ public struct KeynookEnvironment: Sendable {
 
   /// Shortens a path under the home folder to `~/...` for display.
   public func display(_ url: URL) -> String {
-    let path = url.path
-    let homePath = home.path
+    let path = url.path(percentEncoded: false)
+    // A folder URL's path ends in "/", which would stop the prefix test below from matching.
+    var homePath = home.path(percentEncoded: false)
+    while homePath.count > 1 && homePath.hasSuffix("/") { homePath.removeLast() }
     guard path.hasPrefix(homePath + "/") else { return path }
     return "~" + path.dropFirst(homePath.count)
   }

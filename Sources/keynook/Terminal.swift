@@ -28,8 +28,9 @@ enum Terminal {
   /// A line for the person running keynook, on stderr.
   static func say(_ text: String) {
     // Print what stdout holds first, so a message lands after the lines above it.
-    fflush(stdout)
-    fputs(text + "\n", stderr)
+    // SAFETY: stdout is the C library's own stream, valid for the life of the process.
+    _ = unsafe fflush(stdout)
+    writeError(text + "\n")
   }
 
   static func warn(_ text: String) {
@@ -39,8 +40,10 @@ enum Terminal {
   /// Reads a line from the terminal without echoing it.
   static func readHidden(prompt: String) throws -> String {
     var buffer = [CChar](repeating: 0, count: 4096)
-    defer { _ = memset_s(&buffer, buffer.count, 0, buffer.count) }
-    guard readpassphrase(prompt, &buffer, buffer.count, RPP_REQUIRE_TTY) != nil else {
+    // SAFETY: both calls get the array's own storage and its exact length, and
+    // readpassphrase writes at most that many bytes, ending with a NUL.
+    defer { _ = unsafe memset_s(&buffer, buffer.count, 0, buffer.count) }
+    guard unsafe readpassphrase(prompt, &buffer, buffer.count, RPP_REQUIRE_TTY) != nil else {
       say("Cancelled.")
       throw ExitCode.failure
     }
@@ -48,9 +51,15 @@ enum Terminal {
     return String(decoding: bytes, as: UTF8.self)
   }
 
+  /// Writes to stderr without buffering. A failed write to a closed stderr has nowhere to be
+  /// reported, so it is dropped.
+  private static func writeError(_ text: String) {
+    try? FileHandle.standardError.write(contentsOf: Data(text.utf8))
+  }
+
   /// Asks a yes-or-no question on the terminal; anything but yes is no.
   static func confirm(_ question: String) -> Bool {
-    fputs("\(question) [y/N] ", stderr)
+    writeError("\(question) [y/N] ")
     guard let answer = readLine() else { return false }
     return ["y", "yes"].contains(answer.trimmingCharacters(in: .whitespaces).lowercased())
   }

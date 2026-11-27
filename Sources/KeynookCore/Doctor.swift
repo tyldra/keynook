@@ -1,4 +1,4 @@
-import Foundation
+public import Foundation
 
 /// One finding from `keynook doctor`.
 public struct DoctorCheck: Sendable, Equatable {
@@ -185,7 +185,9 @@ public struct Doctor: Sendable {
   }
 
   private func apienv() -> DoctorCheck? {
-    let present = apienvFiles.filter { FileManager.default.fileExists(atPath: $0.path) }
+    let present = apienvFiles.filter {
+      FileManager.default.fileExists(atPath: $0.path(percentEncoded: false))
+    }
     guard !present.isEmpty else { return nil }
     let files = present.map(environment.display).joined(separator: ", ")
     return DoctorCheck(

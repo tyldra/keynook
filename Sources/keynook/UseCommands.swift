@@ -1,5 +1,6 @@
 import AppKit
-import ArgumentParser
+// Public because Keynook adds ExpressibleByArgument conformances to public KeynookCore types.
+public import ArgumentParser
 import Foundation
 import KeynookCore
 
@@ -140,15 +141,22 @@ struct Run: ParsableCommand {
     for name in names { try vault.requireRegistered(name) }
     for lookup in vault.lookUp(names) {
       switch lookup.result {
-      case .found(let value): setenv(lookup.name.rawValue, value.exposed, 1)
+      case .found(let value):
+        // SAFETY: setenv copies both strings into the environment.
+        guard unsafe setenv(lookup.name.rawValue, value.exposed, 1) == 0 else {
+          throw KeynookError(
+            "Couldn't pass \(lookup.name) to the command: \(lastSystemErrorMessage)")
+        }
       case .missing: Terminal.warn("\(lookup.name) has no value in the Keychain; not passed.")
       case .failed(let error): throw error
       }
     }
-    let argv = arguments.map { strdup($0) } + [nil]
-    execvp(program, argv)
+    // SAFETY: each strdup copy stays alive until execvp replaces the process; on failure the
+    // process exits right after, so the copies are never freed and never dangle.
+    let argv = unsafe arguments.map { unsafe strdup($0) } + [nil]
+    _ = unsafe execvp(program, argv)
     // execvp only returns on failure.
-    let reason = String(cString: strerror(errno))
+    let reason = lastSystemErrorMessage
     Terminal.say("keynook: couldn't run \(program): \(reason)")
     throw ExitCode(errno == ENOENT ? 127 : 126)
   }

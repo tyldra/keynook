@@ -39,7 +39,7 @@ import Testing
     let value = secret("sk-very-secret-value-1234")
     #expect("\(value)" == "<secret>")
     #expect(String(reflecting: value) == "<secret>")
-    #expect(!"\([value])".contains("very-secret"))
+    #expect("\([value])".contains("very-secret") == false)
   }
 
   @Test func hintShowsTheEndOnlyForLongValues() {
