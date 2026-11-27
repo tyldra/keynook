@@ -1,0 +1,149 @@
+import Foundation
+import Testing
+
+@testable import KeynookCore
+
+@Suite struct OutputTests {
+  static let tricky = #"it's "quoted" $HOME ${PATH} `id` \n back\slash ключ ✓"#
+
+  @Test(arguments: ["/bin/zsh", "/bin/bash", "/bin/sh"])
+  func shExportsRoundTripThroughTheShell(_ shell: String) throws {
+    let script = EnvFormat.sh.render([(name("TRICKY"), secret(Self.tricky))])
+    let output = try runShell(shell, script + #"printf '%s' "$TRICKY""#)
+    #expect(output == Self.tricky)
+  }
+
+  @Test func dotenvQuotesValuesWithSingleQuotes() {
+    #expect(EnvFormat.dotenv.render([(name("A"), secret("plain $x"))]) == "A='plain $x'\n")
+    #expect(EnvFormat.dotenvQuoted(#"it's "x" $y \z"#) == #""it's \"x\" \$y \\z""#)
+  }
+
+  @Test func jsonHoldsEveryValue() throws {
+    let text = EnvFormat.json.render([(name("B"), secret("2")), (name("A"), secret(Self.tricky))])
+    let decoded = try JSONDecoder().decode([String: String].self, from: Data(text.utf8))
+    #expect(decoded == ["A": Self.tricky, "B": "2"])
+  }
+
+  @Test func keychainQuotingEscapesQuotesAndBackslashes() {
+    #expect(KeychainStore.quoted(#"a "b" \c"#) == #""a \"b\" \\c""#)
+  }
+
+  @Test func readsPasswordsInBothOfSecuritysFormats() {
+    #expect(KeychainStore.password(inFindOutput: #"password: "plain""#) == "plain")
+    #expect(KeychainStore.password(inFindOutput: #"password: "trailing """#) == #"trailing ""#)
+    #expect(KeychainStore.password(inFindOutput: "password: 0xD0BAD0BBD18ED187") == "ключ")
+    #expect(
+      KeychainStore.password(inFindOutput: #"password: 0x6974277320227122205C62  "it's "q" \134b""#)
+        == #"it's "q" \b"#)
+    #expect(KeychainStore.password(inFindOutput: "nothing here") == nil)
+  }
+
+  @Test func readsKeynookItemsFromAKeychainDump() {
+    let dump = """
+      keychain: "/Users/me/Library/Keychains/login.keychain-db"
+      class: "genp"
+      attributes:
+          "acct"<blob>="me"
+          "svce"<blob>="keynook.GH_TOKEN"
+      keychain: "/Users/me/Library/Keychains/login.keychain-db"
+      class: "genp"
+      attributes:
+          "acct"<blob>="someone-else"
+          "svce"<blob>="keynook.OTHER"
+      keychain: "/Users/me/Library/Keychains/login.keychain-db"
+      class: "genp"
+      attributes:
+          "acct"<blob>="me"
+          "svce"<blob>="keynookish.NOPE"
+      keychain: "/Users/me/Library/Keychains/login.keychain-db"
+      class: "genp"
+      attributes:
+          "acct"<blob>="me"
+          "svce"<blob>="keynook.EXA_API_KEY"
+      """
+    #expect(
+      KeychainStore.serviceNames(inDump: dump, prefix: "keynook", account: "me")
+        == ["GH_TOKEN", "EXA_API_KEY"])
+  }
+
+  @Test func loginAgentRunsPublishQuietly() throws {
+    let agent = LoginAgent(home: URL(filePath: "/Users/me"))
+    let data = try agent.propertyList(executable: "/Users/me/.local/bin/keynook")
+    let plist = try #require(
+      try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
+    #expect(plist["Label"] as? String == "keynook.publish")
+    #expect(
+      plist["ProgramArguments"] as? [String] == [
+        "/Users/me/.local/bin/keynook", "publish", "--quiet",
+      ])
+    #expect(plist["RunAtLoad"] as? Bool == true)
+    #expect(agent.plistFile.path == "/Users/me/Library/LaunchAgents/keynook.publish.plist")
+  }
+
+  @Test func environmentPicksTheConfigFolder() {
+    let home = URL(filePath: "/Users/me")
+    #expect(
+      KeynookEnvironment(variables: [:], home: home).registryFile.path
+        == "/Users/me/.config/keynook/keys")
+    #expect(
+      KeynookEnvironment(variables: ["XDG_CONFIG_HOME": "/x"], home: home).registryFile.path
+        == "/x/keynook/keys")
+    let custom = KeynookEnvironment(
+      variables: ["KEYNOOK_CONFIG_DIR": "/tmp/k", "KEYNOOK_SERVICE_PREFIX": "test"], home: home)
+    #expect(custom.registryFile.path == "/tmp/k/keys")
+    #expect(custom.servicePrefix == "test")
+    #expect(
+      custom.display(home.appending(path: ".config/keynook/keys")) == "~/.config/keynook/keys")
+  }
+}
+
+@Suite struct ShellIntegrationTests {
+  /// A stand-in keynook that prints one export for `env` and records each call.
+  func fakeKeynook(in directory: URL) throws -> String {
+    let path = directory.appending(path: "keynook").path
+    let script = """
+      #!/bin/sh
+      echo call >> '\(directory.path)/calls'
+      [ "$1" = env ] && printf '%s\\n' "export FAKE_KEY='loaded value'"
+      exit 0
+      """
+    try script.write(toFile: path, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+    return path
+  }
+
+  @Test(arguments: Shell.allCases)
+  func isValidShellSyntax(_ shell: Shell) throws {
+    let script = shell.integration(executable: "/opt/it's here/keynook")
+    _ = try runShell("/bin/\(shell.rawValue)", "set -n\n" + script)
+  }
+
+  @Test func zshLoadsKeysOnceBeforeTheFirstCommand() throws {
+    let directory = try TemporaryDirectory()
+    let fake = try fakeKeynook(in: directory.url)
+    let output = try runShell(
+      "/bin/zsh",
+      Shell.zsh.integration(executable: fake) + """
+        print -r -- "before:${FAKE_KEY-unset}"
+        _keynook_load; _keynook_load
+        print -r -- "after:$FAKE_KEY"
+        """)
+    #expect(output == "before:unset\nafter:loaded value\n")
+    let calls = try String(contentsOf: directory.url.appending(path: "calls"), encoding: .utf8)
+    #expect(calls == "call\n")
+  }
+
+  @Test(arguments: Shell.allCases)
+  func removeUnsetsTheKeyInTheShell(_ shell: Shell) throws {
+    let directory = try TemporaryDirectory()
+    let fake = try fakeKeynook(in: directory.url)
+    let output = try runShell(
+      "/bin/\(shell.rawValue)",
+      shell.integration(executable: fake) + """
+        export GONE_KEY=still-here
+        keynook remove --yes GONE_KEY
+        echo "gone:${GONE_KEY-unset} fake:$FAKE_KEY"
+        """)
+    #expect(output == "gone:unset fake:loaded value\n")
+  }
+}

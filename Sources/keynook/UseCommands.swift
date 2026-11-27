@@ -1,0 +1,200 @@
+import AppKit
+import ArgumentParser
+import Foundation
+import KeynookCore
+
+/// Stops a value from reaching the terminal's scrollback unless the person asked for it.
+private func requireSafeOutput(reveal: Bool, example: String) throws {
+  guard reveal || !Terminal.isTerminal(STDOUT_FILENO) else {
+    throw KeynookError(
+      "Keynook doesn't print secrets to the terminal unless you ask.",
+      hint: "Use it in a pipe or $(\(example)), or add --reveal to show it here.")
+  }
+}
+
+struct Get: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Print one key's value, for scripts: $(keynook get NAME).")
+
+  @Argument(help: "The key to print.", completion: .custom(completeKeyNames))
+  var name: String
+
+  @Flag(help: "Print the value even when the output is the terminal.")
+  var reveal = false
+
+  func run() throws {
+    let name = try keyName(name)
+    try requireSafeOutput(reveal: reveal, example: "keynook get \(name)")
+    print(try Context.current().vault.value(of: name).exposed)
+  }
+}
+
+struct Copy: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Copy a key's value to the clipboard, and clear it again after a while.",
+    discussion: """
+      The copy is marked as concealed, so clipboard managers that honour the marker don't keep \
+      it in their history.
+      """)
+
+  @Argument(help: "The key to copy.", completion: .custom(completeKeyNames))
+  var name: String
+
+  @Option(help: "Seconds until the clipboard is cleared; 0 leaves it.")
+  var clearAfter = 45
+
+  func validate() throws {
+    guard clearAfter >= 0 else { throw ValidationError("--clear-after can't be negative.") }
+  }
+
+  func run() throws {
+    let name = try keyName(name)
+    let context = Context.current()
+    let value = try context.vault.value(of: name)
+    let changeCount = Clipboard.copyConcealed(value.exposed)
+    guard clearAfter > 0 else {
+      Terminal.say("Copied \(name).")
+      return
+    }
+    try Clipboard.scheduleClear(
+      executable: context.executable, changeCount: changeCount, after: clearAfter)
+    Terminal.say("Copied \(name). The clipboard clears in \(clearAfter) seconds.")
+  }
+}
+
+/// Runs after `copy` exits and clears the clipboard, unless something else was copied since.
+struct ClearClipboard: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    commandName: "__clear-clipboard", shouldDisplay: false)
+
+  @Option var changeCount: Int
+  @Option var after: Int
+
+  func run() throws {
+    // Closing the terminal shouldn't leave the value on the clipboard.
+    signal(SIGHUP, SIG_IGN)
+    sleep(UInt32(max(after, 0)))
+    let pasteboard = NSPasteboard.general
+    if pasteboard.changeCount == changeCount { pasteboard.clearContents() }
+  }
+}
+
+enum Clipboard {
+  /// The marker clipboard managers read to leave an item out of their history
+  /// (nspasteboard.org).
+  private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+
+  /// Copies `text` and returns the clipboard's change count after the copy.
+  static func copyConcealed(_ text: String) -> Int {
+    let pasteboard = NSPasteboard.general
+    pasteboard.declareTypes([.string, concealed], owner: nil)
+    pasteboard.setString(text, forType: .string)
+    pasteboard.setString("", forType: concealed)
+    return pasteboard.changeCount
+  }
+
+  static func scheduleClear(executable: String, changeCount: Int, after seconds: Int) throws {
+    let process = Process()
+    process.executableURL = URL(filePath: executable)
+    process.arguments = [
+      "__clear-clipboard", "--change-count", String(changeCount), "--after", String(seconds),
+    ]
+    process.standardInput = FileHandle.nullDevice
+    process.standardOutput = FileHandle.nullDevice
+    process.standardError = FileHandle.nullDevice
+    do {
+      try process.run()
+    } catch {
+      throw KeynookError(
+        "Copied, but couldn't schedule clearing the clipboard: \(error.localizedDescription)")
+    }
+  }
+}
+
+struct Run: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Run one command with your keys in its environment.",
+    discussion: """
+      Keynook reads the keys from the Keychain as the command starts, so it gets the current \
+      values even where no shell loaded them, like cron jobs and editor tasks.
+
+        keynook run -- npm start
+        keynook run --only OPENAI_API_KEY -- python app.py
+      """)
+
+  @Option(
+    name: .customLong("only"), help: "Pass only this key. Repeat it for more.",
+    completion: .custom(completeKeyNames))
+  var only: [String] = []
+
+  @Argument(parsing: .captureForPassthrough, help: "The command and its arguments, after --.")
+  var command: [String] = []
+
+  func run() throws {
+    let arguments = command.first == "--" ? Array(command.dropFirst()) : command
+    guard let program = arguments.first else {
+      throw ValidationError("Name a command to run, like: keynook run -- npm start")
+    }
+    let vault = Context.current().vault
+    let names = only.isEmpty ? try vault.names() : try only.map(keyName)
+    for name in names { try vault.requireRegistered(name) }
+    for lookup in vault.lookUp(names) {
+      switch lookup.result {
+      case .found(let value): setenv(lookup.name.rawValue, value.exposed, 1)
+      case .missing: Terminal.warn("\(lookup.name) has no value in the Keychain; not passed.")
+      case .failed(let error): throw error
+      }
+    }
+    let argv = arguments.map { strdup($0) } + [nil]
+    execvp(program, argv)
+    // execvp only returns on failure.
+    let reason = String(cString: strerror(errno))
+    Terminal.say("keynook: couldn't run \(program): \(reason)")
+    throw ExitCode(errno == ENOENT ? 127 : 126)
+  }
+}
+
+extension EnvFormat: ExpressibleByArgument {}
+
+struct Env: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Write your keys as shell exports, a .env file or JSON.",
+    discussion: """
+      eval "$(keynook env)" loads them into the current shell; keynook env --format dotenv > .env \
+      writes a file. A key with no value is left out with a warning, and the exit status is 1.
+      """)
+
+  @Option(help: "sh, dotenv or json.")
+  var format: EnvFormat = .sh
+
+  @Option(
+    name: .customLong("only"), help: "Write only this key. Repeat it for more.",
+    completion: .custom(completeKeyNames))
+  var only: [String] = []
+
+  @Flag(help: "Write to the terminal too.")
+  var reveal = false
+
+  func run() throws {
+    try requireSafeOutput(reveal: reveal, example: "keynook env")
+    let vault = Context.current().vault
+    let names = only.isEmpty ? try vault.names() : try only.map(keyName)
+    for name in names { try vault.requireRegistered(name) }
+    var entries: [(name: KeyName, value: SecretValue)] = []
+    var complete = true
+    for lookup in vault.lookUp(names) {
+      switch lookup.result {
+      case .found(let value):
+        entries.append((lookup.name, value))
+      case .missing:
+        complete = false
+        Terminal.warn("\(lookup.name) has no value in the Keychain; left out.")
+      case .failed(let error):
+        complete = false
+        Terminal.warn(error.message)
+      }
+    }
+    print(format.render(entries), terminator: "")
+    if !complete { throw ExitCode.failure }
+  }
+}
