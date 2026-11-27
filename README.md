@@ -1,6 +1,30 @@
-# Keynook
+<h1 align="center">Keynook</h1>
+
+<p align="center">
+  <strong>API key manager for the Mac terminal, backed by the login Keychain</strong>
+</p>
+
+<p align="center">
+  <a href="https://github.com/tyldra/keynook/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tyldra/keynook/actions/workflows/ci.yml/badge.svg?branch=main"></a>
+  <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
+  <img alt="macOS 15 or later" src="https://img.shields.io/badge/macOS-15%2B-black.svg?logo=apple">
+</p>
+
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#commands">Commands</a> ·
+  <a href="#how-it-works">How it works</a> ·
+  <a href="CHANGELOG.md">Changelog</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
+
+---
 
 Keynook keeps your API keys in the macOS login Keychain and gives them to the programs that need them: every shell, every app you open, and single commands. The values never sit in a dotfile, and Keynook doesn't print one unless you ask.
+
+> [!IMPORTANT]
+> Keynook has no release yet. Build and install it from source as shown below; everything in this README works today.
 
 ```sh
 keynook add OPENAI_API_KEY        # asks for the value, typing hidden
@@ -15,21 +39,21 @@ OPENAI_API_KEY     …T3bk, 164 characters  in apps
 
 ## Install
 
-Keynook needs macOS 15 or later and Swift 6.2 or later.
+You need macOS 15 or later and Xcode 27 (Swift 6.4) or later.
 
 ```sh
-./scripts/install.sh              # from this folder: builds keynook, copies it to ~/.local/bin
+git clone https://github.com/tyldra/keynook.git
+cd keynook
+./scripts/install.sh              # builds keynook and copies it to ~/.local/bin
 ```
 
-Then connect it to your shell and to apps:
+Make sure `~/.local/bin` is on your `PATH` (or pass another folder to `install.sh`), then connect Keynook to your shell and to apps:
 
 ```sh
 echo 'eval "$(keynook init zsh)"' >> ~/.zshrc   # bash: keynook init bash in ~/.bashrc
 keynook agent install                           # publishes your keys at each login
 keynook doctor                                  # checks every step
 ```
-
-Coming from apienv? `keynook import apienv --dry-run` lists what it would copy, and `keynook import apienv` copies it. apienv's own files and Keychain items stay as they are until you remove apienv.
 
 ## Commands
 
@@ -65,8 +89,20 @@ Keynook keeps keys out of dotfiles, shell history, scrollback and screenshots of
 ## Development
 
 ```sh
-./scripts/check.sh                              # format check, build, tests
-KEYNOOK_KEYCHAIN_TESTS=1 ./scripts/check.sh     # also the real-Keychain test
+./scripts/check.sh                              # format, lint, build, tests, scripts and workflows
+KEYNOOK_KEYCHAIN_TESTS=1 ./scripts/check.sh     # also the test that uses the real login Keychain
 ```
 
-`KEYNOOK_CONFIG_DIR` and `KEYNOOK_SERVICE_PREFIX` point Keynook at another registry and another set of Keychain items, which keeps experiments away from your real keys.
+`KEYNOOK_CONFIG_DIR` and `KEYNOOK_SERVICE_PREFIX` point Keynook at another registry and another set of Keychain items, which keeps experiments away from your real keys. [CONTRIBUTING.md](CONTRIBUTING.md) has the full workflow.
+
+## Contributing
+
+Contributions are welcome: open an issue first, then a pull request that names it. Read [CONTRIBUTING.md](CONTRIBUTING.md) and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## Security
+
+Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md), including anything that could expose a key. Do not open public issues for security problems.
+
+## License
+
+Licensed under Apache-2.0; see [LICENSE](LICENSE). Copyright 2026 Yogesh Prasad.
