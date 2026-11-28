@@ -24,6 +24,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- **Keynook tells you when a new version is out, and can install it.** It checks GitHub at most once an hour, in the background, and says so once a day after a command you type, or when the screen opens. `keynook update` installs it, with `brew upgrade` for a Homebrew install or a download checked against its checksum, signature and version otherwise, and `keynook update --auto on` lets the login agent install new versions at each login. `KEYNOOK_NO_UPDATE_CHECK=1` turns checking off. ([#18](https://github.com/tyldra/keynook/pull/18))
+
 ### Changed
 
 - **Release notes credit everyone behind a change.** Whoever wrote a change, reported the issue it fixes or co-wrote it is named in the notes and listed under Contributors on the release, and a release can't go out while one of them is missing. Only real work earns a credit: a merge of the main branch or a one-line touch-up doesn't. ([#16](https://github.com/tyldra/keynook/pull/16), [#17](https://github.com/tyldra/keynook/pull/17))

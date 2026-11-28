@@ -39,6 +39,7 @@ struct UI: ParsableCommand {
         }
       },
       published: { context.recordAccess(.publish, keys: $0) })
-    try KeynookUI.run(services: services)
+    Updates.checkInBackground(executable: context.executable)
+    try KeynookUI.run(services: services, announcement: Updates.notice())
   }
 }

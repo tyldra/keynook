@@ -123,6 +123,7 @@ The search box sits above the list: press `/` and type to filter. Move with the 
 | `keynook env` | Write the keys as shell exports, `--format dotenv` or `--format json` |
 | `keynook publish` | Give apps you open next exactly the keys whose scope includes apps |
 | `keynook doctor` | Check the registry, Keychain, apps, login agent, shell and plain-text copies, with a fix for each problem |
+| `keynook update` | Install the newest Keynook: `brew upgrade` for a Homebrew install, a checked download otherwise. `--check` only says whether one is out; `--auto on` installs new versions at each login |
 | `keynook log [NAME]` | When Keynook gave out your keys, and which programs asked: `zsh ← login ← Terminal`. `--json` for scripts |
 | `keynook init zsh` | The shell code for `~/.zshrc` |
 | `keynook agent install` | The login agent that runs `keynook publish` at each login |
@@ -147,6 +148,7 @@ Every program that has a key in its environment can read it, and passes it on to
 - **Names** and scopes are listed in `~/.config/keynook/keys`, one per line, readable only by you. It holds no values.
 - **Apps** get keys from the launchd session environment, which every app opened afterwards inherits. `keynook publish` fills it with the keys whose scope is `everywhere` and takes the others out, and the login agent runs that at each login. Apps already running keep the values they started with.
 - **Shells** run `keynook env` before the first command, and again after a `keynook` command that changes keys. A shell function does this, because a separate program can't change the shell that started it.
+- **Updates.** Keynook asks GitHub for its newest release at most once an hour, in the background, and at each login through the login agent. After a command you type in a terminal it says, once a day, when a newer version is out; never in a pipe, a script or shell startup. A copy installed by hand is replaced only after the download matches its published checksum, its code signature (`com.tyldra.keynook`) and its version. `KEYNOOK_NO_UPDATE_CHECK=1` turns all of it off; it never runs when `CI` is set.
 - **The access log**, `~/.config/keynook/access.log`, notes each time a value leaves Keynook (`get`, `copy`, `run`, `env`, `publish` and the screen), with the key names and the programs that started `keynook`, up to the app you opened. It never holds a value, is readable only by you, and keeps about the last megabyte. It can't see a program that reads a key from its environment after a shell or app got it, or one that reads the Keychain item with `security` itself; the `on-demand` scope makes `keynook run --only` the only way to a key.
 
 ## What Keynook protects, and what it doesn't
