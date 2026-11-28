@@ -63,9 +63,11 @@ Run `./scripts/check.sh` once before saying the work is done.
 ## Never run
 
 - `keynook` commands against the user's real keys (no `KEYNOOK_CONFIG_DIR` and
-  `KEYNOOK_SERVICE_PREFIX` set), `keynook agent install` or `uninstall`,
-  `keynook import`, `keynook update` on an installed copy, or
-  `./scripts/install.sh` into `~/.local/bin`, unless the user asks. To try an
+  `KEYNOOK_SERVICE_PREFIX` set), `keynook setup`, `keynook uninstall`,
+  `keynook agent install` or `uninstall`, `keynook import`, `keynook update`
+  on an installed copy, or `./scripts/install.sh` into `~/.local/bin`, unless
+  the user asks: they change the user's `~/.zshrc`, login item, keys or
+  program. `./scripts/dev-install.sh` is safe: keynook-dev is a preview copy. To try an
   update, copy a build into a temporary folder with a temporary
   `KEYNOOK_CONFIG_DIR` and update that copy.
 - Anything that prints a key's value to the conversation: `get --reveal`,
@@ -86,9 +88,9 @@ Run `./scripts/check.sh` once before saying the work is done.
 
 | Path | Contents |
 | --- | --- |
-| `Sources/KeynookCore/` | The rules and adapters: `Vault` (one owner for add, set, scope, rename, remove, import, publish), the Keychain store, registry, launchd session, login agent, doctor, the `.env` reader, shell integration |
+| `Sources/KeynookCore/` | The rules and adapters: `Vault` (one owner for add, set, scope, rename, remove, import, publish), the Keychain store, registry, launchd session, login agent, doctor, the `.env` reader, `KeyFile` (.env, .json and .csv), shell integration, `ShellSetup` (the marked block and Keynook's shell file), `Preferences`, `RemoteConfig` |
 | `Sources/KeynookTUI/` | The full-screen manager plain `keynook` opens: key and mouse decoding, screen state and drawing (`KeynookScreen`), boxes and dialogs (`Panel`), text fields (`TextInput`), raw terminal mode |
-| `Sources/keynook/` | The command-line interface: argument parsing, terminal input and output |
+| `Sources/keynook/` | The command-line interface: argument parsing, terminal input and output. `LifecycleCommands.swift` holds setup, export and uninstall |
 | `Tests/KeynookCoreTests/` | Swift Testing suites; `Fakes.swift` holds the in-memory store and session |
 | `scripts/` | `check.sh`, `ci-scope.sh`, `install.sh`, and the release scripts: `package.sh` (universal archive), `formula.sh` and `check-formula.sh` (Homebrew formula), `version.sh`, `release-notes.sh`, `credits.sh` (checks a version's changelog credits), `remote-config.swift` (signs `feed/app.json`: `swift scripts/remote-config.swift sign feed/app.json`, key in the maintainer's login Keychain) |
 | `feed/` | `app.json` and its signature: messages, flags and values keynook reads without a release. See `feed/README.md` |
@@ -114,6 +116,13 @@ Run `./scripts/check.sh` once before saying the work is done.
 - A key goes only where its scope (`KeyScope`) allows. A command that passes
   keys on without `--only` uses `Vault.shellNames()`; only `everywhere` keys
   reach the login session.
+- Anything Keynook adds outside `~/.config/keynook` (a file, a line in a
+  startup file, a login item, a Keychain item) is removed by
+  `Lifecycle.uninstall` and listed in the README's "Everything Keynook adds".
+  Add all three together.
+- A copy with its own `KEYNOOK_SERVICE_PREFIX` is a preview: it changes only
+  its own keys and folder. Guard any change to the startup file, login item or
+  program with `Lifecycle.requireReal`.
 - Every `unsafe` expression has a `// SAFETY:` comment saying why it is safe.
 - Conventional commits: `type(scope?): description`. Pull requests are squash
   merged with the PR title as the commit subject.

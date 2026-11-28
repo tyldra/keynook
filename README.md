@@ -89,24 +89,25 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
 `keynook` with no command opens a full-screen view of your keys in the terminal. It takes its colours from your terminal's theme, dark or light, and never shows a value: only the last four characters of a long one.
 
 ```text
- ╭─ Keynook ───────────────────────────────────────────────────────────── 7 keys ─╮
- │ / Search keys                                                                  │
- ├────────────────────────────────────────────────────────────────────────────────┤
- │   NAME                         VALUE         GOES TO                           │
- │   DEMO_OPENAI_API_KEY          ••••a0Vo      ● shells and apps                 │
- │ ▎ DEMO_ANTHROPIC_API_KEY       ••••x9Qa      ● shells and apps                 │
- │   DEMO_GEMINI_API_KEY          ••••0Lc4      ● shells and apps                 │
- │   DEMO_GITHUB_TOKEN            ••••T3bk      ○ shells only                     │
- │   DEMO_DATABASE_PASSWORD       ••••aple      ○ shells only                     │
- │   DEMO_STRIPE_SECRET_KEY       ••••0dLe      ○ on demand                       │
- │   DEMO_AWS_SECRET_ACCESS_KEY   ••••2Rq9      ○ on demand                       │
- │                                                                                │
- ╰────────────────────────────────────────────────────────────────────────────────╯
-  Every new terminal, and every app you open from now on, gets it.
-  ⏎ copy   / search   a add   e edit   s scope   d delete   , settings   ? help   q quit
+ ╭─ Keynook ───────────────────────────────────────────────────────────────────── 7 keys ─╮
+ │ / Search keys                                                                          │
+ ├────────────────────────────────────────────────────────────────────────────────────────┤
+ │   NAME                         VALUE         GOES TO                                   │
+ │   DEMO_OPENAI_API_KEY          ••••a0Vo      ● shells and apps                         │
+ │ ▎ DEMO_ANTHROPIC_API_KEY       ••••x9Qa      ● shells and apps                         │
+ │   DEMO_GEMINI_API_KEY          ••••0Lc4      ● shells and apps                         │
+ │   DEMO_GITHUB_TOKEN            ••••T3bk      ○ shells only                             │
+ │   DEMO_DATABASE_PASSWORD       ••••aple      ○ shells only                             │
+ │   DEMO_STRIPE_SECRET_KEY       ••••0dLe      ○ on demand                               │
+ │   DEMO_AWS_SECRET_ACCESS_KEY   ••••2Rq9      ○ on demand                               │
+ │                                                                                        │
+ │   Every new terminal, and every app you open from now on, gets it.                     │
+ │                                                                                        │
+ │   ⏎ copy   / search   a add   e edit   d delete   , settings   ? help   q quit         │
+ ╰────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
-The search box sits above the list: press `/` and type to filter. Move with the arrow keys (or `j` and `k`) and press enter to copy a value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes and on to its buttons, the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. `⌃S` adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. The mouse works too: click a key to select it, double-click to copy, scroll to move, or click a button or a hint at the bottom. `,` opens Settings: Terminals (the marked line in your shell startup file), Open at login (the login agent below), automatic updates and how long a copied value stays on the clipboard, each changed with the arrow keys as you go, and Uninstall Keynook… at the end. `x` exports your keys to a `.env`, `.json` or `.csv` file. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
+The search box sits above the list: press `/` and type to filter. Move with the arrow keys (or `j` and `k`) and press enter to copy a value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes and on to its buttons, the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. `⌃S` adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. The mouse works too: click a key to select it, double-click to copy, scroll to move, or click a button or one of the hints at the bottom of the box. `,` opens Settings: Terminals (the marked line in your shell startup file), Open at login (the login agent below), automatic updates and how long a copied value stays on the clipboard, each changed with the arrow keys as you go, and Uninstall Keynook… at the end. `x` exports your keys to a `.env`, `.json` or `.csv` file. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
 
 ## Commands
 
@@ -154,9 +155,31 @@ Every program that has a key in its environment can read it, and passes it on to
 - **Values** live in the login Keychain as generic passwords named `keynook.NAME`. Keynook reads and writes them through `/usr/bin/security`. Items are trusted by that program, so reading never prompts, even though a self-built `keynook` gets a new code signature on every build. Values reach `security` on stdin, not in its arguments.
 - **Names** and scopes are listed in `~/.config/keynook/keys`, one per line, readable only by you. It holds no values.
 - **Apps** get keys from the launchd session environment, which every app opened afterwards inherits. `keynook publish` fills it with the keys whose scope is `everywhere` and takes the others out, and the login agent runs that at each login. Apps already running keep the values they started with.
-- **Shells** run `keynook env` before the first command, and again after a `keynook` command that changes keys. A shell function does this, because a separate program can't change the shell that started it.
+- **Shells** load Keynook's own shell file, `~/.config/keynook/shell.zsh` (or `shell.bash`), through one marked block that `keynook setup` adds to `~/.zshrc` (or `~/.bash_profile`):
+
+  ```sh
+  # >>> keynook >>>
+  [ -r ~/.config/keynook/shell.zsh ] && source ~/.config/keynook/shell.zsh
+  # <<< keynook <<<
+  ```
+
+  The shell file runs `keynook env` before the first command, and again after a `keynook` command that changes keys, because a separate program can't change the shell that started it. Keynook rewrites the file when a new version changes it, so `~/.zshrc` is written once. The block does nothing when the file is gone.
 - **Updates.** Keynook asks GitHub for its newest release at most once an hour, in the background, and at each login through the login agent. After a command you type in a terminal it says, once a day, when a newer version is out; never in a pipe, a script or shell startup. A copy installed by hand is replaced only after the download matches its published checksum, its code signature (`com.tyldra.keynook`) and its version. `KEYNOOK_NO_UPDATE_CHECK=1` turns all of it off; it never runs when `CI` is set.
-- **The access log**, `~/.config/keynook/access.log`, notes each time a value leaves Keynook (`get`, `copy`, `run`, `env`, `publish` and the screen), with the key names and the programs that started `keynook`, up to the app you opened. It never holds a value, is readable only by you, and keeps about the last megabyte. It can't see a program that reads a key from its environment after a shell or app got it, or one that reads the Keychain item with `security` itself; the `on-demand` scope makes `keynook run --only` the only way to a key.
+- **The access log**, `~/.config/keynook/access.log`, notes each time a value leaves Keynook (`get`, `copy`, `run`, `env`, `publish`, `export` and the screen), with the key names and the programs that started `keynook`, up to the app you opened. It never holds a value, is readable only by you, and keeps about the last megabyte. It can't see a program that reads a key from its environment after a shell or app got it, or one that reads the Keychain item with `security` itself; the `on-demand` scope makes `keynook run --only` the only way to a key.
+
+## Everything Keynook adds
+
+`keynook uninstall` removes all of it, then the program:
+
+| What | Where |
+| --- | --- |
+| Your keys | Login Keychain items named `keynook.NAME`, and their values in the launchd session for apps |
+| The key list, settings, update state, access log, cached messages and shell files | `~/.config/keynook/` |
+| The line that connects terminals | A `# >>> keynook >>>` block in `~/.zshrc` or `~/.bash_profile` |
+| The login item | `~/Library/LaunchAgents/keynook.publish.plist`, and its log `~/Library/Logs/keynook.log` |
+| The program | `brew uninstall keynook` for a Homebrew install, or the `keynook` file you installed |
+
+Programs already running keep the keys they started with until you restart them.
 
 ## What Keynook protects, and what it doesn't
 
@@ -164,8 +187,9 @@ Keynook keeps keys out of dotfiles, shell history, scrollback and screenshots of
 
 - It prints a value only into a pipe or a file, or with `--reveal`.
 - Values never appear in its errors, its log or `keynook list`.
-- A copied value is marked so clipboard managers that honour [nspasteboard.org](http://nspasteboard.org) markers leave it out of their history, and is cleared after 45 seconds.
+- A copied value is marked so clipboard managers that honour [nspasteboard.org](http://nspasteboard.org) markers leave it out of their history, and is cleared after 45 seconds, or the time chosen in Settings.
 - Keynook turns off core dumps for itself and creates files only you can read.
+- `keynook export` is the exception that writes values out: in plain text, to a file only you can read. Delete it when you're done with it.
 
 It doesn't hide keys from programs that get them. Any process in your login session can read the launchd environment, which is how apps get the keys, and a program you start from a shell inherits every key in that shell. `launchctl setenv` takes the value as an argument, so it is visible in the process list, to every account on the Mac, for the moment it runs. Keys with the `shells` or `on-demand` scope never go through it.
 

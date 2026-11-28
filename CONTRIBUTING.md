@@ -41,9 +41,17 @@ swift run keynook add EXAMPLE_KEY
 
 Use made-up names and values. `publish`, `add`, `set` and `rename` still
 change your session environment (`launchctl setenv`), so pick names that
-cannot clash with real variables and remove them when you are done. Never run
+cannot clash with real variables and remove them when you are done.
+
+A copy with its own `KEYNOOK_SERVICE_PREFIX` is a preview: `setup`, the
+Terminals and Open at login switches and `uninstall` leave your shell startup
+file, login item and installed program alone, and say so. Never run
 `keynook agent install` from a development build: the login agent would run
 a binary the next build replaces.
+
+`./scripts/dev-install.sh` builds the debug version and installs it as
+`keynook-dev`, with demo keys of its own; `./scripts/dev-install.sh uninstall`
+removes it.
 
 ## Make a change
 
