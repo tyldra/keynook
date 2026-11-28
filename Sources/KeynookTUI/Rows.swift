@@ -66,10 +66,10 @@ public struct KeyRow: Equatable, Sendable {
   /// One sentence about the selected key: what it reaches, and the key that fixes a problem.
   var explanation: String {
     switch place {
-    case .shellsAndApps: "Every shell, and every app you open from now on, gets it."
+    case .shellsAndApps: "Every new terminal, and every app you open from now on, gets it."
     case .appsOutOfDate: "Apps have an older value. Press p to publish the current one."
     case .notInAppsYet: "Apps don't have it yet. Press p to publish."
-    case .shellsOnly: "Shells get it. Apps never do."
+    case .shellsOnly: "New terminals get it. Apps never do."
     case .onDemand: "Only a command that names it gets it: keynook run --only \(name) -- …"
     case .stillInApps: "Its scope keeps it out of apps, but the session still has it. Press p."
     case .noValue: "The Keychain has no value for it. Press e to set one."
@@ -88,11 +88,13 @@ extension KeyScope {
     }
   }
 
-  var meaning: String {
+  /// Where the scope sends a key, as words that follow "goes to": "every new terminal, …".
+  /// `name` fills in the command for an on-demand key.
+  func meaning(for name: String = "NAME") -> String {
     switch self {
-    case .everywhere: "every shell, and every app you open from now on"
-    case .shells: "shells only; apps never get it"
-    case .onDemand: "only commands that name it"
+    case .everywhere: "every new terminal, and every app you open from now on, like your editor"
+    case .shells: "new terminals only; apps like your editor never get it"
+    case .onDemand: "only a command you start with keynook run --only \(name)"
     }
   }
 }

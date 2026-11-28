@@ -99,7 +99,7 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
  │   DEMO_AWS_SECRET_ACCESS_KEY   ••••2Rq9      ○ on demand                       │
  │                                                                                │
  ╰────────────────────────────────────────────────────────────────────────────────╯
-  Every shell, and every app you open from now on, gets it.
+  Every new terminal, and every app you open from now on, gets it.
   ⏎ copy   / search   a add   e edit   s scope   d delete   ? help   q quit
 ```
 

@@ -544,7 +544,7 @@ public struct KeynookScreen {
       do {
         let publication = try services.vault.setScope(scope, for: name)
         reload(selecting: name)
-        report(publication, done: "\(name) now goes to \(scope.meaning).")
+        report(publication, done: "\(name) now goes to \(scope.meaning(for: name.rawValue)).")
       } catch {
         fail(error)
       }
@@ -956,7 +956,10 @@ public struct KeynookScreen {
         panel.mark(start..<options.width, .option(index))
       }
       panel.add(options)
-      panel.add(Line(KeyScope.allCases[form.scope].meaning.capitalizedFirst + ".", .quiet))
+      for piece in wrap(KeyScope.allCases[form.scope].meaning().capitalizedFirst + ".", panel.inner)
+      {
+        panel.add(Line(piece, .quiet))
+      }
       panel.add(Line())
       panel.addButtons([
         ("Cancel", [], .key(.escape)), ("Add key", primary, .key(.control("s"))),
@@ -1013,7 +1016,10 @@ public struct KeynookScreen {
         }
         if scope == current { option.add("  current", .quiet) }
         panel.add(option, click: .option(index))
-        panel.add(Line("  " + scope.meaning.capitalizedFirst + ".", .quiet), click: .option(index))
+        for piece in wrap(scope.meaning(for: name.rawValue).capitalizedFirst + ".", panel.inner - 2)
+        {
+          panel.add(Line("  " + piece, .quiet), click: .option(index))
+        }
       }
       panel.add(Line())
       panel.addButtons([("Cancel", [], .key(.escape)), ("Save", primary, .key(.enter))])
