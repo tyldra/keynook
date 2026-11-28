@@ -45,6 +45,7 @@ newly matching skills before continuing. Human contributors do not need them.
 | Fix formatting | `swift format format --in-place --recursive Package.swift Sources Tests` |
 | Everything CI runs | `./scripts/check.sh` (`--list` shows the stages; one stage: `./scripts/check.sh lint`) |
 | What CI will run for your branch | `./scripts/ci-scope.sh areas origin/main` |
+| Check that a version's changelog entries credit their authors and reporters | `./scripts/credits.sh <version>` |
 | Build the release archive locally | `./scripts/package.sh "$(mktemp -d)"` |
 | Run the tool against scratch data | `KEYNOOK_CONFIG_DIR="$(mktemp -d)" KEYNOOK_SERVICE_PREFIX=keynook-dev swift run keynook <command>` |
 
@@ -87,7 +88,7 @@ Run `./scripts/check.sh` once before saying the work is done.
 | `Sources/KeynookTUI/` | The full-screen manager plain `keynook` opens: key and mouse decoding, screen state and drawing (`KeynookScreen`), boxes and dialogs (`Panel`), text fields (`TextInput`), raw terminal mode |
 | `Sources/keynook/` | The command-line interface: argument parsing, terminal input and output |
 | `Tests/KeynookCoreTests/` | Swift Testing suites; `Fakes.swift` holds the in-memory store and session |
-| `scripts/` | `check.sh`, `ci-scope.sh`, `install.sh`, and the release scripts: `package.sh` (universal archive), `formula.sh` and `check-formula.sh` (Homebrew formula), `version.sh`, `release-notes.sh` |
+| `scripts/` | `check.sh`, `ci-scope.sh`, `install.sh`, and the release scripts: `package.sh` (universal archive), `formula.sh` and `check-formula.sh` (Homebrew formula), `version.sh`, `release-notes.sh`, `credits.sh` (checks a version's changelog credits) |
 | `.github/` | Workflows, issue forms and the pull request template |
 
 ## Conventions

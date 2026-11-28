@@ -39,6 +39,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+      pull-requests: read # credits.sh reads who wrote each pull request
+      issues: read # and who reported the issues they fix
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -55,6 +57,12 @@ jobs:
             exit 1
           fi
           ./scripts/release-notes.sh "$version" > /dev/null
+      # Every author, reporter and co-author of the version's changes is
+      # credited, so they are listed under Contributors on the release.
+      - name: Check the credits in CHANGELOG.md
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./scripts/credits.sh "$(./scripts/version.sh)"
       # No caches: the release is checked from scratch.
       - name: Check
         run: ./scripts/check.sh --all format lint test
