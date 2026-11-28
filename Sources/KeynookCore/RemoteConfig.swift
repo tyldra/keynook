@@ -156,8 +156,12 @@ public struct RemoteConfig: Codable, Equatable, Sendable {
       let installation = Installation.of(executable: executable)
       var from: String?
       var homebrew = false
-      if case .homebrew = installation {
+      var taps: Set<String> = []
+      if case .homebrew(let brew) = installation {
         homebrew = true
+        // <prefix>/bin/brew
+        let prefix = URL(filePath: brew).deletingLastPathComponent().deletingLastPathComponent()
+        taps = RemoteConfigFeed.installedTaps(prefix: prefix)
         // <prefix>/Cellar/keynook/<version>/bin/keynook -> <prefix>/Cellar/keynook/<version>
         let keg = executable.resolvingSymlinksInPath().deletingLastPathComponent()
           .deletingLastPathComponent()
@@ -166,8 +170,7 @@ public struct RemoteConfig: Codable, Equatable, Sendable {
         }
       }
       return Context(
-        version: version, taps: RemoteConfigFeed.installedTaps(), installedFrom: from,
-        homebrew: homebrew, now: now)
+        version: version, taps: taps, installedFrom: from, homebrew: homebrew, now: now)
     }
   }
 
@@ -236,11 +239,17 @@ public enum RemoteConfigFeed {
     }
   }
 
-  /// The Homebrew taps on this Mac, like "tyldra/tools", read from Homebrew's folders.
-  public static func installedTaps() -> Set<String> {
+  /// The taps of the Homebrew at `prefix`, like "tyldra/tools". The prefix comes from where
+  /// keynook is installed, never from a path written into the binary: Homebrew can't bottle a
+  /// formula whose binary names its own prefix.
+  public static func installedTaps(prefix: URL) -> Set<String> {
     var taps: Set<String> = []
     let files = FileManager.default
-    for root in ["/opt/homebrew/Library/Taps", "/usr/local/Homebrew/Library/Taps"] {
+    // Apple silicon keeps the taps under the prefix; Intel under <prefix>/Homebrew.
+    let roots = [
+      prefix.appending(path: "Library/Taps"), prefix.appending(path: "Homebrew/Library/Taps"),
+    ].map { $0.path(percentEncoded: false) }
+    for root in roots {
       for user in (try? files.contentsOfDirectory(atPath: root)) ?? [] {
         for repository in (try? files.contentsOfDirectory(atPath: root + "/" + user)) ?? []
         where repository.hasPrefix("homebrew-") {
