@@ -60,6 +60,18 @@ import Testing
     try log.clear()
   }
 
+  @Test func keepsTimesToTheMillisecondAndReadsOlderWholeSeconds() throws {
+    let log = AccessLog(directory: directory.url)
+    try log.record(try record(.get, "A_KEY", at: 0.25))
+    try log.record(try record(.get, "B_KEY", at: 0.75))
+    let times = try log.records().map(\.time.timeIntervalSince1970)
+    #expect(times == [1_800_000_000.25, 1_800_000_000.75])
+    // A line from before times had milliseconds.
+    let older = #"{"action":"get","askedBy":[],"keys":["C_KEY"],"time":"2027-01-15T08:00:00Z"}"#
+    try Data(("\n" + older + "\n").utf8).write(to: log.previous)
+    #expect(try log.records().first?.keys == ["C_KEY"])
+  }
+
   @Test func namesProgramsTheWayPeopleDo() {
     #expect(Program(path: "/bin/zsh").name == "zsh")
     #expect(
@@ -86,7 +98,7 @@ import Testing
     #expect(try record(.env, "A_KEY", "B_KEY", "C_KEY").keysSummary == "A_KEY and 2 more")
     var run = try record(.run, "A_KEY")
     run.command = "deploy.sh"
-    #expect(run.actionSummary == "run deploy.sh")
+    #expect(run.actionSummary == "run → deploy.sh")
   }
 
   @Test func findsTheProgramsThatStartedThisOne() {
