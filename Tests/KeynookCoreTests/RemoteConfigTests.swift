@@ -113,6 +113,34 @@ import Testing
     #expect(RemoteConfigFeed.tap(inReceipt: Data("{}".utf8)) == nil)
   }
 
+  /// Homebrew refuses to bottle a formula whose binary contains its own prefix, so no source
+  /// file may write one out.
+  @Test func namesNoHomebrewPrefix() throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().appending(path: "Sources")
+    let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)
+    var offenders: [String] = []
+    while let file = files?.nextObject() as? URL {
+      guard file.pathExtension == "swift" else { continue }
+      let text = try String(contentsOf: file, encoding: .utf8)
+      for prefix in ["/opt/" + "homebrew", "/usr/local/" + "Homebrew", "/usr/local/" + "Cellar"]
+      where text.contains(prefix) {
+        offenders.append(file.lastPathComponent + ": " + prefix)
+      }
+    }
+    #expect(offenders.isEmpty)
+  }
+
+  @Test func readsTapsUnderEitherHomebrewLayout() throws {
+    let prefix = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: prefix) }
+    for path in ["Library/Taps/tyldra/homebrew-tools", "Homebrew/Library/Taps/old/homebrew-tap"] {
+      try FileManager.default.createDirectory(
+        at: prefix.appending(path: path), withIntermediateDirectories: true)
+    }
+    #expect(RemoteConfigFeed.installedTaps(prefix: prefix) == ["tyldra/tools", "old/tap"])
+  }
+
   /// The file keynook downloads is signed with the key it carries, so a change to it can't reach
   /// main unsigned.
   @Test func repositoryFileIsSigned() throws {

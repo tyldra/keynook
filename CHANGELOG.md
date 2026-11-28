@@ -24,6 +24,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Homebrew can build Keynook 0.3.2,** which 0.3.1 broke: keynook named the folder where Homebrew keeps its taps, and Homebrew refuses to package a program that names its own install location. Keynook now finds that folder from where it is installed. ([#22](https://github.com/tyldra/keynook/pull/22))
+
 ## [0.3.1] - 2026-11-28
 
 **Keynook can show messages from the maintainers without a new release.**
