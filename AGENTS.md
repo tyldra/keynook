@@ -45,7 +45,7 @@ newly matching skills before continuing. Human contributors do not need them.
 | Fix formatting | `swift format format --in-place --recursive Package.swift Sources Tests` |
 | Everything CI runs | `./scripts/check.sh` (`--list` shows the stages; one stage: `./scripts/check.sh lint`) |
 | What CI will run for your branch | `./scripts/ci-scope.sh areas origin/main` |
-| Check that a version's changelog entries credit their authors and reporters | `./scripts/credits.sh <version>` |
+| Check that a version's changelog entries credit everyone who did real work: authors, reporters, co-authors, earlier pull requests | `./scripts/credits.sh <version>` |
 | Build the release archive locally | `./scripts/package.sh "$(mktemp -d)"` |
 | Run the tool against scratch data | `KEYNOOK_CONFIG_DIR="$(mktemp -d)" KEYNOOK_SERVICE_PREFIX=keynook-dev swift run keynook <command>` |
 
