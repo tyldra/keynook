@@ -26,6 +26,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Added
 
+- **A starter the first time `keynook` opens.** It offers to connect your terminals and the apps you open after login in one step, then to bring your keys in: from a shell startup file that sets them in plain text, from a `.env`, `.json` or `.csv` file, or one at a time. `keynook setup` connects without the full-screen view, and Settings gains a Terminals switch. Terminals load Keynook's own `~/.config/keynook/shell.zsh` through one marked line in `~/.zshrc`, and Keynook refreshes that file itself after an upgrade. ([#25](https://github.com/tyldra/keynook/pull/25))
+- **`keynook uninstall`, and Uninstall Keynook… in Settings,** remove everything Keynook added or changed: your keys in the Keychain and the values given to apps, the line in your shell startup file and Keynook's shell file, the login item, its settings and log, and the program, with `brew uninstall` for a Homebrew install. It asks first, with Keep Keynook selected, and offers to export your keys before they go. ([#25](https://github.com/tyldra/keynook/pull/25))
+- **Import and export in `.env`, `.json` and `.csv`.** `keynook export FILE` and `x` in the full-screen view write your keys in the format the extension names, to a file readable only by you; `keynook import` and `i` read all three, as well as shell startup files. ([#25](https://github.com/tyldra/keynook/pull/25))
+
 - **Settings in the full-screen view.** Press `,` to turn Open at login (the login agent that gives your keys to apps at each login) and automatic updates on or off, and to choose how long a copied value stays on the clipboard. It also shows whether your shell is set up and whether a newer version is out. `keynook copy` uses the same clipboard timer unless `--clear-after` says otherwise. ([#24](https://github.com/tyldra/keynook/pull/24))
 
 ### Changed

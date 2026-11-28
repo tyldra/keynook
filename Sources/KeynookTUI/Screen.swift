@@ -12,14 +12,22 @@ public struct ScreenServices {
   public let published: ([KeyName]) -> Void
   /// Settings, when this screen can change them.
   public let settings: SettingsAccess?
+  /// Writes every key to the file at a path, in the format its extension names; returns how
+  /// many it wrote.
+  public let export: ((String) throws -> Int)?
+  /// Shell startup files that set keys in plain text, for the starter to offer to import.
+  public let plainTextKeys: () -> [FoundKeys]
   public let now: () -> Date
 
   public init(
     vault: Vault, copy: @escaping (KeyName, SecretValue) throws -> Void,
     checks: @escaping () -> [DoctorCheck], readFile: @escaping (String) throws -> String,
     published: @escaping ([KeyName]) -> Void = { _ in }, settings: SettingsAccess? = nil,
-    now: @escaping () -> Date = Date.init
+    export: ((String) throws -> Int)? = nil,
+    plainTextKeys: @escaping () -> [FoundKeys] = { [] }, now: @escaping () -> Date = Date.init
   ) {
+    self.export = export
+    self.plainTextKeys = plainTextKeys
     self.vault = vault
     self.copy = copy
     self.checks = checks
@@ -92,6 +100,13 @@ public struct KeynookScreen {
     case importFile(Field)
     case checks([DoctorCheck])
     case settings(SettingsState, row: SettingsRow)
+    /// Connect terminals and apps, offered the first time the screen opens.
+    case setup(terminals: Bool, apps: Bool, focus: SetupPart)
+    case uninstall(focus: UninstallPart)
+    /// The starter's second step, when Keynook has no keys yet: ways to bring them in.
+    case starter([StarterPart], focus: Int)
+    /// The export dialog; `then` is where escape goes back to.
+    case exportFile(Field, fromUninstall: Bool)
     case help
   }
 
@@ -131,9 +146,16 @@ public struct KeynookScreen {
   var mode = Mode.browse
   var notice: Notice?
   var lastClick: (index: Int, at: Date)?
+  /// Why the screen closed, once it has.
+  public private(set) var exit = UIExit.quit
 
   public init(services: ScreenServices) {
     self.services = services
+  }
+
+  /// Opens the setup dialog, both parts ticked, as the first thing on screen.
+  public mutating func offerSetup() {
+    mode = .setup(terminals: true, apps: true, focus: .setUp)
   }
 
   /// Shows a line, such as a newer version being out, until the next key or click.
@@ -243,6 +265,18 @@ public struct KeynookScreen {
     case .scope(let name, let choice): chooseScope(name, choice, key)
     case .delete(let name, let deleteFocused): confirmDelete(name, deleteFocused, key)
     case .settings(let state, let row): settings(state, row, key)
+    case .setup(let terminals, let apps, let focus): setup(terminals, apps, focus, key)
+    case .uninstall(let focus):
+      return confirmUninstall(focus, key)
+    case .starter(let parts, let focus): starter(parts, focus, key)
+    case .exportFile(var field, let fromUninstall):
+      if edit(&field, key) {
+        mode = .exportFile(field, fromUninstall: fromUninstall)
+      } else if key == .enter {
+        exportFile(field, fromUninstall: fromUninstall)
+      } else if key == .escape || key == .control("c") {
+        mode = fromUninstall ? .uninstall(focus: .export) : .browse
+      }
     case .checks, .help:
       if [.escape, .enter, .control("c"), .character("q"), .character("?"), .character("c")]
         .contains(key)
@@ -285,6 +319,18 @@ public struct KeynookScreen {
     case (.option(let index), .settings(let state, _)):
       // Options are numbered row by row: 10 × row + choice.
       if let row = SettingsRow(rawValue: index / 10) { change(state, row, to: index % 10) }
+    case (.part(let part), .setup(let terminals, let apps, _)):
+      if let part = SetupPart(rawValue: part) {
+        mode = .setup(
+          terminals: part == .terminals ? !terminals : terminals,
+          apps: part == .apps ? !apps : apps, focus: part)
+      }
+    case (.part(let part), .starter(let parts, _)):
+      if parts.indices.contains(part) { choose(parts[part]) }
+    case (.part(let part), .uninstall):
+      if part == UninstallPart.export.rawValue {
+        mode = .exportFile(Field(), fromUninstall: true)
+      }
     case (.nothing, _) where isDialogOpen:
       mode = .browse
     default:
@@ -315,11 +361,12 @@ public struct KeynookScreen {
       if let row = selected { mode = .delete(row.name, deleteFocused: false) }
     case .character("/"), .control("f"): mode = .search
     case .character("i"): mode = .importFile(Field())
+    case .character("x"): mode = .exportFile(Field(), fromUninstall: false)
     case .character("p"): publish()
     case .character("c"): mode = .checks(services.checks())
     case .character(","), .character("o"):
       if let settings = services.settings {
-        mode = .settings(settings.load(), row: .openAtLogin)
+        mode = .settings(settings.load(), row: .terminals)
       } else {
         say("Settings aren't available here.", .problem)
       }
@@ -604,9 +651,145 @@ public struct KeynookScreen {
     case .right, .character("l"):
       if choice < count - 1 { change(state, row, to: choice + 1) }
     case .enter, .character(" "):
-      change(state, row, to: (choice + 1) % count)
+      if row == .uninstall {
+        mode = .uninstall(focus: .keep)
+      } else {
+        change(state, row, to: (choice + 1) % count)
+      }
     default: break
     }
+  }
+
+  /// Tick or untick a part with space or enter, move with the arrows and tab; Set up applies
+  /// both, Not now and escape leave things as they are. Either way the dialog doesn't come back
+  /// by itself; Settings has the same switches.
+  private mutating func setup(_ terminals: Bool, _ apps: Bool, _ focus: SetupPart, _ key: Key) {
+    let parts = SetupPart.allCases.count
+    var terminals = terminals
+    var apps = apps
+    var focus = focus
+    switch key {
+    case .escape, .control("c"), .character("q"):
+      finishSetup(terminals: false, apps: false)
+      return
+    case .up, .backTab, .character("k"):
+      focus = SetupPart(rawValue: (focus.rawValue + parts - 1) % parts)!
+    case .down, .tab, .character("j"):
+      focus = SetupPart(rawValue: (focus.rawValue + 1) % parts)!
+    case .left, .right, .character("h"), .character("l"):
+      if focus == .notNow || focus == .setUp { focus = focus == .notNow ? .setUp : .notNow }
+    case .character(" "), .enter:
+      switch focus {
+      case .terminals: terminals.toggle()
+      case .apps: apps.toggle()
+      case .notNow:
+        finishSetup(terminals: false, apps: false)
+        return
+      case .setUp:
+        finishSetup(terminals: terminals, apps: apps)
+        return
+      }
+    case .character("y"):
+      finishSetup(terminals: terminals, apps: apps)
+      return
+    default: break
+    }
+    mode = .setup(terminals: terminals, apps: apps, focus: focus)
+  }
+
+  private mutating func finishSetup(terminals: Bool, apps: Bool) {
+    mode = .browse
+    defer { offerKeys() }
+    guard let settings = services.settings else { return }
+    do {
+      if terminals { try settings.apply(.terminals(true)) }
+      if apps { try settings.apply(.openAtLogin(true)) }
+      try settings.apply(.setupOffered)
+      switch (terminals, apps) {
+      case (true, true):
+        say("Set up. New terminals and the apps you open after login get your keys.")
+      case (true, false): say("Set up. New terminals get your keys.")
+      case (false, true): say("Set up. Apps you open after login get your keys.")
+      case (false, false):
+        say("You can connect terminals and apps any time in Settings (,).", .info)
+      }
+    } catch {
+      fail(error)
+    }
+  }
+
+  /// The starter's second step, when there are no keys yet: import the ones found in a startup
+  /// file first, when there are some.
+  private mutating func offerKeys() {
+    guard rows.isEmpty, case .browse = mode else { return }
+    let parts =
+      services.plainTextKeys().map(StarterPart.importFound) + [.importFile, .addKey, .later]
+    mode = .starter(parts, focus: 0)
+  }
+
+  private mutating func starter(_ parts: [StarterPart], _ focus: Int, _ key: Key) {
+    switch key {
+    case .escape, .control("c"), .character("q"): choose(.later)
+    case .up, .backTab, .character("k"):
+      mode = .starter(parts, focus: (focus + parts.count - 1) % parts.count)
+    case .down, .tab, .character("j"):
+      mode = .starter(parts, focus: (focus + 1) % parts.count)
+    case .enter, .character(" "): choose(parts[focus])
+    default: break
+    }
+  }
+
+  private mutating func choose(_ part: StarterPart) {
+    switch part {
+    case .importFound(let found):
+      mode = .browse
+      importFile(Field(input: TextInput(found.path)))
+    case .importFile: mode = .importFile(Field())
+    case .addKey: mode = .add(AddForm())
+    case .later:
+      mode = .browse
+      say("Press a to add a key or i to import a file whenever you like.", .info)
+    }
+  }
+
+  /// Keep Keynook is focused, so enter on its own never uninstalls. Export first saves the
+  /// keys to a file before they go. Uninstalling closes the screen and runs once the terminal
+  /// is back.
+  private mutating func confirmUninstall(_ focus: UninstallPart, _ key: Key) -> Bool {
+    let parts = UninstallPart.allCases.count
+    var focus = focus
+    switch key {
+    case .escape, .control("c"), .character("q"), .character("n"):
+      if let settings = services.settings {
+        mode = .settings(settings.load(), row: .uninstall)
+      } else {
+        mode = .browse
+      }
+      return true
+    case .left, .backTab, .character("h"):
+      focus = UninstallPart(rawValue: (focus.rawValue + parts - 1) % parts)!
+    case .right, .tab, .character("l"):
+      focus = UninstallPart(rawValue: (focus.rawValue + 1) % parts)!
+    case .character("x"):
+      mode = .exportFile(Field(), fromUninstall: true)
+      return true
+    case .enter, .character(" "):
+      switch focus {
+      case .keep: return confirmUninstall(focus, .escape)
+      case .export:
+        mode = .exportFile(Field(), fromUninstall: true)
+        return true
+      case .uninstall:
+        exit = .uninstall
+        return false
+      }
+    case .character("y"):
+      exit = .uninstall
+      return false
+    default: break
+    }
+    mode = .uninstall(focus: focus)
+    return true
   }
 
   private mutating func change(_ state: SettingsState, _ row: SettingsRow, to choice: Int) {
@@ -614,14 +797,38 @@ public struct KeynookScreen {
       mode = .settings(state, row: row)
       return
     }
+    guard let change = row.change(to: choice) else { return }
     do {
-      try settings.apply(row.change(to: choice))
+      try settings.apply(change)
       let updated = settings.load()
       mode = .settings(updated, row: row)
       say(row.done(in: updated))
     } catch {
       mode = .settings(settings.load(), row: row)
       fail(error)
+    }
+  }
+
+  private mutating func exportFile(_ field: Field, fromUninstall: Bool) {
+    var field = field
+    let path = field.input.text.trimmingCharacters(in: .whitespaces)
+    guard !path.isEmpty else {
+      field.error = "Type the path of the file to write, ending in .env, .json or .csv."
+      mode = .exportFile(field, fromUninstall: fromUninstall)
+      return
+    }
+    guard let export = services.export else {
+      field.error = "Exporting isn't available here."
+      mode = .exportFile(field, fromUninstall: fromUninstall)
+      return
+    }
+    do {
+      let count = try export(path)
+      mode = fromUninstall ? .uninstall(focus: .uninstall) : .browse
+      say("Exported \(Self.count(count)) to \(path). Values are in plain text there: keep it safe.")
+    } catch {
+      field.error = KeynookError.wrapping(error).message
+      mode = .exportFile(field, fromUninstall: fromUninstall)
     }
   }
 
@@ -672,7 +879,7 @@ public struct KeynookScreen {
     }
     mode = .browse
     do {
-      let report = try services.vault.importLines(Dotenv.parse(text))
+      let report = try services.vault.importLines(KeyFileFormat.of(path: path).parse(text))
       filter.clear()
       reload(selecting: report.imported.first)
       var parts: [String] = []
@@ -823,7 +1030,7 @@ public struct KeynookScreen {
     if rows.isEmpty {
       panel.add(Line())
       panel.add(Line("  No keys yet."))
-      panel.add(Line("  Press a to add one, or i to import a .env file.", .quiet))
+      panel.add(Line("  Press a to add one, or i to import a .env, .json or .csv file.", .quiet))
       return panel
     }
     let showValue = inner >= 60
@@ -965,8 +1172,24 @@ public struct KeynookScreen {
       hints = [
         ("← →", "choose", nil), ("y", "delete", .character("y")), ("esc", "cancel", .escape),
       ]
-    case .settings:
-      hints = [("↑ ↓", "move", nil), ("← →", "change", nil), ("esc", "close", .escape)]
+    case .settings(_, let row):
+      hints =
+        row == .uninstall
+        ? [("↑ ↓", "move", nil), ("⏎", "uninstall…", .enter), ("esc", "close", .escape)]
+        : [("↑ ↓", "move", nil), ("← →", "change", nil), ("esc", "close", .escape)]
+    case .setup(_, _, let focus):
+      hints =
+        focus == .terminals || focus == .apps
+        ? [
+          ("↑ ↓", "move", nil), ("space", "tick", .character(" ")),
+          ("y", "set up", .character("y")),
+        ]
+        : [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "not now", .escape)]
+    case .uninstall:
+      hints = [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "keep", .escape)]
+    case .exportFile: hints = [("⏎", "export", .enter), ("esc", "cancel", .escape)]
+    case .starter:
+      hints = [("↑ ↓", "move", nil), ("⏎", "choose", .enter), ("esc", "later", .escape)]
     case .checks, .help: hints = [("esc", "close", .escape)]
     }
     // In a narrow window, drop the hints people need least first; help lists every key.
@@ -1075,8 +1298,9 @@ public struct KeynookScreen {
     case .importFile(let field):
       var panel = Panel(title: "Import keys", border: .quiet, width: dialogWidth)
       panel.add(Line())
-      panel.add(Line("Path of a .env file or a shell startup file"))
-      panel.addField(field.input, isSecret: false, placeholder: ".env or ~/.zshrc", isFocused: true)
+      panel.add(Line("Path of a .env, .json or .csv file, or a shell startup file"))
+      panel.addField(
+        field.input, isSecret: false, placeholder: ".env, keys.json or ~/.zshrc", isFocused: true)
       panel.add(hintLine(field.error, "Keys already in Keynook keep their value."))
       panel.add(Line())
       panel.addButtons([("Cancel", [], .key(.escape)), ("Import", primary, .key(.enter))])
@@ -1129,8 +1353,8 @@ public struct KeynookScreen {
       return panel
     case .settings(let state, let focused):
       var panel = Panel(title: "Settings", border: .quiet, width: dialogWidth)
-      for row in SettingsRow.allCases {
-        panel.add(Line())
+      for row in SettingsRow.allCases where row != .uninstall {
+        if roomy || row == .terminals { panel.add(Line()) }
         panel.add(
           Line(row.title, row == focused ? [.accent, .strong] : .strong), click: .part(row.rawValue)
         )
@@ -1155,15 +1379,15 @@ public struct KeynookScreen {
       panel.add(Line())
       panel.addRule()
       let shells =
-        state.shellReady
-        ? "This shell gets your keys."
-        : "Not set up: add eval \"$(keynook init zsh)\" to ~/.zshrc so shells get your keys."
-      for (index, piece) in wrap(shells, panel.inner - 9).enumerated() {
-        var line = Line(index == 0 ? "Shells" : "", .strong)
-        line.pad(to: 9)
-        line.add(piece, state.shellReady ? [] : .quiet)
-        panel.add(line)
-      }
+        switch (state.terminals, state.shellReady) {
+        case (_, true): "This terminal gets your keys."
+        case (true, false): "Open a new terminal to get your keys there."
+        case (false, false): "Not connected: turn Terminals on above."
+        }
+      var shellLine = Line("Shells", .strong)
+      shellLine.pad(to: 9)
+      shellLine.add(shells, state.shellReady ? [] : .quiet)
+      panel.add(shellLine)
       var version = Line("Version", .strong)
       version.pad(to: 9)
       version.add(state.version)
@@ -1173,6 +1397,109 @@ public struct KeynookScreen {
         version.add(" · up to date", .quiet)
       }
       panel.add(version)
+      panel.add(Line())
+      var uninstall = Line()
+      uninstall.add(
+        " \(SettingsRow.uninstall.title) ",
+        focused == .uninstall ? [.bad, .focused, .strong] : .bad)
+      panel.add(uninstall, click: .part(SettingsRow.uninstall.rawValue))
+      return panel
+    case .setup(let terminals, let apps, let focus):
+      var panel = Panel(title: "Set up Keynook", border: .quiet, width: dialogWidth)
+      panel.add(Line())
+      for piece in wrap(
+        "Keynook keeps your API keys in the Keychain and hands them to your terminals and apps. Choose where they go:",
+        panel.inner)
+      {
+        panel.add(Line(piece))
+      }
+      panel.add(Line())
+      let settingsState = services.settings?.load()
+      let parts: [(SetupPart, Bool, String, String)] = [
+        (
+          .terminals, terminals, "Terminals",
+          "Adds one marked line to \(settingsState?.shellFile ?? "~/.zshrc"); new terminals get your keys."
+        ),
+        (
+          .apps, apps, "Apps",
+          "At each login, gives your keys to the apps you open, like your editor."
+        ),
+      ]
+      for (part, on, title, meaning) in parts {
+        var line = Line()
+        line.add(on ? "[x] " : "[ ] ", part == focus ? [.accent, .strong] : .strong)
+        line.add(title, part == focus ? [.accent, .strong] : .strong)
+        panel.add(line, click: .part(part.rawValue))
+        for piece in wrap(meaning, panel.inner - 4) {
+          panel.add(Line("    " + piece, .quiet), click: .part(part.rawValue))
+        }
+      }
+      panel.add(Line())
+      panel.add(Line("Change either one later in Settings (,).", .quiet))
+      panel.add(Line())
+      panel.addButtons([
+        ("Not now", focus == .notNow ? [.focused, .strong] : [], .part(SetupPart.notNow.rawValue)),
+        ("Set up", focus == .setUp ? primary : [.accent, .strong], .key(.character("y"))),
+      ])
+      return panel
+    case .starter(let parts, let focus):
+      var panel = Panel(title: "Bring in your keys", border: .quiet, width: dialogWidth)
+      panel.add(Line())
+      panel.add(Line("Keynook has no keys yet. How would you like to start?"))
+      for (index, part) in parts.enumerated() {
+        panel.add(Line())
+        var title = Line()
+        title.add(index == focus ? "› " : "  ", .accent)
+        title.add(part.title, index == focus ? [.accent, .strong] : .strong)
+        panel.add(title, click: .part(index))
+        for piece in wrap(part.meaning, panel.inner - 2) {
+          panel.add(Line("  " + piece, .quiet), click: .part(index))
+        }
+      }
+      return panel
+    case .uninstall(let focus):
+      var panel = Panel(title: "Uninstall Keynook", border: .bad, width: dialogWidth)
+      panel.add(Line())
+      let count = services.settings?.load().keyCount ?? rows.count
+      let keys = count == 1 ? "your key" : "your \(count) keys"
+      for piece in wrap(
+        "Removes everything Keynook added or changed: \(keys) in the Keychain and the values it gave apps, its line in your shell startup file, the login item, its settings and log, and the keynook program.",
+        panel.inner)
+      {
+        panel.add(Line(piece))
+      }
+      panel.add(Line())
+      for piece in wrap(
+        "Deleted keys can't be brought back. Export first saves them to a .env, .json or .csv file.",
+        panel.inner)
+      {
+        panel.add(Line(piece, .quiet))
+      }
+      panel.add(Line())
+      panel.addButtons([
+        ("Keep Keynook", focus == .keep ? [.focused, .strong] : [], .key(.escape)),
+        (
+          "Export first…", focus == .export ? [.focused, .strong] : [],
+          .part(UninstallPart.export.rawValue)
+        ),
+        (
+          "Uninstall", focus == .uninstall ? [.bad, .focused, .strong] : .bad, .key(.character("y"))
+        ),
+      ])
+      return panel
+    case .exportFile(let field, _):
+      var panel = Panel(title: "Export keys", border: .quiet, width: dialogWidth)
+      panel.add(Line())
+      panel.add(Line("Path of the file to write: .env, .json or .csv"))
+      panel.addField(
+        field.input, isSecret: false, placeholder: "~/Desktop/keys.env", isFocused: true)
+      panel.add(
+        hintLine(
+          field.error,
+          "Values are written in plain text, readable only by you. Delete the file when you're done."
+        ))
+      panel.add(Line())
+      panel.addButtons([("Cancel", [], .key(.escape)), ("Export", primary, .key(.enter))])
       return panel
     case .checks(let checks):
       var panel = Panel(title: "Checks", border: .quiet, width: min(width - 8, 96))
@@ -1235,7 +1562,8 @@ public struct KeynookScreen {
       "Everything",
       [
         ("↑ ↓  j k", "move"), ("/", "search"), ("a", "add a key"),
-        ("i", "import a .env file"), ("p", "publish to apps"), ("c", "run the checks"),
+        ("i", "import .env, .json or .csv"), ("x", "export to a file"),
+        ("p", "publish to apps"), ("c", "run the checks"),
         (",", "settings"),
         ("esc", "go back"), ("q", "quit"),
       ]

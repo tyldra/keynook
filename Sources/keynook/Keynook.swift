@@ -12,8 +12,8 @@ struct Keynook: ParsableCommand {
       Run keynook on its own for the full-screen manager. Values live only in your login \
       Keychain, and Keynook passes them on three ways:
 
-        Shells    eval "$(keynook init zsh)" in ~/.zshrc exports them in every shell.
-        Apps      keynook agent install publishes them at login to the apps you open.
+        Shells    keynook setup connects new terminals (one marked line in ~/.zshrc).
+        Apps      keynook setup also adds a login item that gives them to the apps you open.
         Commands  keynook run -- <command> starts one command with them.
 
       A key's scope narrows that: keynook scope NAME shells keeps it out of apps, and \
@@ -34,7 +34,8 @@ struct Keynook: ParsableCommand {
       CommandGroup(
         name: "Setup",
         subcommands: [
-          Init.self, Agent.self, Publish.self, Doctor.self, Log.self, Update.self, News.self,
+          Setup.self, Init.self, Agent.self, Publish.self, Doctor.self, Log.self, Update.self,
+          News.self, Export.self, UninstallKeynook.self,
         ]),
     ],
     defaultSubcommand: UI.self
@@ -46,8 +47,11 @@ struct Keynook: ParsableCommand {
     ProcessHardening.apply()
     do {
       var command = try parseAsRoot()
+      // After an upgrade, new terminals load this version's shell code.
+      if !(command is UninstallKeynook) { Lifecycle.refreshShellFiles(Context.current()) }
       try command.run()
-      Updates.afterCommand(command)
+      // Nothing may write Keynook's files back after an uninstall.
+      if !(command is UninstallKeynook) { Updates.afterCommand(command) }
     } catch {
       exit(withError: error)
     }

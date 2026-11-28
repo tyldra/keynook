@@ -41,9 +41,39 @@ struct UI: ParsableCommand {
         }
       },
       published: { context.recordAccess(.publish, keys: $0) },
-      settings: settingsAccess(context))
+      settings: settingsAccess(context),
+      export: { path in try Lifecycle.export(context, to: path) },
+      plainTextKeys: { plainTextKeys(context) })
     Updates.checkInBackground(executable: context.executable)
-    try KeynookUI.run(services: services, announcement: Updates.announcement())
+    // The first time, offer to connect terminals and apps, unless something already is.
+    let preferences = PreferenceStore(directory: context.environment.configDirectory).load()
+    let connected =
+      Lifecycle.shells(context).contains(where: \.isInstalled)
+      || { if case .installed = context.agent.status() { true } else { false } }()
+    let exit = try KeynookUI.run(
+      services: services, announcement: Updates.announcement(),
+      offerSetup: !preferences.setupOffered && !connected)
+    if exit == .uninstall {
+      Lifecycle.report(Lifecycle.uninstall(context))
+      // Ends here, so no update check writes Keynook's files back.
+      throw ExitCode.success
+    }
+  }
+
+  /// Startup files that set keys in plain text, counted by file; names only, never values.
+  private func plainTextKeys(_ context: Context) -> [FoundKeys] {
+    let scan = PlainTextScan(
+      files: PlainTextScan.startupFiles(
+        home: context.environment.home, variables: ProcessInfo.processInfo.environment))
+    let registered = Set((try? context.vault.names()) ?? [])
+    let byFile = Dictionary(grouping: scan.findings(registered: registered), by: \.file)
+    let shell = Lifecycle.shell(context)
+    return byFile.keys.sorted { $0.path(percentEncoded: false) < $1.path(percentEncoded: false) }
+      .map { file in
+        FoundKeys(
+          file: shell.display(file), path: file.path(percentEncoded: false),
+          count: Set(byFile[file, default: []].map(\.name)).count)
+      }
   }
 
   /// Settings in the screen: the login agent, automatic updates and the clipboard timer, each
@@ -60,14 +90,22 @@ struct UI: ParsableCommand {
         }
         let installed =
           if case .installed = context.agent.status() { true } else { false }
+        let shell = Lifecycle.shell(context)
         return SettingsState(
+          terminals: shell.isInstalled, shellFile: shell.display(shell.file),
           openAtLogin: installed, automaticUpdates: state.automatic,
           clipboardSeconds: preferences.load().clipboardSeconds,
           shellReady: ProcessInfo.processInfo.environment["KEYNOOK_SHELL"] != nil,
-          version: Keynook.version, newerVersion: newer)
+          version: Keynook.version, newerVersion: newer,
+          keyCount: (try? context.vault.names().count) ?? 0)
       },
       apply: { change in
         switch change {
+        case .terminals(let on): try Lifecycle.setTerminals(on, context)
+        case .setupOffered:
+          var saved = preferences.load()
+          saved.setupOffered = true
+          try preferences.save(saved)
         case .openAtLogin(true): try context.agent.install(executable: context.executable)
         case .openAtLogin(false): _ = try context.agent.uninstall()
         case .automaticUpdates(let on):

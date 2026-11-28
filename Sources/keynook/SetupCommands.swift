@@ -164,13 +164,15 @@ struct Agent: ParsableCommand {
 
 struct Import: ParsableCommand {
   static let configuration = CommandConfiguration(
-    abstract: "Add keys from a .env file or a shell startup file.",
+    abstract: "Add keys from a .env, .json or .csv file, or a shell startup file.",
     discussion: """
-      Reads NAME=value lines, with or without export, and adds each key to Keynook. Keys \
-      already in Keynook keep their value. The file isn't changed: once keynook list shows the \
-      keys, delete the values from it.
+      The extension picks the format: .json for {"NAME": "value"} or a list of name and value \
+      objects, .csv for name,value rows (a header row may name the columns), anything else \
+      NAME=value lines, with or without export. Keys already in Keynook keep their value. The \
+      file isn't changed: once keynook list shows the keys, delete it or the values in it.
 
         keynook import .env
+        keynook import keys.json
         keynook import ~/.zshrc --only OPENAI_API_KEY
         op read op://vault/item/env | keynook import -
 
@@ -195,8 +197,9 @@ struct Import: ParsableCommand {
     let context = Context.current()
     let text = try readSource()
     let names = only.isEmpty ? nil : try only.map(keyName)
+    let format = file == "-" ? KeyFileFormat.dotenv : KeyFileFormat.of(path: file)
     let report = try context.vault.importLines(
-      Dotenv.parse(text), only: names, scope: scope, dryRun: dryRun)
+      format.parse(text), only: names, scope: scope, dryRun: dryRun)
     let list = { (names: [KeyName]) in names.map(\.rawValue).joined(separator: ", ") }
     if !report.imported.isEmpty {
       print("\(dryRun ? "Would import" : "Imported"): \(list(report.imported))")

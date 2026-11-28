@@ -16,6 +16,8 @@ public struct AccessRecord: Codable, Sendable, Equatable {
     case publish
     /// Shown in full by `keynook list --show`.
     case show
+    /// Written to a file by `keynook export` or the screen.
+    case export
   }
 
   public var time: Date
