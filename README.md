@@ -26,8 +26,7 @@ Keynook keeps your API keys in the macOS login Keychain and gives them to the pr
 
 Run `keynook` on its own for a full-screen manager in your terminal, or use the commands below in scripts.
 
-> [!IMPORTANT]
-> Keynook has no release yet, so Homebrew can't install it. Until the first release, build it from source as shown below; everything in this README works today.
+Install it with `brew install tyldra/tools/keynook`, then run `keynook`: the first run connects your terminals and apps and helps you bring your keys in.
 
 ```sh
 keynook add OPENAI_API_KEY                  # asks for the value, typing hidden
