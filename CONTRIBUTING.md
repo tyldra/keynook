@@ -132,7 +132,7 @@ issue describing the change instead.
 - `scripts/check.sh` and `scripts/ci-scope.*`, which decide what CI checks.
 - `scripts/install.sh`, which people run to build and install Keynook, and
   the release scripts: `scripts/package.sh`, `formula.sh`, `check-formula.sh`,
-  `version.sh` and `release-notes.sh`.
+  `version.sh`, `release-notes.sh` and `credits.sh`.
 
 ## Pull requests
 
@@ -141,6 +141,9 @@ issue describing the change instead.
   without one, unless the pull request changes Markdown files only, such as a
   typo fix. Pull requests from the maintainers in
   [`.github/MAINTAINERS`](.github/MAINTAINERS) and from Dependabot need none.
+- Link the issue your change fixes, maintainers included: `Fixes #<number>`,
+  or `Refs #<number>` when it fixes part of it. The release uses the link to
+  credit whoever reported it.
 - Fill in the pull request template: a short summary in your own words,
   where you want a careful look, and what you tested and did not test.
 - Never paste a real key value into code, tests, output or the description.
