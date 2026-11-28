@@ -27,7 +27,8 @@ newly matching skills before continuing. Human contributors do not need them.
 | Swift code, tests, SwiftPM and Xcode tooling | `swift-development` |
 | The full-screen manager (`Sources/KeynookTUI/`): layout, dialogs, colour, keys, mouse, on-screen wording | `design` plus `swift-development` |
 | Reviewing a diff, branch or pull request | `code-review` plus `swift-development` |
-| CI workflows, `scripts/check.sh`, `scripts/ci-scope.sh`, README, CONTRIBUTING, SECURITY | `open-source-repo` |
+| CI and release workflows, `.github/actions/`, `scripts/check.sh`, `scripts/ci-scope.sh`, the release and packaging scripts | `ci-and-releases` |
+| README, CONTRIBUTING, SECURITY, GitHub settings | `open-source-repo` |
 | Any Git command | `git` |
 | GitHub work: issues, pull requests, Actions, releases | `github` |
 | This file | `agents-md` |
@@ -51,6 +52,10 @@ newly matching skills before continuing. Human contributors do not need them.
 in the summary. CI runs `--all`, where a skip fails. A path that no list in
 `scripts/ci-scope.sh` names makes CI run everything; when you add one, put it
 in a list and add a case to `scripts/ci-scope.test.sh`.
+
+CI and releases build with the Xcode named in
+`.github/actions/select-xcode/action.yml`. Keep it on the version you build
+with locally, and change it only there.
 
 Run `./scripts/check.sh` once before saying the work is done.
 
