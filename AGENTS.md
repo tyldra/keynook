@@ -67,7 +67,7 @@ Run `./scripts/check.sh` once before saying the work is done.
   `keynook agent install` or `uninstall`, `keynook import`, `keynook update`
   on an installed copy, or `./scripts/install.sh` into `~/.local/bin`, unless
   the user asks: they change the user's `~/.zshrc`, login item, keys or
-  program. `./scripts/dev-install.sh` is safe: keynook-dev is a preview copy. To try an
+  program. A copy with its own `KEYNOOK_SERVICE_PREFIX` is a preview and safe. To try an
   update, copy a build into a temporary folder with a temporary
   `KEYNOOK_CONFIG_DIR` and update that copy.
 - Anything that prints a key's value to the conversation: `get --reveal`,

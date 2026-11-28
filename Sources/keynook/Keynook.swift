@@ -34,7 +34,7 @@ struct Keynook: ParsableCommand {
       CommandGroup(
         name: "Setup",
         subcommands: [
-          Setup.self, Init.self, Agent.self, Publish.self, Doctor.self, Log.self, Update.self,
+          Setup.self, Init.self, Agent.self, Publish.self, Doctor.self, Update.self,
           News.self, Export.self, UninstallKeynook.self,
         ]),
     ],
@@ -48,7 +48,11 @@ struct Keynook: ParsableCommand {
     do {
       var command = try parseAsRoot()
       // After an upgrade, new terminals load this version's shell code.
-      if !(command is UninstallKeynook) { Lifecycle.refreshShellFiles(Context.current()) }
+      if !(command is UninstallKeynook) {
+        let context = Context.current()
+        Lifecycle.refreshShellFiles(context)
+        context.removeOldAccessLog()
+      }
       try command.run()
       // Nothing may write Keynook's files back after an uninstall.
       if !(command is UninstallKeynook) { Updates.afterCommand(command) }

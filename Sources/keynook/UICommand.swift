@@ -25,7 +25,6 @@ struct UI: ParsableCommand {
       vault: context.vault,
       copy: { name, value in
         let changeCount = Clipboard.copyConcealed(value.exposed)
-        context.recordAccess(.copy, keys: [name])
         try Clipboard.scheduleClear(
           executable: context.executable, changeCount: changeCount,
           after: PreferenceStore(directory: context.environment.configDirectory).load()
@@ -40,7 +39,6 @@ struct UI: ParsableCommand {
           throw KeynookError("Couldn't read \(path): \(error.localizedDescription)")
         }
       },
-      published: { context.recordAccess(.publish, keys: $0) },
       settings: settingsAccess(context),
       export: { path in try Lifecycle.export(context, to: path) },
       plainTextKeys: { plainTextKeys(context) })
