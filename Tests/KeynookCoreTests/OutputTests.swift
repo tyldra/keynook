@@ -174,4 +174,27 @@ import Testing
         """)
     #expect(output == "narrow:unset fake:loaded value\n")
   }
+  @Test(arguments: Shell.allCases)
+  func keysRemovedInTheScreenLeaveTheShell(_ shell: Shell) throws {
+    let directory = try TemporaryDirectory()
+    let folder = directory.url.path(percentEncoded: false)
+    let path = directory.url.appending(path: "keynook").path(percentEncoded: false)
+    // A stand-in keynook whose env prints whatever the file "env" holds.
+    try """
+    #!/bin/sh
+    [ "$1" = env ] && cat '\(folder)/env'
+    exit 0
+    """.write(toFile: path, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+    let output = try runShell(
+      "/bin/\(shell.rawValue)",
+      shell.integration(executable: path) + """
+        printf '%s\\n' "export KEPT_KEY='a'" "export GONE_KEY='b'" > '\(folder)/env'
+        _keynook_loaded=0; _keynook_load
+        printf '%s\\n' "export KEPT_KEY='a'" > '\(folder)/env'
+        keynook
+        echo "kept:${KEPT_KEY-unset} gone:${GONE_KEY-unset}"
+        """)
+    #expect(output == "kept:a gone:unset\n")
+  }
 }

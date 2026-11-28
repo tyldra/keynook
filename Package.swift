@@ -24,15 +24,18 @@ let package = Package(
   ],
   targets: [
     .target(name: "KeynookCore", swiftSettings: swiftSettings),
+    .target(name: "KeynookTUI", dependencies: ["KeynookCore"], swiftSettings: swiftSettings),
     .executableTarget(
       name: "keynook",
       dependencies: [
         "KeynookCore",
+        "KeynookTUI",
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
       ],
       swiftSettings: swiftSettings
     ),
     .testTarget(
-      name: "KeynookCoreTests", dependencies: ["KeynookCore"], swiftSettings: swiftSettings),
+      name: "KeynookCoreTests", dependencies: ["KeynookCore", "KeynookTUI"],
+      swiftSettings: swiftSettings),
   ]
 )

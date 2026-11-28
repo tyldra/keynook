@@ -65,15 +65,7 @@ struct Doctor: ParsableCommand {
       "Check every step from the Keychain to your shell and apps, and say how to fix each problem.")
 
   func run() throws {
-    let context = Context.current()
-    let home = context.environment.home
-    let doctor = KeynookCore.Doctor(
-      vault: context.vault, agent: context.agent, environment: context.environment,
-      executable: context.executable, shell: ProcessInfo.processInfo.environment["KEYNOOK_SHELL"],
-      plainText: PlainTextScan(
-        files: PlainTextScan.startupFiles(
-          home: home, variables: ProcessInfo.processInfo.environment)))
-    let checks = doctor.run()
+    let checks = makeDoctor(Context.current()).run()
     let width = checks.map(\.title.count).max() ?? 0
     for check in checks {
       let mark =
@@ -91,6 +83,16 @@ struct Doctor: ParsableCommand {
     }
     if checks.contains(where: { $0.level == .failure }) { throw ExitCode.failure }
   }
+}
+
+/// The checks keynook doctor and the full-screen view run, for this process's environment.
+func makeDoctor(_ context: Context) -> KeynookCore.Doctor {
+  let variables = ProcessInfo.processInfo.environment
+  return KeynookCore.Doctor(
+    vault: context.vault, agent: context.agent, environment: context.environment,
+    executable: context.executable, shell: variables["KEYNOOK_SHELL"],
+    plainText: PlainTextScan(
+      files: PlainTextScan.startupFiles(home: context.environment.home, variables: variables)))
 }
 
 struct Agent: ParsableCommand {
