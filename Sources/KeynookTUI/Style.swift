@@ -13,11 +13,17 @@ public struct Style: OptionSet, Sendable, Hashable {
   public static let good = Style(rawValue: 1 << 3)
   public static let warn = Style(rawValue: 1 << 4)
   public static let bad = Style(rawValue: 1 << 5)
+  /// An editable text box: underlined, so it reads as a field without colour.
+  public static let field = Style(rawValue: 1 << 6)
+  /// The focused button: shown in reverse, which needs no colour either.
+  public static let focused = Style(rawValue: 1 << 7)
 
   func codes(colors: Bool) -> [String] {
     var codes: [String] = []
     if contains(.strong) { codes.append("1") }
     if contains(.quiet) { codes.append("2") }
+    if contains(.field) { codes.append("4") }
+    if contains(.focused) { codes.append("7") }
     guard colors else { return codes }
     if contains(.accent) { codes.append("36") }
     if contains(.good) { codes.append("32") }

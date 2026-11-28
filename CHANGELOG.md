@@ -21,7 +21,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 ### Added
 
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
-- `keynook` on its own opens a full-screen manager in the terminal: browse, find, add, edit, rescope, rename, delete, copy, import and publish keys, and run the checks, without a value ever appearing on screen.
+- `keynook` on its own opens a full-screen manager in the terminal: browse, find, add, edit, rescope, rename, delete, copy, import and publish keys, and run the checks, without a value ever appearing on screen. Edits happen in the key's own row, and the mouse selects, copies and scrolls.
 - `keynook`, a command-line tool that keeps API keys in the login Keychain and lists, adds, changes, renames and removes them without printing their values.
 - Keys reach every new shell through `eval "$(keynook init zsh)"` (or bash), and apps opened after login through `keynook agent install`.
 - `keynook run -- <command>` starts one command with your keys, and `keynook env` writes them as shell exports, a .env file or JSON.

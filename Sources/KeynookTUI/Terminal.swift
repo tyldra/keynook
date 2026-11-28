@@ -4,7 +4,8 @@ import Foundation
 /// The terminal settings to put back when a signal ends the screen early. Set once before
 /// the screen opens; read only by the signal handler.
 nonisolated(unsafe) private var savedSettings = termios()
-private let leaveSequence = Array("\u{1B}[?7h\u{1B}[?2004l\u{1B}[?25h\u{1B}[?1049l".utf8)
+private let leaveSequence = Array(
+  "\u{1B}[?1006l\u{1B}[?1000l\u{1B}[?7h\u{1B}[?2004l\u{1B}[?25h\u{1B}[?1049l".utf8)
 
 /// The terminal in raw mode on the alternate screen: keys arrive one at a time without
 /// echo, the person's scrollback stays untouched, and everything is put back on the way out.
@@ -38,8 +39,9 @@ final class TerminalSession {
         _exit(128 + number)
       }
     }
-    // The alternate screen, no cursor, bracketed paste, and no line wrap.
-    write("\u{1B}[?1049h\u{1B}[?25l\u{1B}[?2004h\u{1B}[?7l")
+    // The alternate screen, no cursor, bracketed paste, no line wrap, and clicks and the
+    // scroll wheel reported as SGR mouse events.
+    write("\u{1B}[?1049h\u{1B}[?25l\u{1B}[?2004h\u{1B}[?7l\u{1B}[?1000h\u{1B}[?1006h")
   }
 
   func close() {
