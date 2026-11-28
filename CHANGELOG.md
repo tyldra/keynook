@@ -18,17 +18,22 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-28
+
+**The first release: API keys in the login Keychain, handed to your shells, apps and commands, with a full-screen manager and a log of who asked for each key.**
+
 ### Added
 
-- Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
-- `keynook` on its own opens a full-screen manager in the terminal: browse, find, add, edit, rescope, rename, delete, copy, import and publish keys, and run the checks, without a value ever appearing on screen. Search sits above the list, changes open as dialogs over it, and the mouse selects, copies and scrolls. Its quiet tones and selection come from your terminal's own colours, dark or light.
 - `keynook`, a command-line tool that keeps API keys in the login Keychain and lists, adds, changes, renames and removes them without printing their values.
 - Keys reach every new shell through `eval "$(keynook init zsh)"` (or bash), and apps opened after login through `keynook agent install`.
+- Each key has a scope: `everywhere` (the default), `shells`, which keeps it out of apps, or `on-demand`, which gives it only to commands that name it. `keynook scope` changes it.
 - `keynook run -- <command>` starts one command with your keys, and `keynook env` writes them as shell exports, a .env file or JSON.
 - `keynook copy` puts a value on the clipboard, marked so clipboard managers skip it, and clears it after 45 seconds.
-- Each key has a scope: `everywhere` (the default), `shells`, which keeps it out of apps, or `on-demand`, which gives it only to commands that name it. `keynook scope` changes it.
-- `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value.
 - `keynook import` adds keys from a `.env` file, a shell startup file or standard input, and skips values only a shell could work out.
 - `keynook doctor` checks the registry, the Keychain, apps, the login agent and the shell, names the command that fixes each problem, and finds keys still written out in plain text in your shell startup files.
+- `keynook` on its own opens a full-screen manager in the terminal: browse, find, add, edit, rescope, rename, delete, copy, import and publish keys, and run the checks, without a value ever appearing on screen. Search sits above the list, changes open as dialogs over it, and the mouse selects, copies and scrolls. Its quiet tones and selection come from your terminal's own colours, dark or light ([#6](https://github.com/tyldra/keynook/pull/6)).
+- `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
+- Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/commits/main
+[Unreleased]: https://github.com/tyldra/keynook/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/tyldra/keynook/releases/tag/v0.1.0
