@@ -10,6 +10,22 @@ struct Context {
   /// The path this keynook runs from, for the login agent and shell integration to call back.
   let executable: String
 
+  var accessLog: AccessLog { AccessLog(directory: environment.configDirectory) }
+
+  /// Notes that values of `keys` left Keynook, and which programs asked for them. A log that
+  /// can't be written is a warning, not a failure: the keys still go where they were asked for.
+  func recordAccess(_ action: AccessRecord.Action, keys: [KeyName], command: String? = nil) {
+    guard !keys.isEmpty else { return }
+    let record = AccessRecord(
+      time: Date(), action: action, keys: keys, command: command,
+      askedBy: ProcessAncestry.callers())
+    do {
+      try accessLog.record(record)
+    } catch {
+      Terminal.warn(KeynookError.wrapping(error).message)
+    }
+  }
+
   static func current() -> Context {
     let variables = ProcessInfo.processInfo.environment
     let home = FileManager.default.homeDirectoryForCurrentUser

@@ -231,6 +231,19 @@ final class TestClock: Sendable {
     #expect(bold == "B_KEY")
   }
 
+  @Test func tellsTheAccessLogWhichKeysPublishingGaveOut() throws {
+    try addKeys("A_KEY")
+    _ = try vault.add(name("B_KEY"), value: secret("value-of-B"), scope: .onDemand)
+    let given = Mutex<[String]>([])
+    var screen = KeynookScreen(
+      services: ScreenServices(
+        vault: vault, copy: { _, _ in }, checks: { [] }, readFile: { _ in "" },
+        published: { names in given.withLock { $0 += names.map(\.rawValue) } }))
+    screen.reload()
+    press(&screen, .character("p"))
+    #expect(given.withLock { $0 } == ["A_KEY"])
+  }
+
   @Test func addsAKeyInOneDialogAndNeverShowsTheValue() throws {
     try addKeys("FIRST_KEY")
     var screen = screen()
