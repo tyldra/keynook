@@ -24,6 +24,14 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- **Settings in the full-screen view.** Press `,` to turn Open at login (the login agent that gives your keys to apps at each login) and automatic updates on or off, and to choose how long a copied value stays on the clipboard. It also shows whether your shell is set up and whether a newer version is out. `keynook copy` uses the same clipboard timer unless `--clear-after` says otherwise. ([#24](https://github.com/tyldra/keynook/pull/24))
+
+### Changed
+
+- **The add dialog's buttons take focus.** Enter on where the key goes moves to Add key instead of adding it, the arrows move between Cancel and Add key, and the focused one is highlighted. `⌃S` still adds from anywhere. ([#24](https://github.com/tyldra/keynook/pull/24))
+
 ## [0.3.2] - 2026-11-28
 
 ### Fixed
