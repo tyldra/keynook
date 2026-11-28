@@ -48,11 +48,6 @@ Terminals and Open at login switches and `uninstall` leave your shell startup
 file, login item and installed program alone, and say so. Never run
 `keynook agent install` from a development build: the login agent would run
 a binary the next build replaces.
-
-`./scripts/dev-install.sh` builds the debug version and installs it as
-`keynook-dev`, with demo keys of its own; `./scripts/dev-install.sh uninstall`
-removes it.
-
 ## Make a change
 
 1. Fork the repository and create a branch from `main`.

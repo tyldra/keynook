@@ -129,7 +129,6 @@ The search box sits above the list: press `/` and type to filter. Move with the 
 | `keynook doctor` | Check the registry, Keychain, apps, login agent, shell and plain-text copies, with a fix for each problem |
 | `keynook update` | Install the newest Keynook: `brew upgrade` for a Homebrew install, a checked download otherwise. `--check` only says whether one is out; `--auto on` installs new versions at each login |
 | `keynook news` | Messages from the maintainers that apply to this Mac, such as steps after a change. Keynook reads them from a signed file in this repository with its update check and shows a new one after a command, at most once a day |
-| `keynook log [NAME]` | When Keynook gave out your keys, and which programs asked: `zsh ← login ← Terminal`. `--json` for scripts |
 | `keynook setup` | Connect new terminals (one marked line in `~/.zshrc` or `~/.bash_profile` that loads `~/.config/keynook/shell.zsh`) and install the login agent. `--no-terminals` or `--no-apps` for one |
 | `keynook uninstall` | Remove everything Keynook added or changed, your keys included, then Keynook itself (with `brew uninstall` for a Homebrew install). Asks first; `--yes` doesn't |
 | `keynook init zsh` | The shell code itself, for people who load it their own way |
@@ -164,7 +163,6 @@ Every program that has a key in its environment can read it, and passes it on to
 
   The shell file runs `keynook env` before the first command, and again after a `keynook` command that changes keys, because a separate program can't change the shell that started it. Keynook rewrites the file when a new version changes it, so `~/.zshrc` is written once. The block does nothing when the file is gone.
 - **Updates.** Keynook asks GitHub for its newest release at most once an hour, in the background, and at each login through the login agent. After a command you type in a terminal it says, once a day, when a newer version is out; never in a pipe, a script or shell startup. A copy installed by hand is replaced only after the download matches its published checksum, its code signature (`com.tyldra.keynook`) and its version. `KEYNOOK_NO_UPDATE_CHECK=1` turns all of it off; it never runs when `CI` is set.
-- **The access log**, `~/.config/keynook/access.log`, notes each time a value leaves Keynook (`get`, `copy`, `run`, `env`, `publish`, `export` and the screen), with the key names and the programs that started `keynook`, up to the app you opened. It never holds a value, is readable only by you, and keeps about the last megabyte. It can't see a program that reads a key from its environment after a shell or app got it, or one that reads the Keychain item with `security` itself; the `on-demand` scope makes `keynook run --only` the only way to a key.
 
 ## Everything Keynook adds
 
@@ -173,7 +171,7 @@ Every program that has a key in its environment can read it, and passes it on to
 | What | Where |
 | --- | --- |
 | Your keys | Login Keychain items named `keynook.NAME`, and their values in the launchd session for apps |
-| The key list, settings, update state, access log, cached messages and shell files | `~/.config/keynook/` |
+| The key list, settings, update state, cached messages and shell files | `~/.config/keynook/` |
 | The line that connects terminals | A `# >>> keynook >>>` block in `~/.zshrc` or `~/.bash_profile` |
 | The login item | `~/Library/LaunchAgents/keynook.publish.plist`, and its log `~/Library/Logs/keynook.log` |
 | The program | `brew uninstall keynook` for a Homebrew install, or the `keynook` file you installed |
@@ -185,7 +183,7 @@ Programs already running keep the keys they started with until you restart them.
 Keynook keeps keys out of dotfiles, shell history, scrollback and screenshots of your terminal:
 
 - It prints a value only into a pipe or a file, or with `--reveal`.
-- Values never appear in its errors, its log or `keynook list`.
+- Values never appear in its errors or in `keynook list`.
 - A copied value is marked so clipboard managers that honour [nspasteboard.org](http://nspasteboard.org) markers leave it out of their history, and is cleared after 45 seconds, or the time chosen in Settings.
 - Keynook turns off core dumps for itself and creates files only you can read.
 - `keynook export` is the exception that writes values out: in plain text, to a file only you can read. Delete it when you're done with it.

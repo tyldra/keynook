@@ -24,6 +24,14 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Removed
+
+- **`keynook log` and the access log.** It could only see the moments Keynook handed a key out, never the programs that read a key from a shell or app afterwards, so it suggested more than it knew. Keynook deletes its old `~/.config/keynook/access.log` the next time it runs. ([#32](https://github.com/tyldra/keynook/pull/32))
+
+### Fixed
+
+- **After a copy in the full-screen view, the message names the clipboard time chosen in Settings** instead of always 45 seconds. ([#32](https://github.com/tyldra/keynook/pull/32))
+
 ## [0.3.4] - 2026-11-28
 
 **The key hints sit inside the bottom of the list, and Settings is listed from the start.**

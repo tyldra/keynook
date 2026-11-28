@@ -17,7 +17,7 @@ struct List: ParsableCommand {
   @Flag(
     help: ArgumentHelp(
       "Show each full value instead of a hint.",
-      discussion: "The values stay in the terminal's scrollback; the access log notes it."))
+      discussion: "The values stay in the terminal's scrollback."))
   var show = false
 
   func validate() throws {
@@ -50,7 +50,6 @@ struct List: ParsableCommand {
       stored = zip(statuses, stored).map { status, hint in
         values[status.name].map { ($0, Terminal.Style.bold) } ?? hint
       }
-      context.recordAccess(.show, keys: present.map(\.name).filter { values[$0] != nil })
     }
     let storedWidth = stored.map(\.text.count).max() ?? 0
     for (status, value) in zip(statuses, stored) {

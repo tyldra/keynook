@@ -15,10 +15,8 @@ session, a program inherits the keys of the shell that starts it, and
 `launchctl setenv` shows a value in the process list for the moment it runs.
 The Keychain items trust `/usr/bin/security`, so any program running as you
 can also read a key with `security find-generic-password`, without a prompt.
-`keynook log` records only what Keynook itself gave out, and which programs
-asked; it can't see reads that go around Keynook. A file `keynook export`
-writes holds values in plain text, readable only by you, because that is its
-purpose.
+A file `keynook export` writes holds values in plain text, readable only by
+you, because that is its purpose.
 
 In scope as well: `keynook` showing a message, flag or value from
 `feed/app.json` that isn't signed with the key it carries, and any change

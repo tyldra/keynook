@@ -8,8 +8,6 @@ public struct ScreenServices {
   public let copy: (KeyName, SecretValue) throws -> Void
   public let checks: () -> [DoctorCheck]
   public let readFile: (String) throws -> String
-  /// Told which keys went to the login session after the screen publishes, for the access log.
-  public let published: ([KeyName]) -> Void
   /// Settings, when this screen can change them.
   public let settings: SettingsAccess?
   /// Writes every key to the file at a path, in the format its extension names; returns how
@@ -22,7 +20,7 @@ public struct ScreenServices {
   public init(
     vault: Vault, copy: @escaping (KeyName, SecretValue) throws -> Void,
     checks: @escaping () -> [DoctorCheck], readFile: @escaping (String) throws -> String,
-    published: @escaping ([KeyName]) -> Void = { _ in }, settings: SettingsAccess? = nil,
+    settings: SettingsAccess? = nil,
     export: ((String) throws -> Int)? = nil,
     plainTextKeys: @escaping () -> [FoundKeys] = { [] }, now: @escaping () -> Date = Date.init
   ) {
@@ -32,7 +30,6 @@ public struct ScreenServices {
     self.copy = copy
     self.checks = checks
     self.readFile = readFile
-    self.published = published
     self.settings = settings
     self.now = now
   }
@@ -906,7 +903,8 @@ public struct KeynookScreen {
     guard let row = selected else { return }
     do {
       try services.copy(row.name, try services.vault.value(of: row.name))
-      say("Copied \(row.name). The clipboard clears in 45 seconds.")
+      let seconds = services.settings?.load().clipboardSeconds ?? 45
+      say("Copied \(row.name). The clipboard clears in \(seconds) seconds.")
     } catch {
       fail(error)
     }
@@ -915,7 +913,6 @@ public struct KeynookScreen {
   private mutating func publish() {
     do {
       let results = try services.vault.publishAll()
-      services.published(results.filter { $0.outcome == .published }.map(\.name))
       reload()
       let published = results.filter { $0.outcome == .published }.count
       let problems = results.filter {

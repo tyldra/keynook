@@ -72,7 +72,6 @@ enum Lifecycle {
     } catch {
       throw KeynookError("Couldn't write \(path): \(error.localizedDescription)")
     }
-    context.recordAccess(.export, keys: names, command: path)
     return entries.count
   }
 

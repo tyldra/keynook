@@ -28,7 +28,6 @@ struct Get: ParsableCommand {
     try requireSafeOutput(reveal: reveal, example: "keynook get \(name)")
     let context = Context.current()
     let value = try context.vault.value(of: name)
-    context.recordAccess(.get, keys: [name])
     print(value.exposed)
   }
 }
@@ -64,7 +63,6 @@ struct Copy: ParsableCommand {
       ?? PreferenceStore(directory: context.environment.configDirectory).load().clipboardSeconds
     let value = try context.vault.value(of: name)
     let changeCount = Clipboard.copyConcealed(value.exposed)
-    context.recordAccess(.copy, keys: [name])
     guard clearAfter > 0 else {
       Terminal.say("Copied \(name).")
       return
@@ -170,7 +168,6 @@ struct Run: ParsableCommand {
       case .failed(let error): throw error
       }
     }
-    context.recordAccess(.run, keys: passed, command: (program as NSString).lastPathComponent)
     // SAFETY: each strdup copy stays alive until execvp replaces the process; on failure the
     // process exits right after, so the copies are never freed and never dangle.
     let argv = unsafe arguments.map { unsafe strdup($0) } + [nil]
@@ -225,7 +222,6 @@ struct Env: ParsableCommand {
         Terminal.warn(error.message)
       }
     }
-    context.recordAccess(.env, keys: entries.map(\.name))
     print(format.render(entries), terminator: "")
     if !complete { throw ExitCode.failure }
   }
