@@ -2,9 +2,9 @@ import Darwin
 
 /// The programs that started this process, read from the kernel's process table.
 public enum ProcessAncestry {
-  /// The parent first, then its parent, up to the first app, so the chain ends at what a
-  /// person opened: zsh ← login ← Terminal. At most `limit` programs. The chain stops at
-  /// launchd, which is listed only when it is the direct parent, as it is for the login agent.
+  /// The parent first, then its parent, up to the program launchd started, which is the app a
+  /// person opened: zsh ← login ← Terminal. At most `limit` programs. launchd itself is
+  /// listed only when it is the direct parent, as it is for the login agent.
   public static func callers(limit: Int = 8) -> [Program] {
     var programs: [Program] = []
     var pid = getppid()
@@ -15,7 +15,6 @@ public enum ProcessAncestry {
       }
       guard let path = path(of: pid) else { break }
       programs.append(Program(path: path))
-      if path.contains(".app/") { break }
       guard let parent = parent(of: pid), parent != pid else { break }
       pid = parent
     }
