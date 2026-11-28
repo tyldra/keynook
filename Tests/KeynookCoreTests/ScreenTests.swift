@@ -111,12 +111,18 @@ final class TestClock: Sendable {
       session: session)
   }
 
+  /// A screen over the test vault. Copying a key whose name starts with FAIL fails, and a
+  /// nil file can't be read.
   func screen(file: String? = "") -> KeynookScreen {
     let copied = copied
     let clock = clock
     var screen = KeynookScreen(
       services: ScreenServices(
-        vault: vault, copy: { name, _ in copied.names.withLock { $0.append(name.rawValue) } },
+        vault: vault,
+        copy: { name, _ in
+          if name.rawValue.hasPrefix("FAIL") { throw KeynookError("The clipboard is busy.") }
+          copied.names.withLock { $0.append(name.rawValue) }
+        },
         checks: { [DoctorCheck("Keychain", .ok, "Every key has a value.")] },
         readFile: { path in
           guard let file else { throw KeynookError("Couldn't read \(path).") }
@@ -126,21 +132,25 @@ final class TestClock: Sendable {
     return screen
   }
 
-  func frame(_ screen: inout KeynookScreen, width: Int = 100, height: Int = 20) -> Frame {
+  func frame(_ screen: inout KeynookScreen, width: Int = 100, height: Int = 30) -> Frame {
     screen.prepare(height: height)
     return screen.frame(width: width, height: height)
   }
 
-  func text(_ screen: inout KeynookScreen, width: Int = 100, height: Int = 20) -> String {
+  func text(_ screen: inout KeynookScreen, width: Int = 100, height: Int = 30) -> String {
     frame(&screen, width: width, height: height).lines.map(\.plain).joined(separator: "\n")
   }
 
-  /// The line index of the row for `name`.
-  func row(_ name: String, in frame: Frame) -> Int? {
-    frame.lines.firstIndex { $0.plain.hasPrefix("  ") && $0.plain.dropFirst(4).hasPrefix(name) }
+  /// The line that shows `text`.
+  func line(_ text: String, in frame: Frame) -> Int? {
+    frame.lines.firstIndex { $0.plain.contains(text) }
   }
 
   func press(_ screen: inout KeynookScreen, _ keys: Key...) {
+    for key in keys { _ = screen.handle(key) }
+  }
+
+  func press(_ screen: inout KeynookScreen, _ keys: [Key]) {
     for key in keys { _ = screen.handle(key) }
   }
 
@@ -152,89 +162,124 @@ final class TestClock: Sendable {
     for key in names { _ = try vault.add(name(key), value: secret("value-of-\(key)")) }
   }
 
-  @Test func addsAKeyInANewRowAndNeverShowsTheValue() throws {
+  @Test func searchSitsAboveTheListAndFiltersIt() throws {
+    try addKeys("OPENAI_API_KEY", "GH_TOKEN", "STRIPE_SECRET")
+    var screen = screen()
+    press(&screen, .character("/"))
+    type(&screen, "tok")
+    let found = frame(&screen)
+    let search = try #require(line("/ tok", in: found))
+    let header = try #require(line("NAME", in: found))
+    #expect(search < header)
+    #expect(found.caret == Frame.Caret(row: search, column: 1 + 2 + 2 + 3, isVisible: true))
+    let shown = found.lines.map(\.plain).joined(separator: "\n")
+    #expect(shown.contains("1 of 3 keys") && shown.contains("GH_TOKEN"))
+    #expect(!shown.contains("STRIPE_SECRET"))
+    press(&screen, .enter, .enter)
+    #expect(copied.names.withLock { Array($0) } == ["GH_TOKEN"])
+    #expect(text(&screen).contains("Copied GH_TOKEN."))
+    press(&screen, .escape)
+    #expect(text(&screen).contains("STRIPE_SECRET"))
+  }
+
+  @Test func theSelectionIsABarThatNeedsNoColour() throws {
+    try addKeys("A_KEY", "B_KEY")
+    var screen = screen()
+    press(&screen, .down)
+    let shown = frame(&screen)
+    let row = try #require(line("B_KEY", in: shown))
+    // Everything inside the panel's border is part of the bar.
+    let inside = shown.lines[row].spans.filter { $0.text.contains(where: \.isLetter) }
+    #expect(!inside.isEmpty && inside.allSatisfy { $0.style.contains(.focused) })
+    let other = try #require(line("A_KEY", in: shown))
+    #expect(!shown.lines[other].spans.contains { $0.style.contains(.focused) })
+  }
+
+  @Test func addsAKeyInOneDialogAndNeverShowsTheValue() throws {
     try addKeys("FIRST_KEY")
     var screen = screen()
     press(&screen, .character("a"))
     type(&screen, "gpt-key")
     var shown = frame(&screen)
-    // The new row comes after the last key, with the caret in its name.
-    let newRow = try #require(row("GPT_KEY", in: shown))
-    #expect(newRow > (row("FIRST_KEY", in: shown) ?? .max))
-    #expect(shown.caret == Frame.Caret(row: newRow, column: 4 + 7, isVisible: true))
-    #expect(shown.lines[newRow + 1].plain.contains("Name the key"))
+    #expect(line("Add a key", in: shown) != nil)
+    let field = try #require(line("GPT_KEY", in: shown))
+    #expect(shown.caret?.row == field && shown.caret?.isVisible == true)
     press(&screen, .enter, .paste("sk-test-very-secret-1234"))
     let typing = text(&screen)
     #expect(typing.contains("24 characters"))
     #expect(!typing.contains("secret"))
-    press(&screen, .enter)
-    // The scope list opens under the new row.
-    shown = frame(&screen)
-    let scopeRow = try #require(row("GPT_KEY", in: shown))
-    #expect(shown.lines[scopeRow + 1].plain.contains("● everywhere"))
-    #expect(shown.lines[scopeRow + 2].plain.contains("○ shells"))
-    press(&screen, .down, .enter)
+    press(&screen, .enter, .right, .enter)
     #expect(try vault.scope(of: name("GPT_KEY")) == .shells)
     #expect(try vault.value(of: name("GPT_KEY")) == secret("sk-test-very-secret-1234"))
-    let added = text(&screen)
-    #expect(added.contains("…1234") && added.contains("shells only") && added.contains("✓ added"))
-    #expect(!added.contains("secret"))
+    shown = frame(&screen)
+    let added = shown.lines.map(\.plain).joined(separator: "\n")
+    #expect(added.contains("Added GPT_KEY.") && added.contains("…1234"))
+    #expect(!added.contains("secret") && !added.contains("Add a key"))
+    #expect(screen.selected?.name == name("GPT_KEY"))
     #expect(try session.value(of: name("GPT_KEY")) == nil)
   }
 
-  @Test func refusesABadOrTakenNameUnderTheField() throws {
+  @Test func tabMovesThroughTheDialogAndControlSSaves() throws {
+    var screen = screen()
+    press(&screen, .character("a"))
+    type(&screen, "NEW_KEY")
+    press(&screen, .tab, .paste("value"), .control("s"))
+    #expect(try vault.scope(of: name("NEW_KEY")) == .everywhere)
+  }
+
+  @Test func refusesABadOrTakenNameUnderItsField() throws {
     try addKeys("TAKEN_KEY")
     var screen = screen()
     press(&screen, .character("a"))
     type(&screen, "taken_key")
     press(&screen, .enter)
-    let shown = frame(&screen)
-    let field = try #require(row("TAKEN_KEY", in: shown).map { _ in shown.caret?.row })
-    #expect(
-      shown.lines[try #require(field) + 1].plain.contains("× TAKEN_KEY is already in Keynook."))
+    var shown = frame(&screen)
+    let error = try #require(line("× TAKEN_KEY is already in Keynook.", in: shown))
+    #expect(try #require(line("Value", in: shown)) > error)
     press(&screen, .control("u"))
     type(&screen, "PATH")
-    press(&screen, .enter)
-    #expect(text(&screen).contains("reserved"))
+    press(&screen, .control("s"))
+    shown = frame(&screen)
+    #expect(line("reserved", in: shown) != nil)
     press(&screen, .escape)
     #expect(try vault.names() == [name("TAKEN_KEY")])
+    #expect(!text(&screen).contains("Add a key"))
   }
 
-  @Test func renamesInTheKeysOwnRow() throws {
+  @Test func renamesInADialog() throws {
     try addKeys("A_KEY", "OLD_KEY")
     var screen = screen()
     press(&screen, .down, .character("r"))
     let shown = frame(&screen)
-    let line = try #require(row("OLD_KEY", in: shown))
-    #expect(shown.lines[line].plain.hasPrefix("  › OLD_KEY"))
-    #expect(shown.caret == Frame.Caret(row: line, column: 4 + 7, isVisible: true))
+    #expect(line("New name for OLD_KEY", in: shown) != nil)
     press(&screen, .wordLeft, .control("u"))
+    type(&screen, "a-")
+    press(&screen, .enter)
+    #expect(text(&screen).contains("A_KEY is already in Keynook."))
+    press(&screen, .control("u"))
     type(&screen, "new-")
     press(&screen, .enter)
     #expect(try vault.names() == [name("A_KEY"), name("NEW_KEY")])
-    #expect(text(&screen).contains("✓ renamed"))
+    #expect(text(&screen).contains("Renamed OLD_KEY to NEW_KEY."))
   }
 
-  @Test func editsAValueInTheValueColumn() throws {
+  @Test func givesAKeyANewValueWithoutShowingIt() throws {
     try addKeys("A_KEY")
     var screen = screen()
     press(&screen, .character("e"), .paste("new-value"))
-    let shown = frame(&screen)
-    let line = try #require(row("A_KEY", in: shown))
-    #expect(shown.lines[line].plain.contains("•••••••••  9 characters"))
-    #expect(!shown.lines.contains { $0.plain.contains("new-value") })
+    let shown = text(&screen)
+    #expect(shown.contains("A new value for A_KEY") && shown.contains("•••••••••  9 characters"))
+    #expect(!shown.contains("new-value"))
     press(&screen, .enter)
     #expect(try vault.value(of: name("A_KEY")) == secret("new-value"))
   }
 
-  @Test func opensTheScopeListUnderTheKeyAndMarksTheCurrentOne() throws {
-    try addKeys("A_KEY", "B_KEY")
+  @Test func choosesTheScopeAndMarksTheCurrentOne() throws {
+    try addKeys("A_KEY")
     var screen = screen()
     press(&screen, .character("s"))
-    let shown = frame(&screen)
-    let line = try #require(row("A_KEY", in: shown))
-    #expect(shown.lines[line + 1].plain.contains("● everywhere  now"))
-    #expect(shown.lines[line + 4].plain.hasPrefix("    B_KEY"))
+    let shown = text(&screen)
+    #expect(shown.contains("Where should A_KEY go?") && shown.contains("everywhere  current"))
     press(&screen, .character("3"), .enter)
     #expect(try vault.scope(of: name("A_KEY")) == .onDemand)
     #expect(text(&screen).contains("on demand"))
@@ -247,9 +292,11 @@ final class TestClock: Sendable {
     #expect(try vault.names() == [name("A_KEY")])
     press(&screen, .character("d"))
     let shown = frame(&screen)
-    let line = try #require(row("A_KEY", in: shown))
-    #expect(shown.lines[line + 1].plain.contains("Delete A_KEY?"))
-    #expect(shown.lines[line + 2].spans.contains { $0.text == " Keep " && $0.style == .focused })
+    #expect(line("Delete A_KEY?", in: shown) != nil)
+    #expect(
+      shown.lines.contains {
+        $0.spans.contains { $0.text == " Keep it " && $0.style.contains(.focused) }
+      })
     press(&screen, .enter)
     #expect(try vault.names() == [name("A_KEY")])
     press(&screen, .character("d"), .right, .enter)
@@ -257,30 +304,12 @@ final class TestClock: Sendable {
     #expect(text(&screen).contains("Deleted A_KEY."))
   }
 
-  @Test func findsKeysAndCopiesTheSelectedOne() throws {
-    try addKeys("OPENAI_API_KEY", "GH_TOKEN", "STRIPE_SECRET")
-    var screen = screen()
-    press(&screen, .character("/"))
-    type(&screen, "tok")
-    let found = frame(&screen)
-    let lines = found.lines.map(\.plain).joined(separator: "\n")
-    #expect(lines.contains("1 of 3 keys") && lines.contains("GH_TOKEN"))
-    #expect(!lines.contains("STRIPE_SECRET"))
-    #expect(found.caret?.row == 1)
-    press(&screen, .enter, .enter)
-    #expect(copied.names.withLock { Array($0) } == ["GH_TOKEN"])
-    let shown = text(&screen)
-    #expect(shown.contains("Copied GH_TOKEN.") && shown.contains("✓ copied"))
-    press(&screen, .escape)
-    #expect(text(&screen).contains("STRIPE_SECRET"))
-  }
-
   @Test func clicksSelectAndADoubleClickCopies() throws {
     try addKeys("A_KEY", "B_KEY")
     var screen = screen()
     var shown = frame(&screen)
-    let line = try #require(row("B_KEY", in: shown))
-    let press = Key.mouse(Mouse(.press, column: 6, row: line))
+    let row = try #require(line("B_KEY", in: shown))
+    let press = Key.mouse(Mouse(.press, column: 8, row: row))
     _ = screen.respond(to: press, on: shown)
     #expect(screen.selected?.name == name("B_KEY"))
     #expect(copied.names.withLock { $0.isEmpty })
@@ -294,20 +323,46 @@ final class TestClock: Sendable {
     clock.advance(1)
     _ = screen.respond(to: press, on: shown)
     #expect(copied.names.withLock { $0.count } == 1)
+    // A click on the search box starts a search.
+    let search = try #require(line("Search keys", in: shown))
+    _ = screen.respond(to: .mouse(Mouse(.press, column: 6, row: search)), on: shown)
+    type(&screen, "A_")
+    #expect(text(&screen).contains("1 of 2 keys"))
   }
 
-  @Test func theFooterHintsCanBeClickedAndAClickAwayClosesTheScopeList() throws {
+  @Test func hintsAndButtonsCanBeClickedAndAClickOutsideClosesADialog() throws {
     try addKeys("A_KEY")
     var screen = screen()
-    var shown = frame(&screen, height: 20)
-    let footer = shown.lines[19].plain
+    var shown = frame(&screen)
+    let footer = shown.lines[29].plain
     let scope = try #require(footer.range(of: "s scope"))
     let column = footer.distance(from: footer.startIndex, to: scope.lowerBound)
-    _ = screen.respond(to: .mouse(Mouse(.press, column: column + 2, row: 19)), on: shown)
-    shown = frame(&screen, height: 20)
-    #expect(shown.lines.contains { $0.plain.contains("● everywhere") })
-    _ = screen.respond(to: .mouse(Mouse(.press, column: 90, row: 1)), on: shown)
-    #expect(!text(&screen).contains("● everywhere"))
+    _ = screen.respond(to: .mouse(Mouse(.press, column: column, row: 29)), on: shown)
+    shown = frame(&screen)
+    let option = try #require(line("on demand", in: shown))
+    let optionColumn = try #require(shown.lines[option].plain.range(of: "on demand")).lowerBound
+    _ = screen.respond(
+      to: .mouse(
+        Mouse(
+          .press,
+          column: shown.lines[option].plain.distance(
+            from: shown.lines[option].plain.startIndex, to: optionColumn), row: option)),
+      on: shown)
+    shown = frame(&screen)
+    let save = try #require(line(" Save ", in: shown))
+    let saveColumn = try #require(shown.lines[save].plain.range(of: " Save ")).lowerBound
+    _ = screen.respond(
+      to: .mouse(
+        Mouse(
+          .press,
+          column: shown.lines[save].plain.distance(
+            from: shown.lines[save].plain.startIndex, to: saveColumn) + 1, row: save)),
+      on: shown)
+    #expect(try vault.scope(of: name("A_KEY")) == .onDemand)
+    press(&screen, .character("s"))
+    shown = frame(&screen)
+    _ = screen.respond(to: .mouse(Mouse(.press, column: 0, row: 0)), on: shown)
+    #expect(!text(&screen).contains("Where should"))
   }
 
   @Test func escapeNeverQuitsButQAndControlCDo() {
@@ -321,28 +376,24 @@ final class TestClock: Sendable {
   }
 
   @Test func newsFadesButAProblemStaysUntilTheNextKey() throws {
-    try addKeys("A_KEY")
-    var screen = screen(file: nil)
+    try addKeys("A_KEY", "FAIL_KEY")
+    var screen = screen()
     press(&screen, .enter)
     #expect(text(&screen).contains("Copied A_KEY."))
     clock.advance(6)
     #expect(!text(&screen).contains("Copied A_KEY."))
-    press(&screen, .character("i"))
-    type(&screen, "missing.env")
-    press(&screen, .enter)
+    press(&screen, .down, .enter)
     clock.advance(600)
-    #expect(text(&screen).contains("× Couldn't read missing.env."))
-    press(&screen, .down)
-    #expect(!text(&screen).contains("Couldn't read"))
+    #expect(text(&screen).contains("× The clipboard is busy."))
+    press(&screen, .up)
+    #expect(!text(&screen).contains("clipboard is busy"))
   }
 
   @Test func importsAFileAndShowsTheChecks() throws {
     var screen = screen(file: "ONE_KEY=one\nTWO_KEY='two'\nHOME_DIR=$HOME\n")
     press(&screen, .character("i"))
     type(&screen, ".env")
-    let prompt = frame(&screen)
-    // The import path is typed on the status line, above the footer.
-    #expect(prompt.caret?.row == 18 && prompt.lines[18].plain.contains("Import from  .env"))
+    #expect(text(&screen).contains("Import keys"))
     press(&screen, .enter)
     #expect(try vault.names() == [name("ONE_KEY"), name("TWO_KEY")])
     #expect(text(&screen).contains("Imported 2 keys, 1 skipped"))
@@ -352,7 +403,16 @@ final class TestClock: Sendable {
     #expect(text(&screen).contains("ONE_KEY"))
   }
 
-  @Test(arguments: [(30, 8), (60, 14), (120, 40)])
+  @Test func aFileThatCantBeReadIsExplainedInTheDialog() throws {
+    var screen = screen(file: nil)
+    press(&screen, .character("i"))
+    type(&screen, "missing.env")
+    press(&screen, .enter)
+    let shown = text(&screen)
+    #expect(shown.contains("Import keys") && shown.contains("× Couldn't read missing.env."))
+  }
+
+  @Test(arguments: [(30, 8), (60, 14), (80, 24), (120, 40)])
   func neverDrawsWiderOrTallerThanTheWindow(_ size: (Int, Int)) throws {
     for index in 0..<30 {
       _ = try vault.add(
@@ -362,17 +422,22 @@ final class TestClock: Sendable {
     var screen = screen()
     for keys in [
       [Key.end], [.character("s")], [.escape, .character("d")], [.escape, .character("a")],
+      [.escape, .character("?")],
     ] {
       press(&screen, keys)
       let shown = frame(&screen, width: size.0, height: size.1)
       #expect(shown.lines.count == size.1)
       #expect(shown.lines.allSatisfy { $0.width <= size.0 })
-      // The selection, or the row being changed, stays on screen.
-      #expect(shown.lines.contains { $0.plain.hasPrefix("  ›") })
     }
+    press(&screen, .escape, .end)
+    let shown = frame(&screen, width: size.0, height: size.1)
+    // The selection, on the last key, stays on screen.
+    #expect(shown.lines.contains { $0.spans.contains { $0.style.contains(.focused) } })
   }
 
-  func press(_ screen: inout KeynookScreen, _ keys: [Key]) {
-    for key in keys { _ = screen.handle(key) }
+  @Test func theAddDialogKeepsItsButtonsInAShortWindow() {
+    var screen = screen()
+    press(&screen, .character("a"))
+    #expect(text(&screen, width: 80, height: 24).contains("Add key"))
   }
 }

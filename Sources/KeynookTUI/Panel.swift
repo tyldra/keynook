@@ -1,0 +1,218 @@
+/// A box with a rounded border and a title, holding lines with their clickable parts and a
+/// caret. The main list is one; every dialog is one, drawn over the dimmed screen.
+struct Panel {
+  var title: String
+  /// The border's style: quiet for the main list, the accent for a dialog, bad for delete.
+  var border: Style
+  /// The width with the border.
+  var width: Int
+  /// Shown at the right end of the top border, such as the number of keys.
+  var corner: Line?
+  /// Shown at the right end of the bottom border, such as how far the list has scrolled.
+  var footnote: Line?
+  private(set) var lines: [Line] = []
+  private var rules: Set<Int> = []
+  private(set) var targets: [Frame.Target] = []
+  private(set) var caret: Frame.Caret?
+
+  init(title: String, border: Style = .quiet, width: Int) {
+    self.title = title
+    self.border = border
+    self.width = max(12, width)
+  }
+
+  /// The columns inside the border and its padding.
+  var inner: Int { width - 4 }
+
+  var next: Int { lines.count }
+
+  mutating func add(_ line: Line, click: Click? = nil) {
+    if let click { mark(0..<inner, click) }
+    lines.append(line)
+  }
+
+  /// A line across the box, joined to the border.
+  mutating func addRule() {
+    rules.insert(next)
+    lines.append(Line())
+  }
+
+  /// Marks columns of the line about to be added.
+  mutating func mark(_ columns: Range<Int>, _ click: Click) {
+    targets.append(Frame.Target(row: next, columns: columns, click: click))
+  }
+
+  mutating func caret(at column: Int, visible: Bool = true) {
+    if !visible, caret?.isVisible == true { return }
+    caret = Frame.Caret(row: next, column: column, isVisible: visible)
+  }
+
+  /// A text field in its own small box, three lines tall. A hidden value shows as dots and
+  /// a count. The focused field has the accent border and the caret.
+  mutating func addField(
+    _ input: TextInput, isSecret: Bool, placeholder: String, isFocused: Bool, click: Click? = nil
+  ) {
+    let style: Style = isFocused ? .accent : .quiet
+    let room = inner - 4
+    var content = Line()
+    var caretColumn = 0
+    if input.isEmpty {
+      content.add(fit(placeholder, room), .quiet)
+    } else if isSecret {
+      let count = "  \(input.count) characters"
+      let dots = min(input.count, max(4, room - count.count - 1))
+      content.add(String(repeating: "•", count: dots))
+      content.add(count, .quiet)
+      caretColumn = dots
+    } else {
+      let shown = input.visible(in: room)
+      content.add(shown.text)
+      caretColumn = shown.caret
+    }
+    content.pad(to: room)
+    let top = Line("╭" + String(repeating: "─", count: inner - 2) + "╮", style)
+    var middle = Line("│ ", style)
+    middle.spans += content.spans
+    middle.add(" │", style)
+    let bottom = Line("╰" + String(repeating: "─", count: inner - 2) + "╯", style)
+    for line in [top, middle, bottom] {
+      if let click { mark(0..<inner, click) }
+      if line == middle, isFocused { caret(at: 2 + caretColumn) }
+      lines.append(line)
+    }
+  }
+
+  /// Buttons at the right end of a line; the default one is drawn in reverse.
+  mutating func addButtons(_ buttons: [(label: String, style: Style, click: Click)]) {
+    let total = buttons.map { $0.label.count + 2 }.reduce(0, +) + 2 * (buttons.count - 1)
+    var line = Line()
+    line.pad(to: max(0, inner - total))
+    for (index, button) in buttons.enumerated() {
+      if index > 0 { line.add("  ") }
+      let start = line.width
+      line.add(" \(button.label) ", button.style)
+      mark(start..<line.width, button.click)
+    }
+    lines.append(line)
+  }
+
+  /// The box's lines, clickable parts and caret, counted from its top left corner.
+  func drawn(height: Int? = nil) -> (lines: [Line], targets: [Frame.Target], caret: Frame.Caret?) {
+    var body = lines
+    if let height {
+      body = Array(body.prefix(max(0, height - 2)))
+      while body.count < height - 2 { body.append(Line()) }
+    }
+    var drawn: [Line] = []
+    var top = Line("╭─ ", border)
+    top.add(title, [.strong])
+    top.add(" ", border)
+    let cornerWidth = corner.map { $0.width + 2 } ?? 0
+    top.add(String(repeating: "─", count: max(0, width - top.width - 1 - cornerWidth - 1)), border)
+    if let corner {
+      top.add(" ", border)
+      top.spans += corner.spans
+      top.add(" ", border)
+    }
+    top.pad(to: width - 2)
+    top.add("─╮", border)
+    drawn.append(top.truncated(to: width))
+    for (index, line) in body.enumerated() {
+      if rules.contains(index) {
+        drawn.append(Line("├" + String(repeating: "─", count: width - 2) + "┤", border))
+        continue
+      }
+      var row = Line("│ ", border)
+      var content = line.truncated(to: inner)
+      content.pad(to: inner)
+      row.spans += content.spans
+      row.add(" │", border)
+      drawn.append(row)
+    }
+    var bottom = Line("╰", border)
+    let footWidth = footnote.map { $0.width + 2 } ?? 0
+    bottom.add(String(repeating: "─", count: max(0, width - 2 - footWidth - 1)), border)
+    if let footnote {
+      bottom.add(" ", border)
+      bottom.spans += footnote.spans
+      bottom.add(" ", border)
+    }
+    bottom.pad(to: width - 2)
+    bottom.add("─╯", border)
+    drawn.append(bottom.truncated(to: width))
+    let rows = drawn.count - 2
+    return (
+      drawn,
+      targets.filter { $0.row < rows }.map {
+        Frame.Target(
+          row: $0.row + 1, columns: ($0.columns.lowerBound + 2)..<($0.columns.upperBound + 2),
+          click: $0.click)
+      },
+      caret.flatMap {
+        $0.row < rows
+          ? Frame.Caret(row: $0.row + 1, column: $0.column + 2, isVisible: $0.isVisible) : nil
+      }
+    )
+  }
+}
+
+extension Frame {
+  /// Draws a box over the frame at a row and column, keeping what's around it.
+  mutating func overlay(
+    _ box: (lines: [Line], targets: [Frame.Target], caret: Frame.Caret?), top: Int, left: Int
+  ) {
+    for (index, line) in box.lines.enumerated() where top + index < lines.count {
+      lines[top + index] = lines[top + index].overlaid(with: line, at: left)
+    }
+    targets += box.targets.map {
+      Target(
+        row: $0.row + top, columns: ($0.columns.lowerBound + left)..<($0.columns.upperBound + left),
+        click: $0.click)
+    }
+    if let boxCaret = box.caret {
+      if boxCaret.isVisible || caret?.isVisible != true {
+        caret = Caret(
+          row: boxCaret.row + top, column: boxCaret.column + left, isVisible: boxCaret.isVisible)
+      }
+    }
+  }
+}
+
+extension Line {
+  /// The cells from `range`, keeping their styles.
+  func slice(_ range: Range<Int>) -> Line {
+    var result = Line()
+    var column = 0
+    for span in spans {
+      let end = column + span.text.count
+      let low = max(range.lowerBound, column)
+      let high = min(range.upperBound, end)
+      if low < high {
+        let text = Array(span.text)
+        result.add(String(text[(low - column)..<(high - column)]), span.style)
+      }
+      column = end
+    }
+    return result
+  }
+
+  /// This line with `other` drawn over it from `column`.
+  func overlaid(with other: Line, at column: Int) -> Line {
+    var result = slice(0..<column)
+    result.pad(to: column)
+    result.spans += other.spans
+    let end = column + other.width
+    if width > end { result.spans += slice(end..<width).spans }
+    return result
+  }
+
+  /// The line as it looks behind a dialog: dim and without colour.
+  var dimmed: Line {
+    var result = Line()
+    for span in spans {
+      result.add(
+        span.text, span.style.subtracting([.accent, .good, .warn, .bad, .focused]).union(.quiet))
+    }
+    return result
+  }
+}

@@ -50,6 +50,10 @@ public struct Line: Equatable, Sendable {
     add(text, style)
   }
 
+  public init(spans: [Span]) {
+    self.spans = spans
+  }
+
   public mutating func add(_ text: String, _ style: Style = []) {
     guard !text.isEmpty else { return }
     spans.append(Span(text: text, style: style))
