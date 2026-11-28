@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# Decides what CI checks for a change, from the files it touches. CI's
+# "changes" job runs it; run it yourself to see what CI will run for a branch:
+#
+#   scripts/ci-scope.sh areas <base> [head]   the jobs it needs, as GITHUB_OUTPUT
+#                                             lines: full, code, shell, workflows
+#   scripts/ci-scope.sh tests <base> [head]   the tests it reaches, as one line:
+#                                             tests=all, tests=none or tests=<name>...
+#   scripts/ci-scope.sh classify <path>...    the areas for paths, without git
+#   scripts/ci-scope.sh select <path>...      the tests for paths, without git
+#
+# Without [head], the working tree is compared, new files included. An empty,
+# all-zero or unknown <base> means "check everything". So does a path that no
+# list below names: add it to a list rather than let it skip checks.
+# scripts/ci-scope.test.sh holds the cases; add one with every list entry.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+
+usage() {
+  sed -n '2,/^set -euo pipefail$/p' "${BASH_SOURCE[0]}" | sed -e '$d' -e 's/^# \{0,1\}//' >&2
+}
+
+# The CI wiring itself: every job and every test runs.
+is_full() {
+  case $1 in .github/workflows/ci.yml | scripts/ci-scope.sh | scripts/check.sh) return 0 ;; esac
+  return 1
+}
+# Source code and what builds it: format, lint, build and test.
+is_code() {
+  case $1 in Sources/* | Tests/* | Package.swift | Package.resolved | .swift-format) return 0 ;; esac
+  return 1
+}
+# What every test depends on: the lockfile, the toolchain pin, build and test
+# configuration, shared fixtures and helpers. A change here runs every test.
+is_test_global() {
+  case $1 in Package.swift | Package.resolved | .swift-format | Tests/KeynookCoreTests/Fakes.swift) return 0 ;; esac
+  return 1
+}
+is_shell() {
+  case $1 in *.sh | *.bash) return 0 ;; esac
+  return 1
+}
+is_workflow() {
+  case $1 in .github/workflows/* | .github/actionlint.yaml) return 0 ;; esac
+  return 1
+}
+# Files no check reads. A Markdown file that code reads, such as crate docs
+# pulled in with include_str! or a docs site CI builds, goes in is_code.
+is_docs() {
+  case $1 in
+    *.md | docs/* | LICENSE | NOTICE | .gitignore) return 0 ;;
+    .github/ISSUE_TEMPLATE/* | .github/CODEOWNERS | .github/dependabot.yml) return 0 ;;
+    .github/VOUCHED.td | .github/labeler.yml | .github/MAINTAINERS) return 0 ;;
+  esac
+  return 1
+}
+
+classify() {
+  local full=false code=false shell=false workflows=false file known
+  for file in "$@"; do
+    known=false
+    if is_full "$file"; then full=true known=true; fi
+    if is_code "$file" || is_test_global "$file"; then code=true known=true; fi
+    if is_shell "$file"; then shell=true known=true; fi
+    if is_workflow "$file"; then workflows=true known=true; fi
+    if [ "$known" = false ] && ! is_docs "$file"; then
+      echo "ci-scope: no list names $file, so everything is checked" >&2
+      full=true
+    fi
+  done
+  if [ "$full" = true ]; then code=true shell=true workflows=true; fi
+  printf 'full=%s\ncode=%s\nshell=%s\nworkflows=%s\n' "$full" "$code" "$shell" "$workflows"
+}
+
+# affected_tests <file>...: the tests that changed code files reach. The whole
+# suite runs in about a second, less than selecting would save, so every code
+# change runs every test.
+affected_tests() {
+  echo all
+}
+
+# The characters a test name may use. Paths come from the pull request, so a
+# name with anything else, such as a shell metacharacter, runs every test.
+SAFE_NAME='^[A-Za-z0-9_./:-]+$'
+
+# select_tests <path>...: "all", "none" or the names of the tests the paths reach.
+select_tests() {
+  local file code=() out name names=()
+  for file in "$@"; do
+    if is_full "$file" || is_test_global "$file"; then
+      echo all
+      return
+    fi
+    if is_code "$file"; then
+      # A deleted file's dependents are unknown.
+      if [ ! -e "$file" ]; then
+        echo all
+        return
+      fi
+      code+=("$file")
+    elif ! is_shell "$file" && ! is_workflow "$file" && ! is_docs "$file"; then
+      echo all
+      return
+    fi
+  done
+  if [ ${#code[@]} -eq 0 ]; then
+    echo none
+    return
+  fi
+  # A command substitution does not stop on errors by itself.
+  if ! out=$(affected_tests "${code[@]}"); then
+    echo 'ci-scope: affected_tests failed' >&2
+    return 1
+  fi
+  while IFS= read -r name; do
+    if [ -z "$name" ]; then continue; fi
+    if [ "$name" = all ] || [[ ! $name =~ $SAFE_NAME ]]; then
+      echo all
+      return
+    fi
+    names+=("$name")
+  done <<<"$out"
+  if [ ${#names[@]} -eq 0 ]; then
+    echo none
+  else
+    printf '%s\n' "${names[@]}" | sort -u | paste -sd ' ' -
+  fi
+}
+
+# changed <base> [head]: the files that differ, or a failure when the diff is unknown.
+changed() {
+  if [ -n "$2" ]; then
+    git diff --name-only --no-renames "$1" "$2"
+  else
+    git diff --name-only --no-renames "$1" && git ls-files --others --exclude-standard
+  fi
+}
+
+mode=${1:-}
+if [ $# -gt 0 ]; then shift; fi
+case $mode in
+  areas | tests)
+    base=${1:-}
+    head=${2:-}
+    files=()
+    if [[ -n $base && ! $base =~ ^0+$ ]] && list=$(changed "$base" "$head" 2>/dev/null); then
+      while IFS= read -r file; do
+        if [ -n "$file" ]; then files+=("$file"); fi
+      done <<<"$list"
+      echo "ci-scope: ${#files[@]} changed file(s) since ${base:0:12}" >&2
+      if [ "$mode" = areas ]; then
+        classify ${files[@]+"${files[@]}"}
+      else
+        result=$(select_tests ${files[@]+"${files[@]}"})
+        echo "tests=$result"
+      fi
+    else
+      echo 'ci-scope: the diff is unknown, so everything is checked' >&2
+      if [ "$mode" = areas ]; then classify .github/workflows/ci.yml; else echo tests=all; fi
+    fi
+    ;;
+  classify) classify "$@" ;;
+  select)
+    result=$(select_tests "$@")
+    echo "tests=$result"
+    ;;
+  *)
+    usage
+    exit 2
+    ;;
+esac

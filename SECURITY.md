@@ -1,0 +1,53 @@
+# Security policy
+
+Keynook handles API keys, so a bug that exposes a key's value is a security
+problem: to the terminal, a log, a crash report, another user, or a file
+outside the login Keychain. So is a way for another user on the Mac to read
+or change your keys, or to run code through Keynook.
+
+A key reaching a program its scope excludes is a security problem too: a
+`shells` key in the login session, or an `on-demand` key in a shell or in
+`keynook run` without `--only`.
+
+Out of scope, because it is how Keynook works and the README says so: any
+process in your own login session can read the keys Keynook publishes to the
+session, a program inherits the keys of the shell that starts it, and
+`launchctl setenv` shows a value in the process list for the moment it runs.
+
+## Supported versions
+
+Keynook has no release yet. Fixes land on `main`; build from it to get them.
+Once releases start, security fixes go into the newest minor release only.
+
+## Reporting a vulnerability
+
+Do not report security vulnerabilities through public issues or pull
+requests, and never include a real key in a report.
+
+Report privately through
+[GitHub private vulnerability reporting](https://github.com/tyldra/keynook/security/advisories/new).
+If you cannot use GitHub, email yogeshprasad098@gmail.com.
+
+Include as much of the following as you can:
+
+- The commit or version you built (`keynook --version`).
+- Your macOS version and shell.
+- The type of issue and its impact.
+- Step-by-step reproduction with made-up key names and values.
+- Any known workaround.
+
+## What to expect
+
+- Acknowledgement within 7 days.
+- An initial assessment, including severity, within 14 days.
+- Progress updates until resolution.
+- A fix, a GitHub Security Advisory and, where applicable, a CVE. You are
+  credited in the advisory unless you ask not to be.
+
+This is a volunteer-maintained project; these are targets, not guarantees.
+
+## Disclosure policy
+
+The project follows coordinated disclosure. Please give maintainers a
+reasonable time to release a fix, normally up to 90 days, before public
+disclosure. Maintainers will agree a disclosure date with you.

@@ -1,0 +1,41 @@
+# Area labels for pull requests, by the paths they change. The labeler job in
+# workflows/pull-requests.yml reads this file from the default branch. Every
+# label here must exist in the repository.
+"area: commands":
+  - changed-files:
+      - any-glob-to-any-file: ["Sources/keynook/**"]
+
+"area: keychain":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "Sources/KeynookCore/SecretStore.swift"
+          - "Sources/KeynookCore/SecretValue.swift"
+          - "Sources/KeynookCore/KeyName.swift"
+          - "Sources/KeynookCore/Registry.swift"
+          - "Sources/KeynookCore/Vault.swift"
+          - "Sources/KeynookCore/KeyScope.swift"
+          - "Sources/KeynookCore/Dotenv.swift"
+          - "Sources/KeynookCore/Import.swift"
+
+"area: shell":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "Sources/KeynookCore/ShellIntegration.swift"
+          - "Sources/KeynookCore/ShellQuoting.swift"
+          - "Sources/KeynookCore/EnvFormat.swift"
+          - "Sources/KeynookCore/PlainTextScan.swift"
+
+"area: apps":
+  - changed-files:
+      - any-glob-to-any-file:
+          - "Sources/KeynookCore/SessionEnvironment.swift"
+          - "Sources/KeynookCore/LoginAgent.swift"
+          - "Sources/KeynookCore/Doctor.swift"
+
+"area: build":
+  - changed-files:
+      - any-glob-to-any-file: ["Package.swift", "Package.resolved", "scripts/**", ".github/workflows/**"]
+
+documentation:
+  - changed-files:
+      - any-glob-to-any-file: ["**/*.md"]

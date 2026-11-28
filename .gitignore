@@ -1,4 +1,19 @@
+# Secrets and local configuration. Never commit credentials.
+.env
+.env.*
+*.pem
+*.key
+*.p12
+
+# Swift Package Manager and Xcode build output.
 .build/
 .swiftpm/
 *.xcodeproj
+DerivedData/
+
+# Editors and operating systems.
 .DS_Store
+.idea/
+.vscode/
+*.swp
+*~
