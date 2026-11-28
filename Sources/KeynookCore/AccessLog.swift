@@ -46,10 +46,10 @@ extension AccessRecord {
     }
   }
 
-  /// What happened, with the command for `run`: "copy", "run deploy.sh".
+  /// What happened, with the command for `run`: "copy", "run → deploy.sh".
   public var actionSummary: String {
     guard let command else { return action.rawValue }
-    return "\(action.rawValue) \(command)"
+    return "\(action.rawValue) → \(command)"
   }
 
   /// The programs that asked, nearest first: "zsh ← login ← Terminal".
@@ -98,8 +98,7 @@ public struct AccessLog: Sendable {
   var previous: URL { file.deletingLastPathComponent().appending(path: "access.log.1") }
 
   public func record(_ record: AccessRecord) throws {
-    let encoder = JSONEncoder()
-    encoder.dateEncodingStrategy = .iso8601
+    let encoder = Self.encoder()
     encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
     // A newline first as well, so a line left cut short by a crash or a full disk can't run
     // into this one; reading skips the empty lines this leaves.
@@ -141,7 +140,12 @@ public struct AccessLog: Sendable {
   /// a full disk, are skipped.
   public func records() throws -> [AccessRecord] {
     let decoder = JSONDecoder()
-    decoder.dateDecodingStrategy = .iso8601
+    decoder.dateDecodingStrategy = .custom { decoder in
+      let text = try decoder.singleValueContainer().decode(String.self)
+      // Times to the millisecond; the first logs had whole seconds.
+      if let date = try? Date(text, strategy: Self.preciseTime) { return date }
+      return try Date(text, strategy: .iso8601)
+    }
     var records: [AccessRecord] = []
     for url in [previous, file] {
       let data: Data
@@ -159,6 +163,19 @@ public struct AccessLog: Sendable {
       }
     }
     return records
+  }
+
+  /// Times to the millisecond, so records within one second still sort.
+  static let preciseTime = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+
+  /// The encoder for records, in the log and in `keynook log --json`.
+  public static func encoder() -> JSONEncoder {
+    let encoder = JSONEncoder()
+    encoder.dateEncodingStrategy = .custom { date, encoder in
+      var container = encoder.singleValueContainer()
+      try container.encode(date.formatted(preciseTime))
+    }
+    return encoder
   }
 
   /// Deletes every record.
