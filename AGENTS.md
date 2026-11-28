@@ -87,7 +87,7 @@ Run `./scripts/check.sh` once before saying the work is done.
 | `Sources/KeynookTUI/` | The full-screen manager plain `keynook` opens: key and mouse decoding, screen state and drawing (`KeynookScreen`), boxes and dialogs (`Panel`), text fields (`TextInput`), raw terminal mode |
 | `Sources/keynook/` | The command-line interface: argument parsing, terminal input and output |
 | `Tests/KeynookCoreTests/` | Swift Testing suites; `Fakes.swift` holds the in-memory store and session |
-| `scripts/` | `check.sh`, `ci-scope.sh`, `install.sh`, and the release scripts: `package.sh` (universal archive), `cask.sh` and `check-cask.sh` (Homebrew cask), `version.sh`, `release-notes.sh` |
+| `scripts/` | `check.sh`, `ci-scope.sh`, `install.sh`, and the release scripts: `package.sh` (universal archive), `formula.sh` and `check-formula.sh` (Homebrew formula), `version.sh`, `release-notes.sh` |
 | `.github/` | Workflows, issue forms and the pull request template |
 
 ## Conventions

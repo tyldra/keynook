@@ -76,7 +76,7 @@ a binary the next build replaces.
    | Test | `swift test` |
    | Shell | `shellcheck` on every tracked `*.sh` file, then `scripts/ci-scope.test.sh` |
    | Workflows | `actionlint` and `zizmor` |
-   | Cask | `brew style` and `brew audit` on the Homebrew cask, as the tap's CI runs them |
+   | Formula | `brew style` and `brew audit` on the Homebrew formula, as the tap's CI runs them |
 
    Fix formatting with
    `swift format format --in-place --recursive Package.swift Sources Tests`.
@@ -131,7 +131,7 @@ issue describing the change instead.
 - `AGENTS.md`.
 - `scripts/check.sh` and `scripts/ci-scope.*`, which decide what CI checks.
 - `scripts/install.sh`, which people run to build and install Keynook, and
-  the release scripts: `scripts/package.sh`, `cask.sh`, `check-cask.sh`,
+  the release scripts: `scripts/package.sh`, `formula.sh`, `check-formula.sh`,
   `version.sh` and `release-notes.sh`.
 
 ## Pull requests

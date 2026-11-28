@@ -76,9 +76,9 @@ jobs:
               AGENTS.md | */AGENTS.md) return 0 ;;
               scripts/check.sh | scripts/ci-scope.*) return 0 ;;
               # The script people run to build and install Keynook, and the
-              # scripts that build, sign and describe a release and its cask.
+              # scripts that build, sign and describe a release and its formula.
               scripts/install.sh) return 0 ;;
-              scripts/package.sh | scripts/cask.sh | scripts/check-cask.sh) return 0 ;;
+              scripts/package.sh | scripts/formula.sh | scripts/check-formula.sh) return 0 ;;
               scripts/version.sh | scripts/release-notes.sh) return 0 ;;
             esac
             return 1

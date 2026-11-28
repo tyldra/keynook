@@ -18,6 +18,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Changed
+
+- **Homebrew installs Keynook as a formula, with shell completions.** Install it with `brew install tyldra/tools/keynook`; zsh, bash and fish now complete Keynook's commands and key names. If you installed the 0.1.0 cask, switch with `brew uninstall --cask keynook && brew install tyldra/tools/keynook`. Your keys stay where they are. ([#12](https://github.com/tyldra/keynook/pull/12))
+
 ## [0.1.0] - 2026-11-28
 
 **The first release: API keys in the login Keychain, handed to your shells, apps and commands, with a full-screen manager and a log of who asked for each key.**
