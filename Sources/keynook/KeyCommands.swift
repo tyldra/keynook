@@ -46,7 +46,7 @@ struct List: ParsableCommand {
 
   private static func storedText(_ status: KeyStatus) -> (text: String, style: Terminal.Style) {
     switch status.stored {
-    case .found(let value): (value.hint, .dim)
+    case .found(let hint): (hint.text, .dim)
     case .missing: ("no value", .red)
     case .failed: ("unreadable", .red)
     }
@@ -81,7 +81,7 @@ struct List: ParsableCommand {
     let entries = statuses.map { status in
       let (stored, length): (String, Int?) =
         switch status.stored {
-        case .found(let value): ("present", value.exposed.count)
+        case .found(let hint): ("present", hint.length)
         case .missing: ("missing", nil)
         case .failed: ("unreadable", nil)
         }

@@ -109,11 +109,7 @@ public struct AccessLog: Sendable {
     let directory = file.deletingLastPathComponent()
     let path = file.path(percentEncoded: false)
     do {
-      if !fileManager.fileExists(atPath: directory.path(percentEncoded: false)) {
-        try fileManager.createDirectory(
-          at: directory, withIntermediateDirectories: true,
-          attributes: [.posixPermissions: 0o700])
-      }
+      try makePrivateDirectory(directory)
       if let size = try? fileManager.attributesOfItem(atPath: path)[.size] as? Int, size >= limit {
         // Another keynook may move it first; either way the old lines end up in one place.
         _ = try? fileManager.removeItem(at: previous)

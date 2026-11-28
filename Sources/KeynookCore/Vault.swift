@@ -165,12 +165,19 @@ public struct Vault: Sendable {
   public func status(of entries: [Registry.Entry]) -> [KeyStatus] {
     let lookups = lookUp(entries.map(\.name))
     return concurrentMap(Array(zip(entries, lookups))) { entry, lookup in
+      // Only a hint of the value leaves this function.
+      let stored: KeyStatus.Stored =
+        switch lookup.result {
+        case .found(let value): .found(ValueHint(value))
+        case .missing: .missing
+        case .failed(let error): .failed(error)
+        }
       let published: String?
       do {
         published = try session.value(of: lookup.name)
       } catch {
         return KeyStatus(
-          name: lookup.name, scope: entry.scope, stored: lookup.result,
+          name: lookup.name, scope: entry.scope, stored: stored,
           session: .unknown(.wrapping(error)))
       }
       let state: KeyStatus.SessionState =
@@ -179,7 +186,7 @@ public struct Vault: Sendable {
         case (.found(let value), let published?): published == value.exposed ? .current : .stale
         case (_, .some): .stale
         }
-      return KeyStatus(name: lookup.name, scope: entry.scope, stored: lookup.result, session: state)
+      return KeyStatus(name: lookup.name, scope: entry.scope, stored: stored, session: state)
     }
   }
 
@@ -256,12 +263,19 @@ public struct KeyStatus: Sendable, Equatable {
     case unknown(KeynookError)
   }
 
+  /// What the Keychain holds for the key, as a hint: never the value itself.
+  public enum Stored: Sendable, Equatable {
+    case found(ValueHint)
+    case missing
+    case failed(KeynookError)
+  }
+
   public let name: KeyName
   public let scope: KeyScope
-  public let stored: Lookup.Result
+  public let stored: Stored
   public let session: SessionState
 
-  public init(name: KeyName, scope: KeyScope, stored: Lookup.Result, session: SessionState) {
+  public init(name: KeyName, scope: KeyScope, stored: Stored, session: SessionState) {
     self.name = name
     self.scope = scope
     self.stored = stored

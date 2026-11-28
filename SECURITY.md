@@ -23,7 +23,8 @@ asked; it can't see reads that go around Keynook.
 Keynook has no release yet. Fixes land on `main`; build from it to get them.
 Once releases start, security fixes go into the newest release only.
 
-Releases are built by the release workflow from a signed tag, with a SHA-256
+Releases are built by the release workflow from a `v*` tag, which only
+maintainers can push and nobody can move or delete afterwards, with a SHA-256
 checksum and a build provenance attestation. A release archive that
 `gh attestation verify <archive> --repo tyldra/keynook` doesn't accept didn't
 come from this repository; report it.

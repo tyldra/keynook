@@ -23,11 +23,26 @@ public struct SecretValue: Sendable, Equatable, CustomStringConvertible,
 
   /// What a person can see to recognise the value without revealing it: its length, plus the
   /// last four characters when the value is long enough that they give little away.
-  public var hint: String {
-    let count = exposed.count
-    let length = count == 1 ? "1 character" : "\(count) characters"
-    guard count >= 16 else { return length }
-    return "…\(exposed.suffix(4)), \(length)"
+  public var hint: String { ValueHint(self).text }
+}
+
+/// What may be shown of a value: its length and, for a long value, its last four characters.
+/// Lists and the screen hold this instead of the value, so they don't keep every key in memory.
+public struct ValueHint: Sendable, Equatable {
+  public let length: Int
+  /// The last four characters, only for values of 16 characters or more.
+  public let ending: String?
+
+  public init(_ value: SecretValue) {
+    length = value.exposed.count
+    ending = length >= 16 ? String(value.exposed.suffix(4)) : nil
+  }
+
+  /// "…1234, 25 characters", or "8 characters" for a short value.
+  public var text: String {
+    let count = length == 1 ? "1 character" : "\(length) characters"
+    guard let ending else { return count }
+    return "…\(ending), \(count)"
   }
 }
 

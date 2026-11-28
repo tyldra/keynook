@@ -30,6 +30,21 @@ import Testing
     #expect(saved[.posixPermissions] as? Int == 0o600)
   }
 
+  @Test func updateTightensAFolderOthersCanRead() throws {
+    let directory = try TemporaryDirectory()
+    let folder = directory.url.appending(path: "config")
+    let manager = FileManager.default
+    try manager.createDirectory(
+      at: folder, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o755])
+    try Registry(file: folder.appending(path: "keys")).update {
+      $0 += [Registry.Entry(name("A_KEY"))]
+    }
+    let mode =
+      try manager.attributesOfItem(atPath: folder.path(percentEncoded: false))[.posixPermissions]
+      as? Int
+    #expect(mode == 0o700)
+  }
+
   @Test func updateRefusesToRewriteAFileWithBadLines() throws {
     let directory = try TemporaryDirectory()
     let file = directory.url.appending(path: "keys")
