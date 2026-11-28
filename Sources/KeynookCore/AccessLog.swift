@@ -64,14 +64,22 @@ public struct Program: Codable, Sendable, Equatable {
 
   public init(path: String) { self.path = path }
 
-  /// What a person calls it: the app for anything inside an app bundle (a helper inside
-  /// Visual Studio Code is "Visual Studio Code"), otherwise the file name.
+  /// What a person calls it: an app by its name ("Terminal"), anything else by its file
+  /// name, and the app it ships inside after it: "Python (Xcode)", "git (Xcode)",
+  /// "Code Helper (Visual Studio Code)".
   public var name: String {
-    let components = path.split(separator: "/")
-    if let app = components.first(where: { $0.hasSuffix(".app") }) {
-      return String(app.dropLast(4))
+    let components = path.split(separator: "/").map(String.init)
+    let apps = components.indices.filter { components[$0].hasSuffix(".app") }
+    var own = components.last ?? path
+    // An app's main executable is App.app/Contents/MacOS/name: call it by the app.
+    if let inner = apps.last, components.count == inner + 4, components[inner + 1] == "Contents",
+      components[inner + 2] == "MacOS"
+    {
+      own = String(components[inner].dropLast(4))
     }
-    return components.last.map(String.init) ?? path
+    guard let outer = apps.first else { return own }
+    let app = String(components[outer].dropLast(4))
+    return app == own ? own : "\(own) (\(app))"
   }
 }
 

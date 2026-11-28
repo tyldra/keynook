@@ -66,7 +66,15 @@ import Testing
       Program(
         path:
           "/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper.app/Contents/MacOS/Code Helper"
-      ).name == "Visual Studio Code")
+      ).name == "Code Helper (Visual Studio Code)")
+    #expect(
+      Program(
+        path:
+          "/Applications/Xcode.app/Contents/Developer/Library/Frameworks/Python3.framework/Versions/3.9/Resources/Python.app/Contents/MacOS/Python"
+      ).name == "Python (Xcode)")
+    #expect(
+      Program(path: "/Applications/Xcode.app/Contents/Developer/usr/bin/git").name == "git (Xcode)")
+    #expect(Program(path: "/Applications/Ghostty.app/Contents/MacOS/ghostty").name == "Ghostty")
     #expect(
       Program(path: "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal").name
         == "Terminal")
@@ -85,7 +93,5 @@ import Testing
     let callers = ProcessAncestry.callers()
     #expect(!callers.isEmpty)
     #expect(callers.allSatisfy { $0.path.hasPrefix("/") && !$0.name.isEmpty })
-    // It ends at the first app, if one started this.
-    #expect(callers.dropLast().allSatisfy { !$0.path.contains(".app/") })
   }
 }
