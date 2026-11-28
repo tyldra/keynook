@@ -43,6 +43,7 @@ newly matching skills before continuing. Human contributors do not need them.
 | Fix formatting | `swift format format --in-place --recursive Package.swift Sources Tests` |
 | Everything CI runs | `./scripts/check.sh` (`--list` shows the stages; one stage: `./scripts/check.sh lint`) |
 | What CI will run for your branch | `./scripts/ci-scope.sh areas origin/main` |
+| Build the release archive locally | `./scripts/package.sh "$(mktemp -d)"` |
 | Run the tool against scratch data | `KEYNOOK_CONFIG_DIR="$(mktemp -d)" KEYNOOK_SERVICE_PREFIX=keynook-dev swift run keynook <command>` |
 
 `./scripts/check.sh` skips a stage whose tool is missing locally and names it
@@ -67,7 +68,8 @@ Run `./scripts/check.sh` once before saying the work is done.
 - Any command that changes GitHub state (`gh repo edit`, `gh label`,
   `gh release create`, `gh secret`, `gh api -X POST|PUT|PATCH|DELETE`),
   unless the user asks.
-- Commands that create tags or publish anything.
+- Commands that create tags or publish anything, including running the
+  Release workflow by hand.
 - Edits to the files CONTRIBUTING lists under "Files only maintainers change",
   unless you work as the maintainer: the `protected-files` check fails them.
 
@@ -78,7 +80,7 @@ Run `./scripts/check.sh` once before saying the work is done.
 | `Sources/KeynookCore/` | The rules and adapters: `Vault` (one owner for add, set, scope, rename, remove, import, publish), the Keychain store, registry, launchd session, login agent, doctor, the `.env` reader, shell integration |
 | `Sources/keynook/` | The command-line interface: argument parsing, terminal input and output |
 | `Tests/KeynookCoreTests/` | Swift Testing suites; `Fakes.swift` holds the in-memory store and session |
-| `scripts/` | `check.sh`, `ci-scope.sh`, `install.sh` |
+| `scripts/` | `check.sh`, `ci-scope.sh`, `install.sh`, and the release scripts: `package.sh` (universal archive), `cask.sh` and `check-cask.sh` (Homebrew cask), `version.sh`, `release-notes.sh` |
 | `.github/` | Workflows, issue forms and the pull request template |
 
 ## Conventions

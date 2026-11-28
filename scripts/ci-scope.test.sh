@@ -48,6 +48,17 @@ expect select tests=all Tests/KeynookCoreTests/Fakes.swift
 expect classify code=false scripts/install.sh
 expect classify shell=true scripts/install.sh
 expect select tests=none scripts/install.sh
+# The cask's sources run the Homebrew checks; the release scripts are shell only.
+expect classify cask=true scripts/cask.sh
+expect classify cask=true scripts/check-cask.sh
+expect classify cask=true scripts/version.sh
+expect classify cask=true Sources/keynook/Keynook.swift
+expect classify cask=false Sources/KeynookCore/Vault.swift
+expect classify cask=false README.md
+expect classify cask=false scripts/package.sh
+expect classify shell=true scripts/package.sh
+expect classify full=false scripts/release-notes.sh
+expect select tests=none scripts/cask.sh
 
 if [ "$failed" -eq 0 ]; then echo 'ci-scope: every case passed'; fi
 exit "$failed"
