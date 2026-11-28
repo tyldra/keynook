@@ -18,6 +18,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-28
+
+**Keynook installs as a Homebrew formula with shell completions, `keynook list --show` prints full values, and the screen says where a key goes in plainer words.**
+
 ### Added
 
 - `keynook list --show` prints every key's full value instead of a hint, for when you need to read them. The values stay in the terminal's scrollback, which Keynook reminds you about, and `keynook log` records each time. ([#13](https://github.com/tyldra/keynook/pull/13))
@@ -25,6 +29,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 ### Changed
 
 - **Homebrew installs Keynook as a formula, with shell completions.** Install it with `brew install tyldra/tools/keynook`; zsh, bash and fish now complete Keynook's commands and key names. If you installed the 0.1.0 cask, switch with `brew uninstall --cask keynook && brew install tyldra/tools/keynook`. Your keys stay where they are. ([#12](https://github.com/tyldra/keynook/pull/12))
+- **The screen says where a key goes in plainer words:** "every new terminal, and every app you open from now on, like your editor", "new terminals only", and for an on-demand key the exact `keynook run --only` command. Long explanations wrap instead of being cut off. ([#14](https://github.com/tyldra/keynook/pull/14))
 
 ## [0.1.0] - 2026-11-28
 
@@ -43,5 +48,6 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/tyldra/keynook/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tyldra/keynook/releases/tag/v0.1.0
