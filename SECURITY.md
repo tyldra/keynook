@@ -16,12 +16,20 @@ session, a program inherits the keys of the shell that starts it, and
 The Keychain items trust `/usr/bin/security`, so any program running as you
 can also read a key with `security find-generic-password`, without a prompt.
 `keynook log` records only what Keynook itself gave out, and which programs
-asked; it can't see reads that go around Keynook.
+asked; it can't see reads that go around Keynook. A file `keynook export`
+writes holds values in plain text, readable only by you, because that is its
+purpose.
+
+In scope as well: `keynook` showing a message, flag or value from
+`feed/app.json` that isn't signed with the key it carries, and any change
+Keynook makes outside `~/.config/keynook` other than the marked block in your
+shell startup file and its login item, or one that `keynook uninstall`
+leaves behind.
 
 ## Supported versions
 
-Keynook has no release yet. Fixes land on `main`; build from it to get them.
-Once releases start, security fixes go into the newest release only.
+Security fixes go into the newest release only. Update with
+`brew upgrade keynook` or `keynook update`.
 
 Releases are built by the release workflow from a `v*` tag, which only
 maintainers can push and nobody can move or delete afterwards, with a SHA-256
