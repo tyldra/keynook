@@ -24,6 +24,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-28
+
+**Keynook tells you when a new version is out and can install it, and release notes credit everyone who did the work.**
+
 ### Added
 
 - **Keynook tells you when a new version is out, and can install it.** It checks GitHub at most once an hour, in the background, and says so once a day after a command you type, or when the screen opens. `keynook update` installs it, with `brew upgrade` for a Homebrew install or a download checked against its checksum, signature and version otherwise, and `keynook update --auto on` lets the login agent install new versions at each login. `KEYNOOK_NO_UPDATE_CHECK=1` turns checking off. ([#18](https://github.com/tyldra/keynook/pull/18))
@@ -62,6 +66,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/tyldra/keynook/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/tyldra/keynook/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/tyldra/keynook/releases/tag/v0.1.0
