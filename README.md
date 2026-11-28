@@ -29,7 +29,7 @@ keynook agent install                           # publishes your keys at each lo
 keynook doctor                                  # checks every step
 ```
 
-Coming from apienv? `keynook import apienv --dry-run` lists what it would copy, and `keynook import apienv` copies it. apienv's own files and Keychain items stay as they are until you remove apienv.
+Keys in a `.env` file or in `~/.zshrc`? `keynook import .env` adds them; `keynook import ~/.zshrc --only OPENAI_API_KEY` takes just the ones you name.
 
 ## Commands
 

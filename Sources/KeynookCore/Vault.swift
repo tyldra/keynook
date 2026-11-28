@@ -1,5 +1,6 @@
-/// Keynook's rules for keys, in one place: a key is registered, has a value in the store, and is
-/// published to the session. Commands go through here so those three stay in step.
+/// Keynook's rules for keys, in one place: a key is registered with a scope, has a value in the
+/// store, and is in the login session exactly when its scope reaches apps. Commands go through
+/// here so those three stay in step.
 public struct Vault: Sendable {
   public let registry: Registry
   public let store: any SecretStore
@@ -11,7 +12,14 @@ public struct Vault: Sendable {
     self.session = session
   }
 
-  public func names() throws -> [KeyName] { try registry.load().names }
+  public func entries() throws -> [Registry.Entry] { try registry.load().entries }
+
+  public func names() throws -> [KeyName] { try entries().map(\.name) }
+
+  /// The keys every shell gets: those whose scope reaches shells.
+  public func shellNames() throws -> [KeyName] {
+    try entries().filter(\.scope.reachesShells).map(\.name)
+  }
 
   public func isRegistered(_ name: KeyName) throws -> Bool { try names().contains(name) }
 
@@ -28,21 +36,44 @@ public struct Vault: Sendable {
     }
   }
 
-  /// Stores a new key, registers it and publishes it.
-  public func add(_ name: KeyName, value: SecretValue) throws -> Publication {
-    try requireUnregistered(name)
-    try store.setValue(value, for: name)
-    try registry.update { names in
-      if !names.contains(name) { names.append(name) }
+  /// A registered key's scope.
+  public func scope(of name: KeyName) throws -> KeyScope {
+    guard let entry = try entries().first(where: { $0.name == name }) else {
+      throw KeynookError("\(name) isn't in Keynook.", hint: "Add it with: keynook add \(name)")
     }
-    return publish(value, as: name)
+    return entry.scope
   }
 
-  /// Replaces a registered key's value and publishes it.
-  public func update(_ name: KeyName, value: SecretValue) throws -> Publication {
-    try requireRegistered(name)
+  /// Stores a new key, registers it and, when its scope reaches apps, publishes it.
+  public func add(_ name: KeyName, value: SecretValue, scope: KeyScope = .everywhere) throws
+    -> Publication
+  {
+    try requireUnregistered(name)
     try store.setValue(value, for: name)
-    return publish(value, as: name)
+    try registry.update { entries in
+      if !entries.contains(where: { $0.name == name }) {
+        entries.append(Registry.Entry(name, scope: scope))
+      }
+    }
+    return reconcile(name, value: value, scope: scope)
+  }
+
+  /// Replaces a registered key's value and updates the session to match.
+  public func update(_ name: KeyName, value: SecretValue) throws -> Publication {
+    let scope = try scope(of: name)
+    try store.setValue(value, for: name)
+    return reconcile(name, value: value, scope: scope)
+  }
+
+  /// Changes where a key goes, publishing or withdrawing it from the session to match.
+  public func setScope(_ scope: KeyScope, for name: KeyName) throws -> Publication {
+    let value = try value(of: name)
+    try registry.update { entries in
+      if let index = entries.firstIndex(where: { $0.name == name }) {
+        entries[index].scope = scope
+      }
+    }
+    return reconcile(name, value: value, scope: scope)
   }
 
   /// Deletes the value first, so a failure leaves the key registered and visible to
@@ -50,25 +81,26 @@ public struct Vault: Sendable {
   public func remove(_ name: KeyName) throws -> Removal {
     try requireRegistered(name)
     let hadValue = try store.removeValue(for: name)
-    try registry.update { $0.removeAll { $0 == name } }
-    return Removal(hadValue: hadValue, session: unpublish(name))
+    try registry.update { $0.removeAll { $0.name == name } }
+    return Removal(hadValue: hadValue, session: withdraw(name))
   }
 
-  /// Moves a key's value to a new name, in the same place in the list.
+  /// Moves a key's value to a new name, keeping its scope and its place in the list.
   public func rename(_ old: KeyName, to new: KeyName) throws -> Publication {
     let value = try value(of: old)
+    let scope = try scope(of: old)
     try requireUnregistered(new)
     try store.setValue(value, for: new)
-    try registry.update { names in
-      if let index = names.firstIndex(of: old) {
-        names[index] = new
-      } else if !names.contains(new) {
-        names.append(new)
+    try registry.update { entries in
+      if let index = entries.firstIndex(where: { $0.name == old }) {
+        entries[index].name = new
+      } else if !entries.contains(where: { $0.name == new }) {
+        entries.append(Registry.Entry(new, scope: scope))
       }
     }
     _ = try store.removeValue(for: old)
-    if case .failed(let error) = unpublish(old) { return .failed(error) }
-    return publish(value, as: new)
+    if case .failed(let error) = withdraw(old) { return .failed(error) }
+    return reconcile(new, value: value, scope: scope)
   }
 
   /// A registered key's value; a missing value or an unregistered name is an error.
@@ -96,31 +128,50 @@ public struct Vault: Sendable {
     }
   }
 
-  /// Publishes every registered key that has a value.
+  /// Makes the session match the registry: every key whose scope reaches apps is published,
+  /// and every other key is taken out of it.
   public func publishAll() throws -> [PublishResult] {
-    lookUp(try names()).map { lookup in
-      switch lookup.result {
-      case .found(let value):
-        switch publish(value, as: lookup.name) {
-        case .published: PublishResult(name: lookup.name, outcome: .published)
-        case .failed(let error): PublishResult(name: lookup.name, outcome: .failed(error))
+    let entries = try entries()
+    let forApps = entries.filter(\.scope.reachesApps).map(\.name)
+    var results: [KeyName: PublishResult] = [:]
+    for lookup in lookUp(forApps) {
+      let outcome: PublishResult.Outcome =
+        switch lookup.result {
+        case .found(let value):
+          switch reconcile(lookup.name, value: value, scope: .everywhere) {
+          case .published, .keptOutOfApps: .published
+          case .failed(let error): .failed(error)
+          }
+        case .missing: .missing
+        case .failed(let error): .failed(error)
         }
-      case .missing: PublishResult(name: lookup.name, outcome: .missing)
-      case .failed(let error): PublishResult(name: lookup.name, outcome: .failed(error))
-      }
+      results[lookup.name] = PublishResult(name: lookup.name, outcome: outcome)
     }
+    for entry in entries where !entry.scope.reachesApps {
+      let outcome: PublishResult.Outcome =
+        switch withdraw(entry.name) {
+        case .failed(let error): .failed(error)
+        case .published, .keptOutOfApps: .keptOutOfApps
+        }
+      results[entry.name] = PublishResult(name: entry.name, outcome: outcome)
+    }
+    return entries.compactMap { results[$0.name] }
   }
 
-  /// Whether each key has a value, and whether the session holds that same value.
-  public func status(of names: [KeyName]) -> [KeyStatus] {
-    let lookups = lookUp(names)
-    return concurrentMap(lookups) { lookup in
+  /// Every registered key's value and session state, in registry order.
+  public func status() throws -> [KeyStatus] { status(of: try entries()) }
+
+  /// Whether each key has a value, and whether the session holds what its scope says it should.
+  public func status(of entries: [Registry.Entry]) -> [KeyStatus] {
+    let lookups = lookUp(entries.map(\.name))
+    return concurrentMap(Array(zip(entries, lookups))) { entry, lookup in
       let published: String?
       do {
         published = try session.value(of: lookup.name)
       } catch {
         return KeyStatus(
-          name: lookup.name, stored: lookup.result, session: .unknown(.wrapping(error)))
+          name: lookup.name, scope: entry.scope, stored: lookup.result,
+          session: .unknown(.wrapping(error)))
       }
       let state: KeyStatus.SessionState =
         switch (lookup.result, published) {
@@ -128,11 +179,16 @@ public struct Vault: Sendable {
         case (.found(let value), let published?): published == value.exposed ? .current : .stale
         case (_, .some): .stale
         }
-      return KeyStatus(name: lookup.name, stored: lookup.result, session: state)
+      return KeyStatus(name: lookup.name, scope: entry.scope, stored: lookup.result, session: state)
     }
   }
 
-  private func publish(_ value: SecretValue, as name: KeyName) -> Publication {
+  /// Puts the value in the session when the scope reaches apps, and takes it out otherwise.
+  private func reconcile(_ name: KeyName, value: SecretValue, scope: KeyScope) -> Publication {
+    guard scope.reachesApps else {
+      if case .failed(let error) = withdraw(name) { return .failed(error) }
+      return .keptOutOfApps
+    }
     do {
       try session.set(value, for: name)
       return .published
@@ -141,7 +197,7 @@ public struct Vault: Sendable {
     }
   }
 
-  private func unpublish(_ name: KeyName) -> Publication {
+  private func withdraw(_ name: KeyName) -> Publication {
     do {
       try session.unset(name)
       return .published
@@ -151,9 +207,12 @@ public struct Vault: Sendable {
   }
 }
 
-/// Whether a change reached the session after the Keychain was updated.
+/// What a change did to the login session after the Keychain was updated.
 public enum Publication: Sendable, Equatable {
+  /// The session now matches: it holds the value, or no longer holds a removed key.
   case published
+  /// The key's scope keeps it out of apps, and the session doesn't hold it.
+  case keptOutOfApps
   case failed(KeynookError)
 }
 
@@ -177,6 +236,8 @@ public struct Lookup: Sendable, Equatable {
 public struct PublishResult: Sendable, Equatable {
   public enum Outcome: Sendable, Equatable {
     case published
+    /// The key's scope keeps it out of apps; it was taken out of the session.
+    case keptOutOfApps
     case missing
     case failed(KeynookError)
   }
@@ -196,6 +257,27 @@ public struct KeyStatus: Sendable, Equatable {
   }
 
   public let name: KeyName
+  public let scope: KeyScope
   public let stored: Lookup.Result
   public let session: SessionState
+
+  public init(name: KeyName, scope: KeyScope, stored: Lookup.Result, session: SessionState) {
+    self.name = name
+    self.scope = scope
+    self.stored = stored
+    self.session = session
+  }
+
+  /// Whether the session differs from what the scope asks for, so `keynook publish`
+  /// would change it: a key for apps that is missing or out of date there, or a key kept out of
+  /// apps that is still there.
+  public var needsPublish: Bool {
+    switch (scope.reachesApps, session) {
+    case (true, .current): false
+    case (true, .absent): if case .found = stored { true } else { false }
+    case (true, _): true
+    case (false, .absent): false
+    case (false, _): true
+    }
+  }
 }

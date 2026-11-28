@@ -15,6 +15,9 @@ struct Keynook: ParsableCommand {
         Apps      keynook agent install publishes them at login to the apps you open.
         Commands  keynook run -- <command> starts one command with them.
 
+      A key's scope narrows that: keynook scope NAME shells keeps it out of apps, and \
+      keynook scope NAME on-demand gives it only to commands that name it.
+
       Keynook never prints a value unless you ask: get and env write to a pipe or a file, and \
       need --reveal to write to the terminal.
       """,
@@ -22,11 +25,14 @@ struct Keynook: ParsableCommand {
     subcommands: [ClearClipboard.self],
     groupedSubcommands: [
       CommandGroup(
-        name: "Keys", subcommands: [List.self, Add.self, SetValue.self, Rename.self, Remove.self]),
+        name: "Keys",
+        subcommands: [
+          List.self, Add.self, SetValue.self, Scope.self, Rename.self, Remove.self, Import.self,
+        ]),
       CommandGroup(name: "Use", subcommands: [Get.self, Copy.self, Run.self, Env.self]),
       CommandGroup(
         name: "Setup",
-        subcommands: [Init.self, Agent.self, Publish.self, Doctor.self, Import.self]),
+        subcommands: [Init.self, Agent.self, Publish.self, Doctor.self]),
     ],
     defaultSubcommand: List.self
   )
@@ -34,6 +40,7 @@ struct Keynook: ParsableCommand {
   static func main() {
     // A closed pipe (keynook get NAME | head -c 4) should end the write, not the process.
     signal(SIGPIPE, SIG_IGN)
+    ProcessHardening.apply()
     main(nil)
   }
 }

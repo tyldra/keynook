@@ -1,17 +1,31 @@
 public import Foundation
 
-/// The list of key names Keynook manages, one per line, in `~/.config/keynook/keys`.
+/// The keys Keynook manages, one per line in `~/.config/keynook/keys`: a name, then its scope
+/// when that isn't `everywhere`.
 ///
-/// The Keychain holds the values; this file says which names are Keynook's and keeps their
-/// order. Every change goes through `update`, which holds a lock so two Keynook processes
+/// The Keychain holds the values; this file says which names are Keynook's, where each one
+/// goes, and keeps their order. Every change goes through `update`, which holds a lock so two Keynook processes
 /// can't lose each other's edits.
 public struct Registry: Sendable {
-  public struct Contents: Sendable, Equatable {
-    public var names: [KeyName]
-    public var problems: [Problem]
+  /// One key and where it goes.
+  public struct Entry: Sendable, Equatable {
+    public var name: KeyName
+    public var scope: KeyScope
+
+    public init(_ name: KeyName, scope: KeyScope = .everywhere) {
+      self.name = name
+      self.scope = scope
+    }
   }
 
-  /// A line Keynook can't read as a key name.
+  public struct Contents: Sendable, Equatable {
+    public var entries: [Entry]
+    public var problems: [Problem]
+
+    public var names: [KeyName] { entries.map(\.name) }
+  }
+
+  /// A line Keynook can't read as a key name and scope.
   public struct Problem: Sendable, Equatable, CustomStringConvertible {
     public let line: Int
     public let reason: String
@@ -30,7 +44,7 @@ public struct Registry: Sendable {
     do {
       text = try String(contentsOf: file, encoding: .utf8)
     } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
-      return Contents(names: [], problems: [])
+      return Contents(entries: [], problems: [])
     } catch {
       throw KeynookError(
         "Couldn't read \(file.path(percentEncoded: false)): \(error.localizedDescription)")
@@ -38,9 +52,9 @@ public struct Registry: Sendable {
     return Self.parse(text)
   }
 
-  /// Applies `change` to the names under an exclusive lock and saves the result.
+  /// Applies `change` to the entries under an exclusive lock and saves the result.
   @discardableResult
-  public func update<Output>(_ change: (inout [KeyName]) throws -> Output) throws -> Output {
+  public func update<Output>(_ change: (inout [Entry]) throws -> Output) throws -> Output {
     let directory = file.deletingLastPathComponent()
     do {
       try FileManager.default.createDirectory(
@@ -67,11 +81,11 @@ public struct Registry: Sendable {
         "\(file.path(percentEncoded: false)) has lines Keynook can't read (\(lines)).",
         hint: "Fix or delete those lines, then try again.")
     }
-    let before = contents.names
-    let output = try change(&contents.names)
-    if contents.names != before {
+    let before = contents.entries
+    let output = try change(&contents.entries)
+    if contents.entries != before {
       do {
-        try Data(Self.render(contents.names).utf8).write(to: file, options: .atomic)
+        try Data(Self.render(contents.entries).utf8).write(to: file, options: .atomic)
         try FileManager.default.setAttributes(
           [.posixPermissions: 0o600], ofItemAtPath: file.path(percentEncoded: false))
       } catch {
@@ -83,29 +97,51 @@ public struct Registry: Sendable {
   }
 
   static func parse(_ text: String) -> Contents {
-    var names: [KeyName] = []
+    var entries: [Entry] = []
     var problems: [Problem] = []
     let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
     for (index, rawLine) in lines.enumerated() {
       let line = rawLine.trimmingCharacters(in: .whitespaces)
       if line.isEmpty || line.hasPrefix("#") { continue }
+      let fields = line.split(whereSeparator: { $0 == " " || $0 == "\t" }).map(String.init)
+      let name: KeyName
       do {
-        let name = try KeyName(line)
-        if !names.contains(name) { names.append(name) }
+        name = try KeyName(fields[0])
       } catch {
         problems.append(Problem(line: index + 1, reason: error.description))
+        continue
       }
+      var scope = KeyScope.everywhere
+      if fields.count > 2 {
+        problems.append(Problem(line: index + 1, reason: "expected a name and at most a scope"))
+        continue
+      }
+      if fields.count == 2 {
+        guard let parsed = KeyScope(rawValue: fields[1]) else {
+          let known = KeyScope.allCases.map(\.rawValue).joined(separator: ", ")
+          problems.append(
+            Problem(line: index + 1, reason: "\(fields[1]) isn't a scope; use one of \(known)"))
+          continue
+        }
+        scope = parsed
+      }
+      if !entries.contains(where: { $0.name == name }) { entries.append(Entry(name, scope: scope)) }
     }
-    return Contents(names: names, problems: problems)
+    return Contents(entries: entries, problems: problems)
   }
 
-  static func render(_ names: [KeyName]) -> String {
+  static func render(_ entries: [Entry]) -> String {
     let header = """
-      # Keynook key names, one per line. The values live in the macOS Keychain.
-      # Change this list with keynook add, rename and remove; comments here aren't kept.
+      # Keynook keys, one per line: a name, then its scope (shells or on-demand) when it
+      # doesn't go everywhere. The values live in the macOS Keychain.
+      # Change this list with keynook add, scope, rename and remove; comments here aren't kept.
 
       """
-    return header + names.map { "\($0.rawValue)\n" }.joined()
+    return header
+      + entries.map { entry in
+        entry.scope == .everywhere
+          ? "\(entry.name.rawValue)\n" : "\(entry.name.rawValue) \(entry.scope.rawValue)\n"
+      }.joined()
   }
 
   private static var lastErrno: String { lastSystemErrorMessage }

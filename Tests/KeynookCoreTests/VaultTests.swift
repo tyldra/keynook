@@ -74,7 +74,7 @@ import Testing
     _ = try store.removeValue(for: name("MISSING"))
     store.unreadable.withLock { _ = $0.insert("LOCKED") }
 
-    let statuses = vault.status(of: try vault.names())
+    let statuses = try vault.status()
     #expect(statuses.map(\.name.rawValue) == ["CURRENT", "STALE", "ABSENT", "MISSING", "LOCKED"])
     #expect(statuses.map(\.session) == [.current, .stale, .absent, .stale, .stale])
     #expect(statuses[3].stored == .missing)
@@ -91,26 +91,87 @@ import Testing
     #expect(try session.value(of: name("A_KEY")) == "a")
   }
 
-  @Test func importCopiesApienvKeysAndLeavesItAlone() throws {
-    let legacyFile = directory.url.appending(path: "api_env.keys")
-    try "# names\nOLD_ONE\nOLD_TWO\nALREADY\n".write(
-      to: legacyFile, atomically: true, encoding: .utf8)
-    let legacyStore = MemoryStore()
-    try legacyStore.setValue(secret("one"), for: name("OLD_ONE"))
-    try legacyStore.setValue(secret("legacy"), for: name("ALREADY"))
-    _ = try vault.add(name("ALREADY"), value: secret("keynook"))
+  @Test func shellsScopeKeepsAKeyOutOfTheSession() throws {
+    #expect(
+      try vault.add(name("SHELL_ONLY"), value: secret("s"), scope: .shells) == .keptOutOfApps)
+    #expect(try session.value(of: name("SHELL_ONLY")) == nil)
+    #expect(try vault.shellNames() == [name("SHELL_ONLY")])
+    #expect(try vault.update(name("SHELL_ONLY"), value: secret("t")) == .keptOutOfApps)
+    #expect(try session.value(of: name("SHELL_ONLY")) == nil)
+  }
 
-    let importer = ApienvImport(registry: Registry(file: legacyFile), store: legacyStore)
-    let preview = try importer.run(into: vault, dryRun: true)
-    #expect(preview.imported == [name("OLD_ONE")])
+  @Test func onDemandKeysReachNoShell() throws {
+    _ = try vault.add(name("EVERY_KEY"), value: secret("e"))
+    _ = try vault.add(name("ASKED_KEY"), value: secret("a"), scope: .onDemand)
+    #expect(try vault.shellNames() == [name("EVERY_KEY")])
+    #expect(try vault.names() == [name("EVERY_KEY"), name("ASKED_KEY")])
+  }
+
+  @Test func changingTheScopeMovesTheKeyInAndOutOfTheSession() throws {
+    _ = try vault.add(name("GH_TOKEN"), value: secret("ghp_one"))
+    #expect(try vault.setScope(.onDemand, for: name("GH_TOKEN")) == .keptOutOfApps)
+    #expect(try session.value(of: name("GH_TOKEN")) == nil)
+    #expect(try vault.scope(of: name("GH_TOKEN")) == .onDemand)
+    #expect(try vault.setScope(.everywhere, for: name("GH_TOKEN")) == .published)
+    #expect(try session.value(of: name("GH_TOKEN")) == "ghp_one")
+  }
+
+  @Test func renameKeepsTheScope() throws {
+    _ = try vault.add(name("OLD_KEY"), value: secret("v"), scope: .shells)
+    #expect(try vault.rename(name("OLD_KEY"), to: name("NEW_KEY")) == .keptOutOfApps)
+    #expect(try vault.scope(of: name("NEW_KEY")) == .shells)
+    #expect(try session.value(of: name("NEW_KEY")) == nil)
+  }
+
+  @Test func publishAllWithdrawsKeysKeptOutOfApps() throws {
+    _ = try vault.add(name("APP_KEY"), value: secret("a"))
+    _ = try vault.add(name("SHELL_KEY"), value: secret("s"), scope: .shells)
+    // Left behind by an earlier scope, or set by hand.
+    session.values.withLock { $0["SHELL_KEY"] = "s" }
+    #expect(try vault.status().map(\.needsPublish) == [false, true])
+    let results = try vault.publishAll()
+    #expect(results.map(\.outcome) == [.published, .keptOutOfApps])
+    #expect(try session.value(of: name("SHELL_KEY")) == nil)
+    #expect(try vault.status().map(\.needsPublish) == [false, false])
+  }
+
+  @Test func importAddsNewKeysAndKeepsExistingOnes() throws {
+    _ = try vault.add(name("ALREADY"), value: secret("keynook"))
+    let lines = Dotenv.parse(
+      """
+      NEW_ONE=one
+      ALREADY=from-file
+      export NEW_TWO='two'
+      NEW_ONE=one-again
+      lower_case=x
+      HOME_DIR=$HOME
+      """)
+    let preview = try vault.importLines(lines, dryRun: true)
+    #expect(preview.imported == [name("NEW_ONE"), name("NEW_TWO")])
     #expect(try vault.names() == [name("ALREADY")])
 
-    let report = try importer.run(into: vault, dryRun: false)
-    #expect(report.imported == [name("OLD_ONE")])
-    #expect(report.missing == [name("OLD_TWO")])
+    let report = try vault.importLines(lines, scope: .shells)
+    #expect(report.imported == [name("NEW_ONE"), name("NEW_TWO")])
     #expect(report.alreadyInKeynook == [name("ALREADY")])
-    #expect(try vault.value(of: name("OLD_ONE")) == secret("one"))
+    #expect(report.skipped.map(\.line) == [5, 6])
+    #expect(try vault.value(of: name("NEW_ONE")) == secret("one-again"))
     #expect(try vault.value(of: name("ALREADY")) == secret("keynook"))
-    #expect(legacyStore.items.withLock { $0.count } == 2)
+    #expect(try vault.scope(of: name("NEW_TWO")) == .shells)
+    #expect(try session.value(of: name("NEW_ONE")) == nil)
+  }
+
+  @Test func importWithOnlyIgnoresEverythingElse() throws {
+    let lines = Dotenv.parse(
+      """
+      alias ll='ls -l'
+      export PATH="$HOME/bin:$PATH"
+      export OPENAI_API_KEY="sk-test"
+      export OTHER_TOKEN=other
+      """)
+    let report = try vault.importLines(lines, only: [name("OPENAI_API_KEY"), name("MISSING_KEY")])
+    #expect(report.imported == [name("OPENAI_API_KEY")])
+    #expect(report.skipped.isEmpty)
+    #expect(report.notFound == [name("MISSING_KEY")])
+    #expect(try vault.names() == [name("OPENAI_API_KEY")])
   }
 }

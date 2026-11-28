@@ -46,6 +46,8 @@ func reportPublication(_ publication: Publication) {
   switch publication {
   case .published:
     Terminal.say("Apps you open from now on get it. Apps already running keep their old copy.")
+  case .keptOutOfApps:
+    break
   case .failed(let error):
     Terminal.warn("Saved, but apps won't see it yet: \(error.message)")
     Terminal.say("Retry with: keynook publish")

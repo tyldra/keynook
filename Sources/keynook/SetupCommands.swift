@@ -38,18 +38,24 @@ struct Publish: ParsableCommand {
   func run() throws {
     let results = try Context.current().vault.publishAll()
     var published = 0
+    var problems = 0
     for result in results {
       switch result.outcome {
       case .published: published += 1
-      case .missing: Terminal.warn("\(result.name) has no value in the Keychain; not published.")
-      case .failed(let error): Terminal.warn("\(result.name): \(error.message)")
+      case .keptOutOfApps: break
+      case .missing:
+        problems += 1
+        Terminal.warn("\(result.name) has no value in the Keychain; not published.")
+      case .failed(let error):
+        problems += 1
+        Terminal.warn("\(result.name): \(error.message)")
       }
     }
     if !quiet {
       let keys = published == 1 ? "1 key" : "\(published) keys"
       Terminal.say("Published \(keys). Apps you open from now on get them.")
     }
-    if published < results.count { throw ExitCode.failure }
+    if problems > 0 { throw ExitCode.failure }
   }
 }
 
@@ -64,10 +70,9 @@ struct Doctor: ParsableCommand {
     let doctor = KeynookCore.Doctor(
       vault: context.vault, agent: context.agent, environment: context.environment,
       executable: context.executable, shell: ProcessInfo.processInfo.environment["KEYNOOK_SHELL"],
-      apienvFiles: [
-        home.appending(path: ".config/env/api_env.keys"),
-        home.appending(path: "Library/LaunchAgents/com.\(NSUserName()).apienv.plist"),
-      ])
+      plainText: PlainTextScan(
+        files: PlainTextScan.startupFiles(
+          home: home, variables: ProcessInfo.processInfo.environment)))
     let checks = doctor.run()
     let width = checks.map(\.title.count).max() ?? 0
     for check in checks {
@@ -145,55 +150,74 @@ struct Agent: ParsableCommand {
 
 struct Import: ParsableCommand {
   static let configuration = CommandConfiguration(
-    abstract: "Copy your keys from apienv into Keynook.",
+    abstract: "Add keys from a .env file or a shell startup file.",
     discussion: """
-      Reads apienv's key list and Keychain items and adds each key to Keynook. apienv's own \
-      files and Keychain items are left as they are, so apienv keeps working until you remove it.
+      Reads NAME=value lines, with or without export, and adds each key to Keynook. Keys \
+      already in Keynook keep their value. The file isn't changed: once keynook list shows the \
+      keys, delete the values from it.
+
+        keynook import .env
+        keynook import ~/.zshrc --only OPENAI_API_KEY
+        op read op://vault/item/env | keynook import -
+
+      Values that need a shell to work out, such as $HOME or $(command), are skipped and named.
       """)
 
-  enum Source: String, ExpressibleByArgument, CaseIterable {
-    case apienv
-  }
+  @Argument(help: "The file to read, or - for standard input.", completion: .file())
+  var file: String
 
-  @Argument(help: "Where to import from: apienv.")
-  var source: Source
+  @Option(
+    name: .customLong("only"), help: "Import only this key. Repeat it for more.",
+    completion: .custom(completeKeyNames))
+  var only: [String] = []
 
-  @Option(help: "apienv's list of key names.")
-  var registry = "~/.config/env/api_env.keys"
-
-  @Option(help: "The start of apienv's Keychain service names.")
-  var servicePrefix = "com.\(NSUserName()).apienv"
+  @Option(help: "Where the imported keys go: everywhere, shells or on-demand.")
+  var scope: KeyScope = .everywhere
 
   @Flag(help: "Show what would be imported without changing anything.")
   var dryRun = false
 
   func run() throws {
     let context = Context.current()
-    let file = URL(filePath: (registry as NSString).expandingTildeInPath)
-    guard FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
-      throw KeynookError(
-        "Couldn't find apienv's key list at \(registry).", hint: "Point to it with --registry.")
-    }
-    let importer = ApienvImport(
-      registry: Registry(file: file), store: KeychainStore(servicePrefix: servicePrefix))
-    let report = try importer.run(into: context.vault, dryRun: dryRun)
+    let text = try readSource()
+    let names = only.isEmpty ? nil : try only.map(keyName)
+    let report = try context.vault.importLines(
+      Dotenv.parse(text), only: names, scope: scope, dryRun: dryRun)
     let list = { (names: [KeyName]) in names.map(\.rawValue).joined(separator: ", ") }
     if !report.imported.isEmpty {
       print("\(dryRun ? "Would import" : "Imported"): \(list(report.imported))")
     }
     if !report.alreadyInKeynook.isEmpty {
-      print("Already in Keynook, skipped: \(list(report.alreadyInKeynook))")
+      print("Already in Keynook, kept as they are: \(list(report.alreadyInKeynook))")
     }
-    if !report.missing.isEmpty {
-      print("No value in apienv's Keychain, skipped: \(list(report.missing))")
+    for skipped in report.skipped {
+      let subject = skipped.name.map { "\($0) on line \(skipped.line)" } ?? "Line \(skipped.line)"
+      Terminal.warn("Skipped \(subject): \(skipped.reason)")
     }
-    for problem in report.problems { Terminal.warn("\(registry) \(problem)") }
+    for name in report.notFound { Terminal.warn("No line sets \(name).") }
     for failure in report.failed { Terminal.warn("\(failure.name): \(failure.error.message)") }
     if report.imported.isEmpty && report.failed.isEmpty {
       print("Nothing to import.")
-    } else if !dryRun {
-      Terminal.say("apienv is unchanged. Run keynook doctor, then remove apienv once it's clean.")
+    } else if !dryRun && file != "-" {
+      Terminal.say(
+        "\(file) still holds the values. Delete them from it once keynook list shows the keys.")
     }
-    if !report.failed.isEmpty { throw ExitCode.failure }
+    if !report.failed.isEmpty || !report.notFound.isEmpty { throw ExitCode.failure }
+  }
+
+  private func readSource() throws -> String {
+    if file == "-" {
+      do {
+        return String(decoding: try FileHandle.standardInput.readToEnd() ?? Data(), as: UTF8.self)
+      } catch {
+        throw KeynookError("Couldn't read standard input: \(error.localizedDescription)")
+      }
+    }
+    let url = URL(filePath: (file as NSString).expandingTildeInPath)
+    do {
+      return try String(contentsOf: url, encoding: .utf8)
+    } catch {
+      throw KeynookError("Couldn't read \(file): \(error.localizedDescription)")
+    }
   }
 }
