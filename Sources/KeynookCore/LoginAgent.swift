@@ -38,6 +38,9 @@ public struct LoginAgent: Sendable {
       try fileManager.createDirectory(
         at: logFile.deletingLastPathComponent(), withIntermediateDirectories: true)
       try propertyList(executable: executable).write(to: plistFile, options: .atomic)
+      // launchd would create the log with its own umask, readable by everyone; it holds key
+      // names and error text.
+      try makePrivateFile(logFile)
     } catch {
       throw KeynookError(
         "Couldn't write \(plistFile.path(percentEncoded: false)): \(error.localizedDescription)")

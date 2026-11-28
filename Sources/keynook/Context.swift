@@ -49,7 +49,10 @@ struct Context {
       return URL(filePath: invoked, relativeTo: base).standardizedFileURL.path(
         percentEncoded: false)
     }
-    for directory in (variables["PATH"] ?? "").split(separator: ":") {
+    // Only absolute folders: a relative entry such as "." would make shells and the login
+    // agent run whatever keynook is in the folder they happen to be in.
+    for directory in (variables["PATH"] ?? "").split(separator: ":") where directory.hasPrefix("/")
+    {
       let candidate = "\(directory)/\(invoked)"
       if fileManager.isExecutableFile(atPath: candidate) { return candidate }
     }

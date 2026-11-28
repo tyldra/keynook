@@ -29,12 +29,14 @@ public enum EnvFormat: String, CaseIterable, Sendable {
   }
 
   /// Single quotes when the value has none, since dotenv readers keep single-quoted text
-  /// literal; otherwise double quotes, escaping backslashes, double quotes and dollar signs.
+  /// literal; otherwise double quotes, escaping backslashes, double quotes, dollar signs and
+  /// backticks, so a shell that sources the file (`set -a; . ./.env`) runs nothing in it.
   static func dotenvQuoted(_ value: String) -> String {
     guard value.contains("'") else { return "'\(value)'" }
     let escaped = value.replacingOccurrences(of: "\\", with: "\\\\")
       .replacingOccurrences(of: "\"", with: "\\\"")
       .replacingOccurrences(of: "$", with: "\\$")
+      .replacingOccurrences(of: "`", with: "\\`")
     return "\"\(escaped)\""
   }
 }

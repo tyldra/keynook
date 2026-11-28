@@ -26,10 +26,9 @@ public struct KeyRow: Equatable, Sendable {
     name = status.name
     scope = status.scope
     switch status.stored {
-    case .found(let value):
-      let count = value.exposed.count
-      length = count
-      ending = count >= 16 ? "…" + value.exposed.suffix(4) : nil
+    case .found(let hint):
+      length = hint.length
+      ending = hint.ending.map { "…" + $0 }
     case .missing, .failed:
       length = nil
       ending = nil

@@ -57,9 +57,7 @@ public struct Registry: Sendable {
   public func update<Output>(_ change: (inout [Entry]) throws -> Output) throws -> Output {
     let directory = file.deletingLastPathComponent()
     do {
-      try FileManager.default.createDirectory(
-        at: directory, withIntermediateDirectories: true,
-        attributes: [.posixPermissions: 0o700])
+      try makePrivateDirectory(directory)
     } catch {
       throw KeynookError(
         "Couldn't create \(directory.path(percentEncoded: false)): \(error.localizedDescription)")

@@ -69,6 +69,31 @@ import Testing
     let shell = EnvFormat.sh.render([(name("TRICKY"), secret(tricky))])
     #expect(values(shell) == ["TRICKY": .value(tricky)])
   }
+
+  @Test func aSourcedDotenvFileRunsNothing() throws {
+    let value = "ab'`touch pwned`$(touch pwned)"
+    let text = EnvFormat.dotenv.render([(name("TRICKY"), secret(value))])
+    #expect(text.contains("\\`touch pwned\\`") && text.contains("\\$(touch"))
+    #expect(values(text) == ["TRICKY": .value(value)])
+    // A shell that sources the file gets the value back, and runs no command.
+    let directory = try TemporaryDirectory()
+    let file = directory.url.appending(path: ".env")
+    try text.write(to: file, atomically: true, encoding: .utf8)
+    let shell = Process()
+    shell.executableURL = URL(filePath: "/bin/sh")
+    shell.currentDirectoryURL = directory.url
+    shell.arguments = ["-c", "set -a; . ./.env; printf %s \"$TRICKY\""]
+    let output = Pipe()
+    shell.standardOutput = output
+    try shell.run()
+    shell.waitUntilExit()
+    let printed = String(
+      decoding: try output.fileHandleForReading.readToEnd() ?? Data(), as: UTF8.self)
+    #expect(printed == value)
+    #expect(
+      !FileManager.default.fileExists(
+        atPath: directory.url.appending(path: "pwned").path(percentEncoded: false)))
+  }
 }
 
 @Suite struct PlainTextScanTests {

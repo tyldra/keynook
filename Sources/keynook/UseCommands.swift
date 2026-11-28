@@ -85,16 +85,19 @@ struct ClearClipboard: ParsableCommand {
 }
 
 enum Clipboard {
-  /// The marker clipboard managers read to leave an item out of their history
+  /// The markers clipboard managers read to leave an item out of their history
   /// (nspasteboard.org).
   private static let concealed = NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType")
+  private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
-  /// Copies `text` and returns the clipboard's change count after the copy.
+  /// Copies `text` to this Mac's clipboard only, never to other devices through Universal
+  /// Clipboard, and returns the clipboard's change count after the copy.
   static func copyConcealed(_ text: String) -> Int {
     let pasteboard = NSPasteboard.general
-    pasteboard.declareTypes([.string, concealed], owner: nil)
+    pasteboard.prepareForNewContents(with: .currentHostOnly)
     pasteboard.setString(text, forType: .string)
     pasteboard.setString("", forType: concealed)
+    pasteboard.setString("", forType: transient)
     return pasteboard.changeCount
   }
 
