@@ -392,7 +392,7 @@ final class TestClock: Sendable {
     #expect(isFocused("Set up", in: frame(&screen, height: 40)))
     // Untick apps, then enter on Set up.
     press(&screen, .down, .down, .character(" "), .down, .down, .enter)
-    #expect(saved.changes.withLock { $0 } == [.terminals(true), .setupOffered])
+    #expect(saved.changes.withLock { $0 } == [.setupOffered, .terminals(true)])
     #expect(text(&screen).contains("New terminals get your keys."))
 
     let later = SavedSettings()

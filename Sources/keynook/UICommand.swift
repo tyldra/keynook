@@ -91,9 +91,10 @@ struct UI: ParsableCommand {
         let installed =
           if case .installed = context.agent.status() { true } else { false }
         let shell = Lifecycle.shell(context)
+        let preview = context.environment.isPreview
         return SettingsState(
-          terminals: shell.isInstalled, shellFile: shell.display(shell.file),
-          openAtLogin: installed, automaticUpdates: state.automatic,
+          terminals: !preview && shell.isInstalled, shellFile: shell.display(shell.file),
+          openAtLogin: !preview && installed, automaticUpdates: state.automatic,
           clipboardSeconds: preferences.load().clipboardSeconds,
           shellReady: ProcessInfo.processInfo.environment["KEYNOOK_SHELL"] != nil,
           version: Keynook.version, newerVersion: newer,
@@ -106,8 +107,13 @@ struct UI: ParsableCommand {
           var saved = preferences.load()
           saved.setupOffered = true
           try preferences.save(saved)
-        case .openAtLogin(true): try context.agent.install(executable: context.executable)
-        case .openAtLogin(false): _ = try context.agent.uninstall()
+        case .openAtLogin(let on):
+          try Lifecycle.requireReal(context, "the login item")
+          if on {
+            try context.agent.install(executable: context.executable)
+          } else {
+            _ = try context.agent.uninstall()
+          }
         case .automaticUpdates(let on):
           var state = updates.load()
           state.automatic = on

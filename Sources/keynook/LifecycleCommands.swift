@@ -19,7 +19,16 @@ enum Lifecycle {
       variables: ProcessInfo.processInfo.environment)
   }
 
+  /// Stops a preview copy from changing what belongs to the real Keynook.
+  static func requireReal(_ context: Context, _ what: String) throws {
+    guard context.environment.isPreview else { return }
+    throw KeynookError(
+      "This copy keeps its own keys (\(context.environment.servicePrefix)), so it leaves \(what) to the real Keynook."
+    )
+  }
+
   static func setTerminals(_ on: Bool, _ context: Context) throws {
+    try requireReal(context, "your shell startup file")
     if on {
       try shell(context).install(executable: context.executable, version: Keynook.version)
     } else {
@@ -72,6 +81,7 @@ enum Lifecycle {
   static func uninstall(_ context: Context) -> (done: [String], problems: [String]) {
     var done: [String] = []
     var problems: [String] = []
+    let preview = context.environment.isPreview
     func step(_ what: String, _ body: () throws -> String?) {
       do {
         if let line = try body() { done.append(line) }
@@ -80,9 +90,10 @@ enum Lifecycle {
       }
     }
     step("Login item") {
-      try context.agent.uninstall() ? "Removed the login item." : nil
+      guard !preview else { return nil }
+      return try context.agent.uninstall() ? "Removed the login item." : nil
     }
-    for setup in shells(context) {
+    for setup in preview ? [] : shells(context) {
       step(setup.display(setup.file)) {
         let changed = try setup.uninstall()
         let left = ShellSetup.handWrittenLines(
@@ -121,6 +132,10 @@ enum Lifecycle {
       return removed ? "Removed Keynook's settings, log and shell files." : nil
     }
     step("Program") {
+      guard !preview else {
+        return
+          "Left the program, your shell and the login item: this copy (\(context.environment.servicePrefix)) is a preview."
+      }
       switch Installation.of(executable: URL(filePath: context.executable)) {
       case .homebrew(let brew):
         try removeWithHomebrew(brew)
@@ -183,6 +198,7 @@ struct Setup: ParsableCommand {
       )
     }
     if !noApps {
+      try Lifecycle.requireReal(context, "the login item")
       try context.agent.install(executable: context.executable)
       print("Apps: the ones you open after login get your keys.")
     }

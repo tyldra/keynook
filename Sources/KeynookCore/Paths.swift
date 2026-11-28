@@ -10,6 +10,10 @@ public struct KeynookEnvironment: Sendable {
   /// `keynook`.
   public let servicePrefix: String
 
+  /// A copy with Keychain items of its own, like keynook-dev or a test: it leaves the shell
+  /// startup file, the login item and the installed program to the real Keynook.
+  public var isPreview: Bool { servicePrefix != KeychainStore.defaultServicePrefix }
+
   public init(variables: [String: String], home: URL) {
     self.home = home
     if let directory = variables["KEYNOOK_CONFIG_DIR"], !directory.isEmpty {
