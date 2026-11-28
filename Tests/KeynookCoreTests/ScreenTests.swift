@@ -31,6 +31,16 @@ import Testing
     #expect(decoder.decode(Array("1~q".utf8)) == [.paste("sk-abcdef"), .character("q")])
   }
 
+  @Test func ignoresTheTerminalsColourReports() {
+    var decoder = KeyDecoder()
+    // A late answer to the colour question, ended by BEL, then by ESC \, split across reads.
+    #expect(decoder.decode(Array("\u{1B}]11;rgb:1717/1818/1b1b\u{07}j".utf8)) == [.character("j")])
+    #expect(decoder.decode(Array("\u{1B}]10;rgb:d4d4/d4".utf8)) == [])
+    #expect(decoder.decode(Array("d4/d4d4\u{1B}\\k\u{1B}[?62;22c".utf8)) == [.character("k")])
+    // Option and ] is still a key.
+    #expect(decoder.decode(Array("\u{1B}]".utf8)) == [.alt("]")])
+  }
+
   @Test func readsOptionKeysAsWordMovesInsteadOfEscape() {
     var decoder = KeyDecoder()
     // Terminal.app sends escape-b and escape-f; iTerm and others send modified arrows.
@@ -188,11 +198,37 @@ final class TestClock: Sendable {
     press(&screen, .down)
     let shown = frame(&screen)
     let row = try #require(line("B_KEY", in: shown))
-    // Everything inside the panel's border is part of the bar.
+    // Everything inside the panel's border is part of the bar, which draws as reverse video
+    // when the terminal's colours are unknown.
     let inside = shown.lines[row].spans.filter { $0.text.contains(where: \.isLetter) }
-    #expect(!inside.isEmpty && inside.allSatisfy { $0.style.contains(.focused) })
+    #expect(!inside.isEmpty && inside.allSatisfy { $0.style.contains(.selected) })
     let other = try #require(line("A_KEY", in: shown))
-    #expect(!shown.lines[other].spans.contains { $0.style.contains(.focused) })
+    #expect(!shown.lines[other].spans.contains { $0.style.contains(.selected) })
+    let bar = Line(spans: inside).ansi(.plain)
+    #expect(bar.contains("\u{1B}[7m") || bar.contains(";7m") || bar.contains("[7;"))
+  }
+
+  @Test func withTheTerminalsColoursTheSelectionIsASurfaceWithAMarker() throws {
+    try addKeys("A_KEY", "B_KEY")
+    session.values.withLock { $0["B_KEY"] = "old" }
+    var screen = screen()
+    screen.drawsSurfaces = true
+    press(&screen, .down)
+    let shown = frame(&screen)
+    let row = try #require(line("B_KEY", in: shown))
+    let spans = shown.lines[row].spans.filter { $0.style.contains(.selected) }
+    #expect(spans.first?.text == "▎ " && spans.first?.style.contains(.accent) == true)
+    #expect(spans.contains { $0.text == "B_KEY" && $0.style.contains(.strong) })
+    // The status keeps its colour on the selected row.
+    #expect(spans.contains { $0.text == "●" && $0.style.contains(.warn) })
+    #expect(!spans.contains { $0.style.contains(.focused) })
+    // A name split by a search match is bold all the way through.
+    press(&screen, .character("/"))
+    type(&screen, "b_k")
+    press(&screen, .enter)
+    let selected = frame(&screen).lines.flatMap(\.spans).filter { $0.style.contains(.selected) }
+    let bold = selected.filter { $0.style.contains(.strong) }.map(\.text).joined()
+    #expect(bold == "B_KEY")
   }
 
   @Test func addsAKeyInOneDialogAndNeverShowsTheValue() throws {
@@ -213,7 +249,7 @@ final class TestClock: Sendable {
     #expect(try vault.value(of: name("GPT_KEY")) == secret("sk-test-very-secret-1234"))
     shown = frame(&screen)
     let added = shown.lines.map(\.plain).joined(separator: "\n")
-    #expect(added.contains("Added GPT_KEY.") && added.contains("…1234"))
+    #expect(added.contains("Added GPT_KEY.") && added.contains("••••1234"))
     #expect(!added.contains("secret") && !added.contains("Add a key"))
     #expect(screen.selected?.name == name("GPT_KEY"))
     #expect(try session.value(of: name("GPT_KEY")) == nil)
@@ -432,7 +468,7 @@ final class TestClock: Sendable {
     press(&screen, .escape, .end)
     let shown = frame(&screen, width: size.0, height: size.1)
     // The selection, on the last key, stays on screen.
-    #expect(shown.lines.contains { $0.spans.contains { $0.style.contains(.focused) } })
+    #expect(shown.lines.contains { $0.spans.contains { $0.style.contains(.selected) } })
   }
 
   @Test func theAddDialogKeepsItsButtonsInAShortWindow() {

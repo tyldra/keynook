@@ -81,6 +81,22 @@ final class TerminalSession {
     return Array(buffer.prefix(count))
   }
 
+  /// The text and background colours the terminal reports, or nil when it doesn't answer
+  /// within `milliseconds`. Keys typed while it waits are dropped.
+  func reportedColors(waiting milliseconds: Int = 200) -> (text: RGB, background: RGB)? {
+    write(ColorReport.request)
+    var received: [UInt8] = []
+    let deadline = ContinuousClock.now + .milliseconds(milliseconds)
+    while !ColorReport.isComplete(received) {
+      let left = deadline - ContinuousClock.now
+      let waiting = Int32(
+        left.components.seconds * 1000 + left.components.attoseconds / 1_000_000_000_000_000)
+      guard waiting > 0, let bytes = read(waiting: waiting) else { break }
+      received += bytes
+    }
+    return ColorReport.parse(received)
+  }
+
   func write(_ text: String) {
     let bytes = Array(text.utf8)
     var offset = 0

@@ -102,8 +102,11 @@ Run `./scripts/check.sh` once before saying the work is done.
   screen text holds none. Search sits above the list; anything that asks for
   input or confirmation opens as a centred `Panel` dialog over the dimmed
   list and closes with escape. Never let colour alone carry state: the
-  selection is reverse video (`.focused`) and every status pairs a symbol
-  with words.
+  selection (`.selected`) is a bar with an accent marker, drawn in reverse
+  video when the terminal doesn't report its colours, and every status pairs
+  a symbol with words. Take quiet tones from the `Style` roles (`.quiet`,
+  `.line`, `.faint`), which `Palette` mixes from the terminal's colours;
+  never hard-code a colour.
 - A key goes only where its scope (`KeyScope`) allows. A command that passes
   keys on without `--only` uses `Vault.shellNames()`; only `everywhere` keys
   reach the login session.

@@ -1,8 +1,8 @@
 /// Text attributes by role. The colours are the terminal's own palette entries, so the screen
 /// follows the person's theme instead of imposing one.
 public struct Style: OptionSet, Sendable, Hashable {
-  public let rawValue: UInt8
-  public init(rawValue: UInt8) { self.rawValue = rawValue }
+  public let rawValue: UInt16
+  public init(rawValue: UInt16) { self.rawValue = rawValue }
 
   /// Names and the thing in focus.
   public static let strong = Style(rawValue: 1 << 0)
@@ -17,14 +17,34 @@ public struct Style: OptionSet, Sendable, Hashable {
   public static let field = Style(rawValue: 1 << 6)
   /// The focused button: shown in reverse, which needs no colour either.
   public static let focused = Style(rawValue: 1 << 7)
+  /// The selected row: a soft surface mixed from the terminal's colours, or a reverse bar in
+  /// the accent when the terminal didn't say what its colours are.
+  public static let selected = Style(rawValue: 1 << 8)
+  /// Borders and rules: a hairline, quieter than any text.
+  public static let line = Style(rawValue: 1 << 9)
+  /// What sits behind an open dialog.
+  public static let faint = Style(rawValue: 1 << 10)
 
-  func codes(colors: Bool) -> [String] {
+  func codes(_ palette: Palette) -> [String] {
+    let tones = palette.tones
     var codes: [String] = []
     if contains(.strong) { codes.append("1") }
-    if contains(.quiet) { codes.append("2") }
+    if contains(.quiet) { codes.append(tones?.quiet ?? "2") }
+    if contains(.line) { codes.append(tones?.line ?? "2") }
+    if contains(.faint) { codes.append(tones?.faint ?? "2") }
     if contains(.field) { codes.append("4") }
     if contains(.focused) { codes.append("7") }
-    guard colors else { return codes }
+    if contains(.selected) {
+      if let tones {
+        codes.append(tones.surface)
+      } else {
+        // The bar is the whole row in reverse, in the accent where there is colour.
+        codes.append("7")
+        if palette.colors { codes.append("36") }
+        return codes
+      }
+    }
+    guard palette.colors else { return codes }
     if contains(.accent) { codes.append("36") }
     if contains(.good) { codes.append("32") }
     if contains(.warn) { codes.append("33") }
@@ -85,9 +105,9 @@ public struct Line: Equatable, Sendable {
     return result
   }
 
-  func ansi(colors: Bool) -> String {
+  func ansi(_ palette: Palette) -> String {
     spans.map { span in
-      let codes = span.style.codes(colors: colors)
+      let codes = span.style.codes(palette)
       guard !codes.isEmpty else { return span.text }
       return "\u{1B}[\(codes.joined(separator: ";"))m\(span.text)\u{1B}[0m"
     }.joined()

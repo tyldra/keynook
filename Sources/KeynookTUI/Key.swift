@@ -90,6 +90,26 @@ public struct KeyDecoder: Sendable {
           continue
         }
         let next = bytes[index + 1]
+        // A terminal's report, ESC ] digits … ended by BEL or ESC \, such as a colour answer
+        // that came late: never a key.
+        if next == UInt8(ascii: "]"), index + 2 < bytes.count,
+          (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(bytes[index + 2])
+        {
+          var end = index + 2
+          while end < bytes.count, bytes[end] != 0x07,
+            !(bytes[end] == 0x1B && end + 1 < bytes.count && bytes[end + 1] == UInt8(ascii: "\\"))
+          {
+            end += 1
+          }
+          if end < bytes.count {
+            index = end + (bytes[end] == 0x07 ? 1 : 2)
+          } else {
+            // The rest comes in the next read; a report longer than this is noise.
+            if bytes.count - index < 256 { pending = Array(bytes[index...]) }
+            index = bytes.count
+          }
+          continue
+        }
         guard next == UInt8(ascii: "[") || next == UInt8(ascii: "O") else {
           // Option combinations arrive as escape and the key, in one read.
           switch next {

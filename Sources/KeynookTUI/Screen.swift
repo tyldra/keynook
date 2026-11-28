@@ -110,6 +110,9 @@ public struct KeynookScreen {
   }
 
   let services: ScreenServices
+  /// Whether the terminal reported its colours, so the selection can be a soft surface with
+  /// a marker instead of a reverse bar.
+  public var drawsSurfaces = false
   var rows: [KeyRow] = []
   var loadError: String?
   var filter = TextInput()
@@ -773,12 +776,14 @@ public struct KeynookScreen {
     let height = Self.listHeight(for: height + 2)
     for (index, row) in visible.enumerated().dropFirst(scroll).prefix(height) {
       var line = Line("  ")
-      line.spans += highlighted(fit(row.name.rawValue, nameWidth)).spans
+      let name = highlighted(fit(row.name.rawValue, nameWidth))
+      line.spans += name.spans
       line.pad(to: valueColumn)
       if showValue {
-        if let length = row.length {
-          line.add((row.ending ?? "").padding(toLength: 6, withPad: " ", startingAt: 0), .quiet)
-          line.add(String(length).leftPadded(to: 4), .quiet)
+        if row.length != nil {
+          // Dots for the hidden part, then the last four characters of a long value.
+          line.add("••••", .line)
+          if let ending = row.ending { line.add(String(ending.dropFirst()), .quiet) }
         } else {
           line.add("—", .quiet)
         }
@@ -789,13 +794,25 @@ public struct KeynookScreen {
       line.add(" ")
       line.add(status.text, status.style == .good ? [] : status.style)
       if index == cursor {
-        // The selection is a bar across the whole row: the accent in reverse, which still
-        // reads as a bar with no colour at all.
         line.pad(to: inner)
-        line = Line(
-          spans: line.spans.map {
-            Span(text: $0.text, style: $0.style.intersection(.field).union([.accent, .focused]))
-          })
+        if drawsSurfaces {
+          // A soft surface across the row, a marker in the accent at its edge and the name
+          // in bold; the status keeps its colour.
+          var spans = line.spans
+          spans[0] = Span(text: "▎ ", style: .accent)
+          line = Line(
+            spans: spans.enumerated().map { offset, span in
+              var style = span.style.union(.selected)
+              if (1...name.spans.count).contains(offset) { style.insert(.strong) }
+              return Span(text: span.text, style: style)
+            })
+        } else {
+          // A bar across the whole row in reverse, which reads as a bar with no colour at all.
+          line = Line(
+            spans: line.spans.map {
+              Span(text: $0.text, style: $0.style.intersection(.field).union(.selected))
+            })
+        }
         panel.caret(at: 0, visible: false)
       }
       panel.add(line, click: .row(index))
@@ -904,7 +921,7 @@ public struct KeynookScreen {
     case .browse, .search:
       return nil
     case .add(let form):
-      var panel = Panel(title: "Add a key", border: .accent, width: dialogWidth)
+      var panel = Panel(title: "Add a key", border: .quiet, width: dialogWidth)
       if roomy { panel.add(Line()) }
       panel.add(Line("Name", form.focus == .name ? [.accent, .strong] : .strong), click: .part(0))
       panel.addField(
@@ -942,7 +959,7 @@ public struct KeynookScreen {
       ])
       return panel
     case .rename(let name, let field):
-      var panel = Panel(title: "Rename", border: .accent, width: dialogWidth)
+      var panel = Panel(title: "Rename", border: .quiet, width: dialogWidth)
       panel.add(Line())
       var label = Line("New name for ")
       label.add(name.rawValue, .strong)
@@ -953,7 +970,7 @@ public struct KeynookScreen {
       panel.addButtons([("Cancel", [], .key(.escape)), ("Rename", primary, .key(.enter))])
       return panel
     case .newValue(let name, let field):
-      var panel = Panel(title: "New value", border: .accent, width: dialogWidth)
+      var panel = Panel(title: "New value", border: .quiet, width: dialogWidth)
       panel.add(Line())
       var label = Line("A new value for ")
       label.add(name.rawValue, .strong)
@@ -964,7 +981,7 @@ public struct KeynookScreen {
       panel.addButtons([("Cancel", [], .key(.escape)), ("Save", primary, .key(.enter))])
       return panel
     case .importFile(let field):
-      var panel = Panel(title: "Import keys", border: .accent, width: dialogWidth)
+      var panel = Panel(title: "Import keys", border: .quiet, width: dialogWidth)
       panel.add(Line())
       panel.add(Line("Path of a .env file or a shell startup file"))
       panel.addField(field.input, isSecret: false, placeholder: ".env or ~/.zshrc", isFocused: true)
@@ -973,7 +990,7 @@ public struct KeynookScreen {
       panel.addButtons([("Cancel", [], .key(.escape)), ("Import", primary, .key(.enter))])
       return panel
     case .scope(let name, let choice):
-      var panel = Panel(title: "Where it goes", border: .accent, width: dialogWidth)
+      var panel = Panel(title: "Where it goes", border: .quiet, width: dialogWidth)
       panel.add(Line())
       var label = Line("Where should ")
       label.add(name.rawValue, .strong)
@@ -1016,12 +1033,12 @@ public struct KeynookScreen {
       ])
       return panel
     case .checks(let checks):
-      var panel = Panel(title: "Checks", border: .accent, width: min(width - 4, 96))
+      var panel = Panel(title: "Checks", border: .quiet, width: min(width - 8, 96))
       panel.add(Line())
       for line in checksBody(checks, width: panel.inner) { panel.add(line) }
       return panel
     case .help:
-      var panel = Panel(title: "Keys", border: .accent, width: min(width - 4, 96))
+      var panel = Panel(title: "Keys", border: .quiet, width: min(width - 8, 96))
       panel.add(Line())
       for line in helpBody(width: panel.inner) { panel.add(line) }
       return panel
@@ -1090,7 +1107,7 @@ public struct KeynookScreen {
     )
     let mouse: Group = (
       "Mouse",
-      [("click", "select, or press a button"), ("double-click", "copy"), ("scroll", "move")]
+      [("click", "select, or press"), ("double-click", "copy"), ("scroll", "move")]
     )
     func lines(_ groups: [Group]) -> [Line] {
       var lines: [Line] = []
