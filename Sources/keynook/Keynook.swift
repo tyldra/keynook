@@ -23,7 +23,7 @@ struct Keynook: ParsableCommand {
       need --reveal to write to the terminal.
       """,
     version: version,
-    subcommands: [UI.self, ClearClipboard.self],
+    subcommands: [UI.self, ClearClipboard.self, CheckUpdates.self],
     groupedSubcommands: [
       CommandGroup(
         name: "Keys",
@@ -33,7 +33,7 @@ struct Keynook: ParsableCommand {
       CommandGroup(name: "Use", subcommands: [Get.self, Copy.self, Run.self, Env.self]),
       CommandGroup(
         name: "Setup",
-        subcommands: [Init.self, Agent.self, Publish.self, Doctor.self, Log.self]),
+        subcommands: [Init.self, Agent.self, Publish.self, Doctor.self, Log.self, Update.self]),
     ],
     defaultSubcommand: UI.self
   )
@@ -42,6 +42,12 @@ struct Keynook: ParsableCommand {
     // A closed pipe (keynook get NAME | head -c 4) should end the write, not the process.
     signal(SIGPIPE, SIG_IGN)
     ProcessHardening.apply()
-    main(nil)
+    do {
+      var command = try parseAsRoot()
+      try command.run()
+      Updates.afterCommand(command)
+    } catch {
+      exit(withError: error)
+    }
   }
 }

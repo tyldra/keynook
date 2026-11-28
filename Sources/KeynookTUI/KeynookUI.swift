@@ -8,7 +8,9 @@ public enum KeynookUI {
     isatty(STDIN_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
   }
 
-  public static func run(services: ScreenServices) throws {
+  /// `announcement` shows in the status line until the first key, such as a newer version
+  /// being out.
+  public static func run(services: ScreenServices, announcement: String? = nil) throws {
     let terminal = try TerminalSession()
     defer { terminal.close() }
     let variables = ProcessInfo.processInfo.environment
@@ -22,6 +24,7 @@ public enum KeynookUI {
     var screen = KeynookScreen(services: services)
     screen.drawsSurfaces = palette.tones != nil
     screen.reload()
+    if let announcement { screen.announce(announcement) }
     var decoder = KeyDecoder()
     var shown = ""
     while true {

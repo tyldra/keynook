@@ -64,8 +64,10 @@ Run `./scripts/check.sh` once before saying the work is done.
 
 - `keynook` commands against the user's real keys (no `KEYNOOK_CONFIG_DIR` and
   `KEYNOOK_SERVICE_PREFIX` set), `keynook agent install` or `uninstall`,
-  `keynook import`, or `./scripts/install.sh` into `~/.local/bin`, unless the
-  user asks.
+  `keynook import`, `keynook update` on an installed copy, or
+  `./scripts/install.sh` into `~/.local/bin`, unless the user asks. To try an
+  update, copy a build into a temporary folder with a temporary
+  `KEYNOOK_CONFIG_DIR` and update that copy.
 - Anything that prints a key's value to the conversation: `get --reveal`,
   `env --reveal`, `security find-generic-password -w`, `launchctl getenv` on a
   real key, or `launchctl print` on a service, whose output includes the

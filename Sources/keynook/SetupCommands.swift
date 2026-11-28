@@ -58,6 +58,15 @@ struct Publish: ParsableCommand {
       let keys = published == 1 ? "1 key" : "\(published) keys"
       Terminal.say("Published \(keys). Apps you open from now on get them.")
     }
+    // The login agent runs publish --quiet at each login: also the moment to look for a new
+    // version, and to install it when automatic updates are on.
+    if quiet, !Updates.isDisabled {
+      do {
+        try Updates.checkNow(install: true)
+      } catch {
+        Terminal.warn(KeynookError.wrapping(error).message)
+      }
+    }
     if problems > 0 { throw ExitCode.failure }
   }
 }

@@ -105,10 +105,10 @@ public struct KeynookScreen {
   }
 
   struct Notice {
-    enum Tone { case done, problem }
+    enum Tone { case done, problem, info }
     let text: String
     let tone: Tone
-    /// A problem stays until the next key or click; news fades.
+    /// A problem or a piece of information stays until the next key or click; news fades.
     let until: Date
   }
 
@@ -128,6 +128,11 @@ public struct KeynookScreen {
 
   public init(services: ScreenServices) {
     self.services = services
+  }
+
+  /// Shows a line, such as a newer version being out, until the next key or click.
+  public mutating func announce(_ text: String) {
+    notice = Notice(text: text, tone: .info, until: .distantFuture)
   }
 
   // MARK: - State
@@ -180,7 +185,7 @@ public struct KeynookScreen {
   }
 
   private mutating func say(_ text: String, _ tone: Notice.Tone = .done) {
-    let until = tone == .problem ? Date.distantFuture : services.now().addingTimeInterval(5)
+    let until = tone == .done ? services.now().addingTimeInterval(5) : Date.distantFuture
     notice = Notice(text: text, tone: tone, until: until)
   }
 
@@ -206,7 +211,7 @@ public struct KeynookScreen {
 
   /// Handles one key. Returns false when the person quits.
   public mutating func handle(_ key: Key) -> Bool {
-    if notice?.tone == .problem { notice = nil }
+    if notice?.tone != .done { notice = nil }
     switch mode {
     case .browse: return browse(key)
     case .search: search(key)
@@ -244,7 +249,7 @@ public struct KeynookScreen {
   /// Handles a click. A click on a key selects it and a second click soon after copies it;
   /// a click outside an open dialog closes it, as in any app.
   public mutating func click(_ click: Click) -> Bool {
-    if notice?.tone == .problem { notice = nil }
+    if notice?.tone != .done { notice = nil }
     switch (click, mode) {
     case (.key(let key), _):
       return handle(key)
@@ -846,6 +851,7 @@ public struct KeynookScreen {
       switch notice.tone {
       case .done: line.add("✓ ", .good)
       case .problem: line.add("× ", .bad)
+      case .info: line.add("↑ ", .accent)
       }
       line.add(notice.text)
     } else if !isDialogOpen, let row = selected, loadError == nil {
