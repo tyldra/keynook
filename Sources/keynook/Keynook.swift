@@ -3,7 +3,7 @@ import Foundation
 
 @main
 struct Keynook: ParsableCommand {
-  static let version = "0.3.1"
+  static let version = "0.3.2"
 
   static let configuration = CommandConfiguration(
     commandName: "keynook",

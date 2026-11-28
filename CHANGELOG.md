@@ -24,6 +24,8 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-11-28
+
 ### Fixed
 
 - **Homebrew can build Keynook 0.3.2,** which 0.3.1 broke: keynook named the folder where Homebrew keeps its taps, and Homebrew refuses to package a program that names its own install location. Keynook now finds that folder from where it is installed. ([#22](https://github.com/tyldra/keynook/pull/22))
@@ -78,7 +80,8 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/tyldra/keynook/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/tyldra/keynook/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/tyldra/keynook/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/tyldra/keynook/compare/v0.1.0...v0.2.0
