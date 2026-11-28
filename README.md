@@ -83,20 +83,20 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
 
 ## The screen
 
-`keynook` with no command opens a full-screen view of your keys in the terminal. It follows your terminal's colours and never shows a value: only the last four characters and the length, as `keynook list` does.
+`keynook` with no command opens a full-screen view of your keys in the terminal. It takes its colours from your terminal's theme, dark or light, and never shows a value: only the last four characters of a long one.
 
 ```text
  ╭─ Keynook ───────────────────────────────────────────────────────────── 7 keys ─╮
  │ / Search keys                                                                  │
  ├────────────────────────────────────────────────────────────────────────────────┤
  │   NAME                         VALUE         GOES TO                           │
- │   DEMO_OPENAI_API_KEY          …a0Vo   49    ● shells and apps                 │
- │ ▌ DEMO_ANTHROPIC_API_KEY       …x9Qa   55    ● shells and apps                 │
- │   DEMO_GEMINI_API_KEY          …0Lc4   27    ● shells and apps                 │
- │   DEMO_GITHUB_TOKEN            …T3bk   40    ○ shells only                     │
- │   DEMO_DATABASE_PASSWORD       …aple   25    ○ shells only                     │
- │   DEMO_STRIPE_SECRET_KEY       …0dLe   50    ○ on demand                       │
- │   DEMO_AWS_SECRET_ACCESS_KEY   …2Rq9   36    ○ on demand                       │
+ │   DEMO_OPENAI_API_KEY          ••••a0Vo      ● shells and apps                 │
+ │ ▎ DEMO_ANTHROPIC_API_KEY       ••••x9Qa      ● shells and apps                 │
+ │   DEMO_GEMINI_API_KEY          ••••0Lc4      ● shells and apps                 │
+ │   DEMO_GITHUB_TOKEN            ••••T3bk      ○ shells only                     │
+ │   DEMO_DATABASE_PASSWORD       ••••aple      ○ shells only                     │
+ │   DEMO_STRIPE_SECRET_KEY       ••••0dLe      ○ on demand                       │
+ │   DEMO_AWS_SECRET_ACCESS_KEY   ••••2Rq9      ○ on demand                       │
  │                                                                                │
  ╰────────────────────────────────────────────────────────────────────────────────╯
   Every shell, and every app you open from now on, gets it.

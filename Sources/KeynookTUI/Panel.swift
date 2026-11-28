@@ -2,7 +2,7 @@
 /// caret. The main list is one; every dialog is one, drawn over the dimmed screen.
 struct Panel {
   var title: String
-  /// The border's style: quiet for the main list, the accent for a dialog, bad for delete.
+  /// The border's style: a hairline for the main list, the accent for a dialog, bad for delete.
   var border: Style
   /// The width with the border.
   var width: Int
@@ -15,7 +15,7 @@ struct Panel {
   private(set) var targets: [Frame.Target] = []
   private(set) var caret: Frame.Caret?
 
-  init(title: String, border: Style = .quiet, width: Int) {
+  init(title: String, border: Style = .line, width: Int) {
     self.title = title
     self.border = border
     self.width = max(12, width)
@@ -206,13 +206,10 @@ extension Line {
     return result
   }
 
-  /// The line as it looks behind a dialog: dim and without colour.
+  /// The line as it looks behind a dialog: faint, flat and without colour.
   var dimmed: Line {
     var result = Line()
-    for span in spans {
-      result.add(
-        span.text, span.style.subtracting([.accent, .good, .warn, .bad, .focused]).union(.quiet))
-    }
+    for span in spans { result.add(span.text, .faint) }
     return result
   }
 }
