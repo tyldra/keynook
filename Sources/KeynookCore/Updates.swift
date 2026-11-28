@@ -90,14 +90,18 @@ public struct UpdateState: Codable, Sendable, Equatable {
   public var told: Date?
   /// Install new versions at login, through the login agent.
   public var automatic: Bool
+  /// When each remote message was last shown, by id.
+  public var shown: [String: Date]
 
   public init(
-    checked: Date? = nil, latest: String? = nil, told: Date? = nil, automatic: Bool = false
+    checked: Date? = nil, latest: String? = nil, told: Date? = nil, automatic: Bool = false,
+    shown: [String: Date] = [:]
   ) {
     self.checked = checked
     self.latest = latest
     self.told = told
     self.automatic = automatic
+    self.shown = shown
   }
 
   public init(from decoder: any Decoder) throws {
@@ -106,6 +110,15 @@ public struct UpdateState: Codable, Sendable, Equatable {
     latest = try values.decodeIfPresent(String.self, forKey: .latest)
     told = try values.decodeIfPresent(Date.self, forKey: .told)
     automatic = try values.decodeIfPresent(Bool.self, forKey: .automatic) ?? false
+    shown = try values.decodeIfPresent([String: Date].self, forKey: .shown) ?? [:]
+  }
+
+  /// The messages due now: a `later` one a day after it was last shown, a `done` one only once.
+  public func due(_ items: [RemoteConfig.Item], now: Date) -> [RemoteConfig.Item] {
+    items.filter { item in
+      guard let last = shown[item.id] else { return true }
+      return item.dismissal != .done && now.timeIntervalSince(last) >= 24 * 60 * 60
+    }
   }
 }
 
