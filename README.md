@@ -100,10 +100,10 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
  │                                                                                │
  ╰────────────────────────────────────────────────────────────────────────────────╯
   Every new terminal, and every app you open from now on, gets it.
-  ⏎ copy   / search   a add   e edit   s scope   d delete   ? help   q quit
+  ⏎ copy   / search   a add   e edit   s scope   d delete   , settings   ? help   q quit
 ```
 
-The search box sits above the list: press `/` and type to filter. Move with the arrow keys (or `j` and `k`) and press enter to copy a value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen: tab moves between its fields, enter confirms and escape closes it. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. The mouse works too: click a key to select it, double-click to copy, scroll to move, or click a button or a hint at the bottom. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
+The search box sits above the list: press `/` and type to filter. Move with the arrow keys (or `j` and `k`) and press enter to copy a value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes and on to its buttons, the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. `⌃S` adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. The mouse works too: click a key to select it, double-click to copy, scroll to move, or click a button or a hint at the bottom. `,` opens Settings: Open at login (the login agent below), automatic updates and how long a copied value stays on the clipboard, each changed with the arrow keys as you go. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
 
 ## Commands
 

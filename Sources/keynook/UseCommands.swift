@@ -44,16 +44,24 @@ struct Copy: ParsableCommand {
   @Argument(help: "The key to copy.", completion: .custom(completeKeyNames))
   var name: String
 
-  @Option(help: "Seconds until the clipboard is cleared; 0 leaves it.")
-  var clearAfter = 45
+  @Option(
+    help:
+      "Seconds until the clipboard is cleared; 0 leaves it. Default: the Settings timer, 45 s unless changed."
+  )
+  var clearAfter: Int?
 
   func validate() throws {
-    guard clearAfter >= 0 else { throw ValidationError("--clear-after can't be negative.") }
+    guard (clearAfter ?? 0) >= 0 else {
+      throw ValidationError("--clear-after can't be negative.")
+    }
   }
 
   func run() throws {
     let name = try keyName(name)
     let context = Context.current()
+    let clearAfter =
+      self.clearAfter
+      ?? PreferenceStore(directory: context.environment.configDirectory).load().clipboardSeconds
     let value = try context.vault.value(of: name)
     let changeCount = Clipboard.copyConcealed(value.exposed)
     context.recordAccess(.copy, keys: [name])

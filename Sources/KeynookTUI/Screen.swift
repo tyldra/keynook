@@ -10,18 +10,22 @@ public struct ScreenServices {
   public let readFile: (String) throws -> String
   /// Told which keys went to the login session after the screen publishes, for the access log.
   public let published: ([KeyName]) -> Void
+  /// Settings, when this screen can change them.
+  public let settings: SettingsAccess?
   public let now: () -> Date
 
   public init(
     vault: Vault, copy: @escaping (KeyName, SecretValue) throws -> Void,
     checks: @escaping () -> [DoctorCheck], readFile: @escaping (String) throws -> String,
-    published: @escaping ([KeyName]) -> Void = { _ in }, now: @escaping () -> Date = Date.init
+    published: @escaping ([KeyName]) -> Void = { _ in }, settings: SettingsAccess? = nil,
+    now: @escaping () -> Date = Date.init
   ) {
     self.vault = vault
     self.copy = copy
     self.checks = checks
     self.readFile = readFile
     self.published = published
+    self.settings = settings
     self.now = now
   }
 }
@@ -87,6 +91,7 @@ public struct KeynookScreen {
     case delete(KeyName, deleteFocused: Bool)
     case importFile(Field)
     case checks([DoctorCheck])
+    case settings(SettingsState, row: SettingsRow)
     case help
   }
 
@@ -95,9 +100,10 @@ public struct KeynookScreen {
     var error: String?
   }
 
-  /// The add dialog: a name, a value and where the key goes, one part focused at a time.
+  /// The add dialog: a name, a value, where the key goes and its two buttons, one part focused
+  /// at a time. Enter on a field or the options moves on; only a button acts.
   struct AddForm {
-    enum Part: Int, CaseIterable { case name, value, scope }
+    enum Part: Int, CaseIterable { case name, value, scope, cancel, add }
     var name = Field()
     var value = Field()
     var scope = 0
@@ -236,6 +242,7 @@ public struct KeynookScreen {
       }
     case .scope(let name, let choice): chooseScope(name, choice, key)
     case .delete(let name, let deleteFocused): confirmDelete(name, deleteFocused, key)
+    case .settings(let state, let row): settings(state, row, key)
     case .checks, .help:
       if [.escape, .enter, .control("c"), .character("q"), .character("?"), .character("c")]
         .contains(key)
@@ -273,6 +280,11 @@ public struct KeynookScreen {
       mode = .add(form)
     case (.option(let index), .scope(let name, _)):
       mode = .scope(name, choice: index)
+    case (.part(let part), .settings(let state, _)):
+      if let row = SettingsRow(rawValue: part) { mode = .settings(state, row: row) }
+    case (.option(let index), .settings(let state, _)):
+      // Options are numbered row by row: 10 × row + choice.
+      if let row = SettingsRow(rawValue: index / 10) { change(state, row, to: index % 10) }
     case (.nothing, _) where isDialogOpen:
       mode = .browse
     default:
@@ -305,6 +317,12 @@ public struct KeynookScreen {
     case .character("i"): mode = .importFile(Field())
     case .character("p"): publish()
     case .character("c"): mode = .checks(services.checks())
+    case .character(","), .character("o"):
+      if let settings = services.settings {
+        mode = .settings(settings.load(), row: .openAtLogin)
+      } else {
+        say("Settings aren't available here.", .problem)
+      }
     case .character("?"): mode = .help
     case .escape:
       // Escape backs out of things; it never quits, so pressing it once too often is safe.
@@ -384,20 +402,28 @@ public struct KeynookScreen {
 
   private mutating func add(_ form: inout AddForm, _ key: Key) {
     switch (key, form.focus) {
-    case (.escape, _), (.control("c"), _):
+    case (.escape, _), (.control("c"), _), (.enter, .cancel), (.character(" "), .cancel):
       mode = .browse
       return
-    case (.tab, _), (.down, _):
-      if let next = AddForm.Part(rawValue: form.focus.rawValue + 1) { move(&form, to: next) }
-      return
-    case (.backTab, _), (.up, _):
-      if let previous = AddForm.Part(rawValue: form.focus.rawValue - 1) { form.focus = previous }
-    case (.enter, .scope), (.control("s"), _):
+    case (.control("s"), _), (.enter, .add), (.character(" "), .add):
       save(form)
       return
-    case (.enter, _):
-      if let next = AddForm.Part(rawValue: form.focus.rawValue + 1) { move(&form, to: next) }
-      return
+    // Down, tab and enter go to the next part; from the options, to Add key.
+    case (.down, .name), (.tab, .name), (.enter, .name): move(&form, to: .value)
+    case (.down, .value), (.tab, .value), (.enter, .value): move(&form, to: .scope)
+    case (.down, .scope), (.tab, .scope), (.enter, .scope): move(&form, to: .add)
+    case (.tab, .add): form.focus = .cancel
+    case (.tab, .cancel): form.focus = .name
+    case (.up, .value), (.backTab, .value): form.focus = .name
+    case (.up, .scope), (.backTab, .scope): form.focus = .value
+    case (.up, .add), (.up, .cancel), (.backTab, .add): form.focus = .scope
+    case (.backTab, .cancel): form.focus = .add
+    case (.backTab, .name): form.focus = .cancel
+    // The buttons sit side by side: left and right move between them.
+    case (.left, .add), (.character("h"), .add), (.right, .cancel), (.character("l"), .cancel):
+      form.focus = form.focus == .add ? .cancel : .add
+    case (.left, .cancel), (.right, .add), (.character("h"), .cancel), (.character("l"), .add):
+      break
     case (.left, .scope), (.character("h"), .scope):
       form.scope = (form.scope + KeyScope.allCases.count - 1) % KeyScope.allCases.count
     case (.right, .scope), (.character("l"), .scope), (.character(" "), .scope):
@@ -560,6 +586,45 @@ public struct KeynookScreen {
   }
 
   /// "Keep it" has the focus, so enter on its own never deletes.
+  /// Up and down pick a setting; left, right, space and enter change it at once, as the
+  /// dialog says, and escape closes it.
+  private mutating func settings(_ state: SettingsState, _ row: SettingsRow, _ key: Key) {
+    let rows = SettingsRow.allCases.count
+    let count = row.choices.count
+    let choice = row.choice(in: state)
+    switch key {
+    case .escape, .control("c"), .character("q"), .character(","), .character("o"):
+      mode = .browse
+    case .up, .backTab, .character("k"):
+      mode = .settings(state, row: SettingsRow(rawValue: (row.rawValue + rows - 1) % rows)!)
+    case .down, .tab, .character("j"):
+      mode = .settings(state, row: SettingsRow(rawValue: (row.rawValue + 1) % rows)!)
+    case .left, .character("h"):
+      if choice > 0 { change(state, row, to: choice - 1) }
+    case .right, .character("l"):
+      if choice < count - 1 { change(state, row, to: choice + 1) }
+    case .enter, .character(" "):
+      change(state, row, to: (choice + 1) % count)
+    default: break
+    }
+  }
+
+  private mutating func change(_ state: SettingsState, _ row: SettingsRow, to choice: Int) {
+    guard let settings = services.settings, choice != row.choice(in: state) else {
+      mode = .settings(state, row: row)
+      return
+    }
+    do {
+      try settings.apply(row.change(to: choice))
+      let updated = settings.load()
+      mode = .settings(updated, row: row)
+      say(row.done(in: updated))
+    } catch {
+      mode = .settings(settings.load(), row: row)
+      fail(error)
+    }
+  }
+
   private mutating func confirmDelete(_ name: KeyName, _ deleteFocused: Bool, _ key: Key) {
     switch key {
     case .left, .right, .tab, .backTab:
@@ -874,18 +939,23 @@ public struct KeynookScreen {
           ("⏎", "copy", .enter), ("/", "search", .character("/")), ("a", "add", .character("a")),
           ("e", "edit", .character("e")), ("s", "scope", .character("s")),
           ("r", "rename", .character("r")), ("d", "delete", .character("d")),
-          ("?", "help", .character("?")), ("q", "quit", .character("q")),
+          (",", "settings", .character(",")), ("?", "help", .character("?")),
+          ("q", "quit", .character("q")),
         ]
     case .search:
       hints = [("↑ ↓", "move", nil), ("⏎", "done", .enter), ("esc", "clear", .escape)]
     case .add(let form):
-      hints =
-        form.focus == .scope
-        ? [
-          ("← →", "choose", nil), ("⏎", "add", .enter), ("tab", "back", .backTab),
+      switch form.focus {
+      case .name, .value:
+        hints = [
+          ("⏎", "next", .enter), ("tab", "next field", .tab), ("⌃S", "add", .control("s")),
           ("esc", "cancel", .escape),
         ]
-        : [("⏎", "next", .enter), ("tab", "next field", .tab), ("esc", "cancel", .escape)]
+      case .scope:
+        hints = [("← →", "choose", nil), ("⏎", "next", .enter), ("esc", "cancel", .escape)]
+      case .cancel, .add:
+        hints = [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "cancel", .escape)]
+      }
     case .rename: hints = [("⏎", "rename", .enter), ("esc", "cancel", .escape)]
     case .newValue: hints = [("⏎", "save", .enter), ("esc", "cancel", .escape)]
     case .importFile: hints = [("⏎", "import", .enter), ("esc", "cancel", .escape)]
@@ -895,13 +965,17 @@ public struct KeynookScreen {
       hints = [
         ("← →", "choose", nil), ("y", "delete", .character("y")), ("esc", "cancel", .escape),
       ]
+    case .settings:
+      hints = [("↑ ↓", "move", nil), ("← →", "change", nil), ("esc", "close", .escape)]
     case .checks, .help: hints = [("esc", "close", .escape)]
     }
     // In a narrow window, drop the hints people need least first; help lists every key.
     func measure(_ hints: [(key: String, action: String, press: Key?)]) -> Int {
       2 + hints.map { $0.key.count + 1 + $0.action.count }.reduce(0, +) + 3 * (hints.count - 1)
     }
-    for dropped in ["rename", "scope", "edit", "add", "delete", "search", "next field"]
+    for dropped in [
+      "settings", "rename", "scope", "edit", "add", "delete", "search", "next field",
+    ]
     where measure(hints) > width {
       hints.removeAll { $0.action == dropped }
     }
@@ -967,8 +1041,13 @@ public struct KeynookScreen {
         panel.add(Line(piece, .quiet))
       }
       panel.add(Line())
+      // The focused button shows reversed, so the arrows visibly move between them.
       panel.addButtons([
-        ("Cancel", [], .key(.escape)), ("Add key", primary, .key(.control("s"))),
+        ("Cancel", form.focus == .cancel ? [.focused, .strong] : [], .key(.escape)),
+        (
+          "Add key", form.focus == .add ? primary : [.accent, .strong],
+          .key(.control("s"))
+        ),
       ])
       return panel
     case .rename(let name, let field):
@@ -1048,6 +1127,53 @@ public struct KeynookScreen {
         ("Delete key", deleteFocused ? [.bad, .focused, .strong] : .bad, .key(.character("y"))),
       ])
       return panel
+    case .settings(let state, let focused):
+      var panel = Panel(title: "Settings", border: .quiet, width: dialogWidth)
+      for row in SettingsRow.allCases {
+        panel.add(Line())
+        panel.add(
+          Line(row.title, row == focused ? [.accent, .strong] : .strong), click: .part(row.rawValue)
+        )
+        var options = Line()
+        let chosen = row.choice(in: state)
+        for (index, choice) in row.choices.enumerated() {
+          if index > 0 { options.add("    ") }
+          let start = options.width
+          if index == chosen {
+            options.add("● " + choice, row == focused ? [.accent, .strong] : .strong)
+          } else {
+            options.add("○ ", .quiet)
+            options.add(choice)
+          }
+          panel.mark(start..<options.width, .option(row.rawValue * 10 + index))
+        }
+        panel.add(options)
+        for piece in wrap(row.meaning(in: state), panel.inner) {
+          panel.add(Line(piece, .quiet))
+        }
+      }
+      panel.add(Line())
+      panel.addRule()
+      let shells =
+        state.shellReady
+        ? "This shell gets your keys."
+        : "Not set up: add eval \"$(keynook init zsh)\" to ~/.zshrc so shells get your keys."
+      for (index, piece) in wrap(shells, panel.inner - 9).enumerated() {
+        var line = Line(index == 0 ? "Shells" : "", .strong)
+        line.pad(to: 9)
+        line.add(piece, state.shellReady ? [] : .quiet)
+        panel.add(line)
+      }
+      var version = Line("Version", .strong)
+      version.pad(to: 9)
+      version.add(state.version)
+      if let newer = state.newerVersion {
+        version.add(" · \(newer) is out: keynook update", .accent)
+      } else {
+        version.add(" · up to date", .quiet)
+      }
+      panel.add(version)
+      return panel
     case .checks(let checks):
       var panel = Panel(title: "Checks", border: .quiet, width: min(width - 8, 96))
       panel.add(Line())
@@ -1101,7 +1227,7 @@ public struct KeynookScreen {
     let selected: Group = (
       "The selected key",
       [
-        ("⏎", "copy it; clipboard clears in 45 s"), ("e", "give it a new value"),
+        ("⏎", "copy it; the clipboard clears itself"), ("e", "give it a new value"),
         ("s", "choose where it goes"), ("r", "rename it"), ("d", "delete it"),
       ]
     )
@@ -1110,13 +1236,15 @@ public struct KeynookScreen {
       [
         ("↑ ↓  j k", "move"), ("/", "search"), ("a", "add a key"),
         ("i", "import a .env file"), ("p", "publish to apps"), ("c", "run the checks"),
+        (",", "settings"),
         ("esc", "go back"), ("q", "quit"),
       ]
     )
     let typing: Group = (
       "In a dialog",
       [
-        ("tab", "next field"), ("← →  ⌥← ⌥→", "move by letter or word"),
+        ("tab  ⏎", "next part"), ("← →", "choose an option or a button"),
+        ("⌃S", "add the key from any part"), ("⌥← ⌥→", "move by word"),
         ("⌃A  ⌃E", "go to the start or end"), ("⌃W  ⌥⌫", "delete a word"),
         ("⌃U", "delete to the start"),
       ]

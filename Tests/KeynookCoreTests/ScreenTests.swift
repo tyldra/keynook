@@ -156,6 +156,13 @@ final class TestClock: Sendable {
     frame.lines.firstIndex { $0.plain.contains(text) }
   }
 
+  /// Whether the button labelled `label` shows focused.
+  func isFocused(_ label: String, in frame: Frame) -> Bool {
+    frame.lines.contains { line in
+      line.spans.contains { $0.text == " \(label) " && $0.style.contains(.focused) }
+    }
+  }
+
   func press(_ screen: inout KeynookScreen, _ keys: Key...) {
     for key in keys { _ = screen.handle(key) }
   }
@@ -258,6 +265,10 @@ final class TestClock: Sendable {
     #expect(typing.contains("24 characters"))
     #expect(!typing.contains("secret"))
     press(&screen, .enter, .right, .enter)
+    // Enter on the options moves to Add key; only the button adds.
+    #expect(try vault.names() == [name("FIRST_KEY")])
+    #expect(isFocused("Add key", in: frame(&screen)))
+    press(&screen, .enter)
     #expect(try vault.scope(of: name("GPT_KEY")) == .shells)
     #expect(try vault.value(of: name("GPT_KEY")) == secret("sk-test-very-secret-1234"))
     shown = frame(&screen)
@@ -274,6 +285,83 @@ final class TestClock: Sendable {
     type(&screen, "NEW_KEY")
     press(&screen, .tab, .paste("value"), .control("s"))
     #expect(try vault.scope(of: name("NEW_KEY")) == .everywhere)
+  }
+
+  @Test func theArrowsReachTheButtonsAndEnterPressesTheFocusedOne() throws {
+    var screen = screen()
+    press(&screen, .character("a"))
+    type(&screen, "ARROW_KEY")
+    press(&screen, .down, .paste("value"), .down, .right, .right, .down)
+    // On Add key; left moves to Cancel and enter there cancels.
+    #expect(isFocused("Add key", in: frame(&screen)))
+    press(&screen, .left)
+    let shown = frame(&screen)
+    #expect(isFocused("Cancel", in: shown) && !isFocused("Add key", in: shown))
+    press(&screen, .enter)
+    #expect(try vault.names().isEmpty)
+    #expect(!text(&screen).contains("Add a key"))
+    // Up from the buttons goes back to the options without adding.
+    press(&screen, .character("a"))
+    type(&screen, "ARROW_KEY")
+    press(&screen, .tab, .paste("value"), .tab, .tab, .up, .left)
+    #expect(try vault.names().isEmpty)
+    #expect(!isFocused("Add key", in: frame(&screen)))
+    // Left on the options chose the one before "everywhere": "on demand".
+    press(&screen, .tab, .enter)
+    #expect(try vault.scope(of: name("ARROW_KEY")) == .onDemand)
+  }
+
+  @Test func settingsChangeAtOnceWithTheArrowsAndClicks() throws {
+    final class Saved: Sendable {
+      let state = Mutex(
+        SettingsState(
+          openAtLogin: false, automaticUpdates: false, clipboardSeconds: 45, shellReady: false,
+          version: "0.3.2", newerVersion: "0.3.3"))
+    }
+    let saved = Saved()
+    var screen = KeynookScreen(
+      services: ScreenServices(
+        vault: vault, copy: { _, _ in }, checks: { [] }, readFile: { _ in "" },
+        settings: SettingsAccess(
+          load: { saved.state.withLock { $0 } },
+          apply: { change in
+            try saved.state.withLock { state in
+              switch change {
+              case .openAtLogin(let on): state.openAtLogin = on
+              case .automaticUpdates(let on):
+                if on { throw KeynookError("Updates are off for this test.") }
+              case .clipboardSeconds(let seconds): state.clipboardSeconds = seconds
+              }
+            }
+          })))
+    screen.reload()
+    press(&screen, .character(","))
+    var shown = text(&screen, height: 36)
+    #expect(shown.contains("Open at login") && shown.contains("Clear clipboard after"))
+    #expect(shown.contains("0.3.3 is out: keynook update"))
+    #expect(shown.contains("keynook init zsh"))
+    press(&screen, .left)
+    #expect(saved.state.withLock { $0.openAtLogin })
+    #expect(text(&screen, height: 36).contains("Open at login on."))
+    press(&screen, .down, .left)
+    shown = text(&screen, height: 36)
+    #expect(shown.contains("Updates are off for this test."))
+    #expect(shown.contains("Settings"))
+    press(&screen, .down, .right)
+    #expect(saved.state.withLock { $0.clipboardSeconds } == 90)
+    let drawn = frame(&screen, height: 36)
+    let row = try #require(line("15 s", in: drawn))
+    let column = try #require(drawn.lines[row].plain.range(of: "15 s")).lowerBound
+    _ = screen.respond(
+      to: .mouse(
+        Mouse(
+          .press,
+          column: drawn.lines[row].plain.distance(
+            from: drawn.lines[row].plain.startIndex, to: column), row: row)),
+      on: drawn)
+    #expect(saved.state.withLock { $0.clipboardSeconds } == 15)
+    press(&screen, .escape)
+    #expect(!text(&screen).contains("Clear clipboard after"))
   }
 
   @Test func refusesABadOrTakenNameUnderItsField() throws {
