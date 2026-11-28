@@ -36,7 +36,10 @@ struct Publish: ParsableCommand {
   var quiet = false
 
   func run() throws {
-    let results = try Context.current().vault.publishAll()
+    let context = Context.current()
+    let results = try context.vault.publishAll()
+    context.recordAccess(
+      .publish, keys: results.filter { $0.outcome == .published }.map(\.name))
     var published = 0
     var problems = 0
     for result in results {

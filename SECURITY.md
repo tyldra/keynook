@@ -13,6 +13,10 @@ Out of scope, because it is how Keynook works and the README says so: any
 process in your own login session can read the keys Keynook publishes to the
 session, a program inherits the keys of the shell that starts it, and
 `launchctl setenv` shows a value in the process list for the moment it runs.
+The Keychain items trust `/usr/bin/security`, so any program running as you
+can also read a key with `security find-generic-password`, without a prompt.
+`keynook log` records only what Keynook itself gave out, and which programs
+asked; it can't see reads that go around Keynook.
 
 ## Supported versions
 

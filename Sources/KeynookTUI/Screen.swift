@@ -8,17 +8,20 @@ public struct ScreenServices {
   public let copy: (KeyName, SecretValue) throws -> Void
   public let checks: () -> [DoctorCheck]
   public let readFile: (String) throws -> String
+  /// Told which keys went to the login session after the screen publishes, for the access log.
+  public let published: ([KeyName]) -> Void
   public let now: () -> Date
 
   public init(
     vault: Vault, copy: @escaping (KeyName, SecretValue) throws -> Void,
     checks: @escaping () -> [DoctorCheck], readFile: @escaping (String) throws -> String,
-    now: @escaping () -> Date = Date.init
+    published: @escaping ([KeyName]) -> Void = { _ in }, now: @escaping () -> Date = Date.init
   ) {
     self.vault = vault
     self.copy = copy
     self.checks = checks
     self.readFile = readFile
+    self.published = published
     self.now = now
   }
 }
@@ -634,6 +637,7 @@ public struct KeynookScreen {
   private mutating func publish() {
     do {
       let results = try services.vault.publishAll()
+      services.published(results.filter { $0.outcome == .published }.map(\.name))
       reload()
       let published = results.filter { $0.outcome == .published }.count
       let problems = results.filter {

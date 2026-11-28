@@ -27,6 +27,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 - `keynook run -- <command>` starts one command with your keys, and `keynook env` writes them as shell exports, a .env file or JSON.
 - `keynook copy` puts a value on the clipboard, marked so clipboard managers skip it, and clears it after 45 seconds.
 - Each key has a scope: `everywhere` (the default), `shells`, which keeps it out of apps, or `on-demand`, which gives it only to commands that name it. `keynook scope` changes it.
+- `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value.
 - `keynook import` adds keys from a `.env` file, a shell startup file or standard input, and skips values only a shell could work out.
 - `keynook doctor` checks the registry, the Keychain, apps, the login agent and the shell, names the command that fixes each problem, and finds keys still written out in plain text in your shell startup files.
 

@@ -23,8 +23,9 @@ struct UI: ParsableCommand {
     let context = Context.current()
     let services = ScreenServices(
       vault: context.vault,
-      copy: { _, value in
+      copy: { name, value in
         let changeCount = Clipboard.copyConcealed(value.exposed)
+        context.recordAccess(.copy, keys: [name])
         try Clipboard.scheduleClear(
           executable: context.executable, changeCount: changeCount, after: 45)
       },
@@ -36,7 +37,8 @@ struct UI: ParsableCommand {
         } catch {
           throw KeynookError("Couldn't read \(path): \(error.localizedDescription)")
         }
-      })
+      },
+      published: { context.recordAccess(.publish, keys: $0) })
     try KeynookUI.run(services: services)
   }
 }

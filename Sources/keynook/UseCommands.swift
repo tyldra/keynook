@@ -26,7 +26,10 @@ struct Get: ParsableCommand {
   func run() throws {
     let name = try keyName(name)
     try requireSafeOutput(reveal: reveal, example: "keynook get \(name)")
-    print(try Context.current().vault.value(of: name).exposed)
+    let context = Context.current()
+    let value = try context.vault.value(of: name)
+    context.recordAccess(.get, keys: [name])
+    print(value.exposed)
   }
 }
 
@@ -53,6 +56,7 @@ struct Copy: ParsableCommand {
     let context = Context.current()
     let value = try context.vault.value(of: name)
     let changeCount = Clipboard.copyConcealed(value.exposed)
+    context.recordAccess(.copy, keys: [name])
     guard clearAfter > 0 else {
       Terminal.say("Copied \(name).")
       return
@@ -137,12 +141,15 @@ struct Run: ParsableCommand {
     guard let program = arguments.first else {
       throw ValidationError("Name a command to run, like: keynook run -- npm start")
     }
-    let vault = Context.current().vault
+    let context = Context.current()
+    let vault = context.vault
     let names = only.isEmpty ? try vault.shellNames() : try only.map(keyName)
     for name in names { try vault.requireRegistered(name) }
+    var passed: [KeyName] = []
     for lookup in vault.lookUp(names) {
       switch lookup.result {
       case .found(let value):
+        passed.append(lookup.name)
         // SAFETY: setenv copies both strings into the environment.
         guard unsafe setenv(lookup.name.rawValue, value.exposed, 1) == 0 else {
           throw KeynookError(
@@ -152,6 +159,7 @@ struct Run: ParsableCommand {
       case .failed(let error): throw error
       }
     }
+    context.recordAccess(.run, keys: passed, command: (program as NSString).lastPathComponent)
     // SAFETY: each strdup copy stays alive until execvp replaces the process; on failure the
     // process exits right after, so the copies are never freed and never dangle.
     let argv = unsafe arguments.map { unsafe strdup($0) } + [nil]
@@ -188,7 +196,8 @@ struct Env: ParsableCommand {
 
   func run() throws {
     try requireSafeOutput(reveal: reveal, example: "keynook env")
-    let vault = Context.current().vault
+    let context = Context.current()
+    let vault = context.vault
     let names = only.isEmpty ? try vault.shellNames() : try only.map(keyName)
     for name in names { try vault.requireRegistered(name) }
     var entries: [(name: KeyName, value: SecretValue)] = []
@@ -205,6 +214,7 @@ struct Env: ParsableCommand {
         Terminal.warn(error.message)
       }
     }
+    context.recordAccess(.env, keys: entries.map(\.name))
     print(format.render(entries), terminator: "")
     if !complete { throw ExitCode.failure }
   }
