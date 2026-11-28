@@ -25,6 +25,7 @@ newly matching skills before continuing. Human contributors do not need them.
 | --- | --- |
 | Any non-trivial code change: design, implementation, debugging | `engineering-judgment` |
 | Swift code, tests, SwiftPM and Xcode tooling | `swift-development` |
+| The full-screen manager (`Sources/KeynookTUI/`): layout, dialogs, colour, keys, mouse, on-screen wording | `design` plus `swift-development` |
 | Reviewing a diff, branch or pull request | `code-review` plus `swift-development` |
 | CI workflows, `scripts/check.sh`, `scripts/ci-scope.sh`, README, CONTRIBUTING, SECURITY | `open-source-repo` |
 | Any Git command | `git` |
@@ -78,6 +79,7 @@ Run `./scripts/check.sh` once before saying the work is done.
 | Path | Contents |
 | --- | --- |
 | `Sources/KeynookCore/` | The rules and adapters: `Vault` (one owner for add, set, scope, rename, remove, import, publish), the Keychain store, registry, launchd session, login agent, doctor, the `.env` reader, shell integration |
+| `Sources/KeynookTUI/` | The full-screen manager plain `keynook` opens: key and mouse decoding, screen state and drawing (`KeynookScreen`), boxes and dialogs (`Panel`), text fields (`TextInput`), raw terminal mode |
 | `Sources/keynook/` | The command-line interface: argument parsing, terminal input and output |
 | `Tests/KeynookCoreTests/` | Swift Testing suites; `Fakes.swift` holds the in-memory store and session |
 | `scripts/` | `check.sh`, `ci-scope.sh`, `install.sh`, and the release scripts: `package.sh` (universal archive), `cask.sh` and `check-cask.sh` (Homebrew cask), `version.sh`, `release-notes.sh` |
@@ -91,6 +93,12 @@ Run `./scripts/check.sh` once before saying the work is done.
   `exposed` only where the value must leave the process; never put it in an
   error, a log or test output.
 - Values reach `/usr/bin/security` on stdin, never in its arguments.
+- The full-screen manager never draws a value; `ScreenTests` checks that the
+  screen text holds none. Search sits above the list; anything that asks for
+  input or confirmation opens as a centred `Panel` dialog over the dimmed
+  list and closes with escape. Never let colour alone carry state: the
+  selection is reverse video (`.focused`) and every status pairs a symbol
+  with words.
 - A key goes only where its scope (`KeyScope`) allows. A command that passes
   keys on without `--only` uses `Vault.shellNames()`; only `everywhere` keys
   reach the login session.

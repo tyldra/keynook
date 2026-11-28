@@ -3,7 +3,7 @@
 # label here must exist in the repository.
 "area: commands":
   - changed-files:
-      - any-glob-to-any-file: ["Sources/keynook/**"]
+      - any-glob-to-any-file: ["Sources/keynook/**", "Sources/KeynookTUI/**"]
 
 "area: keychain":
   - changed-files:

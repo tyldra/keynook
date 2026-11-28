@@ -24,6 +24,8 @@
 
 Keynook keeps your API keys in the macOS login Keychain and gives them to the programs that need them: your shells, the apps you open, or only the one command you name. The values never sit in a dotfile, and Keynook doesn't print one unless you ask.
 
+Run `keynook` on its own for a full-screen manager in your terminal, or use the commands below in scripts.
+
 > [!IMPORTANT]
 > Keynook has no release yet, so Homebrew can't install it. Until the first release, build it from source as shown below; everything in this README works today.
 
@@ -79,6 +81,30 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
 
 `keynook doctor` lists keys still written out in your shell startup files.
 
+## The screen
+
+`keynook` with no command opens a full-screen view of your keys in the terminal. It follows your terminal's colours and never shows a value: only the last four characters and the length, as `keynook list` does.
+
+```text
+ ╭─ Keynook ───────────────────────────────────────────────────────────── 7 keys ─╮
+ │ / Search keys                                                                  │
+ ├────────────────────────────────────────────────────────────────────────────────┤
+ │   NAME                         VALUE         GOES TO                           │
+ │   DEMO_OPENAI_API_KEY          …a0Vo   49    ● shells and apps                 │
+ │ ▌ DEMO_ANTHROPIC_API_KEY       …x9Qa   55    ● shells and apps                 │
+ │   DEMO_GEMINI_API_KEY          …0Lc4   27    ● shells and apps                 │
+ │   DEMO_GITHUB_TOKEN            …T3bk   40    ○ shells only                     │
+ │   DEMO_DATABASE_PASSWORD       …aple   25    ○ shells only                     │
+ │   DEMO_STRIPE_SECRET_KEY       …0dLe   50    ○ on demand                       │
+ │   DEMO_AWS_SECRET_ACCESS_KEY   …2Rq9   36    ○ on demand                       │
+ │                                                                                │
+ ╰────────────────────────────────────────────────────────────────────────────────╯
+  Every shell, and every app you open from now on, gets it.
+  ⏎ copy   / search   a add   e edit   s scope   d delete   ? help   q quit
+```
+
+The search box sits above the list: press `/` and type to filter. Move with the arrow keys (or `j` and `k`) and press enter to copy a value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen: tab moves between its fields, enter confirms and escape closes it. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. The mouse works too: click a key to select it, double-click to copy, scroll to move, or click a button or a hint at the bottom. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
+
 ## Commands
 
 | Command | What it does |
@@ -89,6 +115,7 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
 | `keynook rename OLD NEW` | Rename a key and keep its value |
 | `keynook remove NAME` | Delete a key from the Keychain and from apps |
 | `keynook import FILE` | Add keys from a `.env` file, a shell startup file or `-` for standard input |
+| `keynook` | The full-screen manager; in a pipe or script, the list |
 | `keynook list` | Each key, a hint to recognise its value, and where it goes. `--json` for scripts |
 | `keynook get NAME` | Print one value for a script: `$(keynook get NAME)` |
 | `keynook copy NAME` | Copy a value to the clipboard; it clears after 45 seconds |

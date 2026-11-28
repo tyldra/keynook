@@ -9,7 +9,8 @@ struct Keynook: ParsableCommand {
     commandName: "keynook",
     abstract: "Keep API keys in the macOS Keychain and hand them to your shells, apps and scripts.",
     discussion: """
-      Values live only in your login Keychain. Keynook passes them on three ways:
+      Run keynook on its own for the full-screen manager. Values live only in your login \
+      Keychain, and Keynook passes them on three ways:
 
         Shells    eval "$(keynook init zsh)" in ~/.zshrc exports them in every shell.
         Apps      keynook agent install publishes them at login to the apps you open.
@@ -22,7 +23,7 @@ struct Keynook: ParsableCommand {
       need --reveal to write to the terminal.
       """,
     version: version,
-    subcommands: [ClearClipboard.self],
+    subcommands: [UI.self, ClearClipboard.self],
     groupedSubcommands: [
       CommandGroup(
         name: "Keys",
@@ -34,7 +35,7 @@ struct Keynook: ParsableCommand {
         name: "Setup",
         subcommands: [Init.self, Agent.self, Publish.self, Doctor.self]),
     ],
-    defaultSubcommand: List.self
+    defaultSubcommand: UI.self
   )
 
   static func main() {

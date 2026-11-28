@@ -1,0 +1,1136 @@
+public import Foundation
+public import KeynookCore
+
+/// What the screen needs from the rest of Keynook. The command-line target supplies the
+/// clipboard, the checks and file reading; tests supply stand-ins.
+public struct ScreenServices {
+  public let vault: Vault
+  public let copy: (KeyName, SecretValue) throws -> Void
+  public let checks: () -> [DoctorCheck]
+  public let readFile: (String) throws -> String
+  public let now: () -> Date
+
+  public init(
+    vault: Vault, copy: @escaping (KeyName, SecretValue) throws -> Void,
+    checks: @escaping () -> [DoctorCheck], readFile: @escaping (String) throws -> String,
+    now: @escaping () -> Date = Date.init
+  ) {
+    self.vault = vault
+    self.copy = copy
+    self.checks = checks
+    self.readFile = readFile
+    self.now = now
+  }
+}
+
+/// What a click on part of the screen means.
+public enum Click: Equatable, Sendable {
+  /// The same as pressing the key, as for the hints in the footer and dialog buttons.
+  case key(Key)
+  /// A key in the list, by its place among the keys shown.
+  case row(Int)
+  /// The search box.
+  case search
+  /// A part of a dialog: a field, or an option, by number.
+  case part(Int)
+  case option(Int)
+  /// Inside a dialog, on nothing that acts.
+  case inside
+  /// Empty space; behind an open dialog, a click here closes it.
+  case nothing
+}
+
+/// One drawn screen: its lines, where the terminal's cursor goes, and what each part does
+/// when clicked.
+public struct Frame: Sendable {
+  public struct Caret: Equatable, Sendable {
+    public let row: Int
+    public let column: Int
+    /// Shown in a text field. Elsewhere it's hidden but parked on the selection, so screen
+    /// magnifiers that follow the cursor follow the selection.
+    public let isVisible: Bool
+  }
+
+  struct Target: Sendable {
+    let row: Int
+    let columns: Range<Int>
+    let click: Click
+  }
+
+  public var lines: [Line] = []
+  public var caret: Caret?
+  var targets: [Target] = []
+
+  /// What a click at a cell, counted from 0, means.
+  public func click(row: Int, column: Int) -> Click {
+    targets.last { $0.row == row && $0.columns.contains(column) }?.click ?? .nothing
+  }
+}
+
+/// The full-screen key manager: its state, what each key and click does, and what it draws.
+/// It never draws a value, and holds one only between reading it and saving it.
+///
+/// The keys sit in one panel with the search box above them. Anything that asks for input
+/// or confirmation opens as a dialog in the middle of the screen, over the dimmed list, and
+/// closes with escape.
+public struct KeynookScreen {
+  enum Mode {
+    case browse
+    case search
+    case add(AddForm)
+    case rename(KeyName, Field)
+    case newValue(KeyName, Field)
+    case scope(KeyName, choice: Int)
+    case delete(KeyName, deleteFocused: Bool)
+    case importFile(Field)
+    case checks([DoctorCheck])
+    case help
+  }
+
+  struct Field {
+    var input = TextInput()
+    var error: String?
+  }
+
+  /// The add dialog: a name, a value and where the key goes, one part focused at a time.
+  struct AddForm {
+    enum Part: Int, CaseIterable { case name, value, scope }
+    var name = Field()
+    var value = Field()
+    var scope = 0
+    var focus = Part.name
+  }
+
+  struct Notice {
+    enum Tone { case done, problem }
+    let text: String
+    let tone: Tone
+    /// A problem stays until the next key or click; news fades.
+    let until: Date
+  }
+
+  let services: ScreenServices
+  var rows: [KeyRow] = []
+  var loadError: String?
+  var filter = TextInput()
+  var cursor = 0
+  var scroll = 0
+  var pageSize = 10
+  var mode = Mode.browse
+  var notice: Notice?
+  var lastClick: (index: Int, at: Date)?
+
+  public init(services: ScreenServices) {
+    self.services = services
+  }
+
+  // MARK: - State
+
+  var visibleRows: [KeyRow] {
+    let text = filter.text
+    guard !text.isEmpty else { return rows }
+    return rows.filter { $0.name.rawValue.localizedCaseInsensitiveContains(text) }
+  }
+
+  var selected: KeyRow? {
+    let visible = visibleRows
+    return visible.indices.contains(cursor) ? visible[cursor] : nil
+  }
+
+  var isDialogOpen: Bool {
+    switch mode {
+    case .browse, .search: false
+    default: true
+    }
+  }
+
+  /// Reads every key again, keeping the selection on the same name when it still exists.
+  public mutating func reload(selecting name: KeyName? = nil) {
+    let keep = name ?? selected?.name
+    do {
+      rows = try services.vault.status().map(KeyRow.init)
+      loadError = nil
+    } catch {
+      rows = []
+      loadError = KeynookError.wrapping(error).message
+    }
+    if let keep, let index = visibleRows.firstIndex(where: { $0.name == keep }) {
+      cursor = index
+    }
+    clampCursor()
+  }
+
+  /// Scrolls so the selection is on screen in a window `height` lines tall.
+  public mutating func prepare(height: Int) {
+    pageSize = Self.listHeight(for: height)
+    clampCursor()
+    if cursor < scroll { scroll = cursor }
+    if cursor >= scroll + pageSize { scroll = cursor - pageSize + 1 }
+    scroll = max(0, min(scroll, visibleRows.count - pageSize))
+  }
+
+  private mutating func clampCursor() {
+    cursor = max(0, min(cursor, visibleRows.count - 1))
+  }
+
+  private mutating func say(_ text: String, _ tone: Notice.Tone = .done) {
+    let until = tone == .problem ? Date.distantFuture : services.now().addingTimeInterval(5)
+    notice = Notice(text: text, tone: tone, until: until)
+  }
+
+  private mutating func fail(_ error: any Error) {
+    let error = KeynookError.wrapping(error)
+    say([error.message, error.hint].compactMap(\.self).joined(separator: " "), .problem)
+  }
+
+  // MARK: - Keys and clicks
+
+  /// Handles a key, a paste or a mouse event, reading clicks against the frame on screen.
+  /// Returns false when the person quits.
+  public mutating func respond(to key: Key, on frame: Frame) -> Bool {
+    guard case .mouse(let mouse) = key else { return handle(key) }
+    switch mouse.action {
+    case .press where mouse.button == 0:
+      return click(frame.click(row: mouse.row, column: mouse.column))
+    case .wheelUp: return isDialogOpen ? true : handle(.up)
+    case .wheelDown: return isDialogOpen ? true : handle(.down)
+    default: return true
+    }
+  }
+
+  /// Handles one key. Returns false when the person quits.
+  public mutating func handle(_ key: Key) -> Bool {
+    if notice?.tone == .problem { notice = nil }
+    switch mode {
+    case .browse: return browse(key)
+    case .search: search(key)
+    case .add(var form): add(&form, key)
+    case .rename(let name, var field):
+      if edit(&field, key, isName: true) {
+        mode = .rename(name, field)
+      } else if key == .enter {
+        rename(name, field)
+      }
+    case .newValue(let name, var field):
+      if edit(&field, key, isSecret: true) {
+        mode = .newValue(name, field)
+      } else if key == .enter {
+        saveValue(name, field)
+      }
+    case .importFile(var field):
+      if edit(&field, key) {
+        mode = .importFile(field)
+      } else if key == .enter {
+        importFile(field)
+      }
+    case .scope(let name, let choice): chooseScope(name, choice, key)
+    case .delete(let name, let deleteFocused): confirmDelete(name, deleteFocused, key)
+    case .checks, .help:
+      if [.escape, .enter, .control("c"), .character("q"), .character("?"), .character("c")]
+        .contains(key)
+      {
+        mode = .browse
+      }
+    }
+    return true
+  }
+
+  /// Handles a click. A click on a key selects it and a second click soon after copies it;
+  /// a click outside an open dialog closes it, as in any app.
+  public mutating func click(_ click: Click) -> Bool {
+    if notice?.tone == .problem { notice = nil }
+    switch (click, mode) {
+    case (.key(let key), _):
+      return handle(key)
+    case (.row(let index), .browse), (.row(let index), .search):
+      let now = services.now()
+      let isSecond =
+        index == cursor
+        && lastClick.map { $0.index == index && now.timeIntervalSince($0.at) < 0.5 } == true
+      mode = .browse
+      cursor = index
+      clampCursor()
+      lastClick = isSecond ? nil : (index, now)
+      if isSecond { activate() }
+    case (.search, .browse):
+      mode = .search
+    case (.part(let part), .add(var form)):
+      if let part = AddForm.Part(rawValue: part) { move(&form, to: part) }
+    case (.option(let index), .add(var form)):
+      form.focus = .scope
+      form.scope = index
+      mode = .add(form)
+    case (.option(let index), .scope(let name, _)):
+      mode = .scope(name, choice: index)
+    case (.nothing, _) where isDialogOpen:
+      mode = .browse
+    default:
+      break
+    }
+    return true
+  }
+
+  private mutating func browse(_ key: Key) -> Bool {
+    switch key {
+    case .up, .character("k"): cursor -= 1
+    case .down, .character("j"): cursor += 1
+    case .home, .character("g"): cursor = 0
+    case .end, .character("G"): cursor = visibleRows.count - 1
+    case .pageUp: cursor -= pageSize
+    case .pageDown: cursor += pageSize
+    case .enter: activate()
+    case .character("a"), .character("n"): mode = .add(AddForm())
+    case .character("e"):
+      if let row = selected { mode = .newValue(row.name, Field()) }
+    case .character("s"):
+      if let row = selected {
+        mode = .scope(row.name, choice: KeyScope.allCases.firstIndex(of: row.scope) ?? 0)
+      }
+    case .character("r"):
+      if let row = selected { mode = .rename(row.name, Field(input: TextInput(row.name.rawValue))) }
+    case .character("d"), .delete, .backspace:
+      if let row = selected { mode = .delete(row.name, deleteFocused: false) }
+    case .character("/"), .control("f"): mode = .search
+    case .character("i"): mode = .importFile(Field())
+    case .character("p"): publish()
+    case .character("c"): mode = .checks(services.checks())
+    case .character("?"): mode = .help
+    case .escape:
+      // Escape backs out of things; it never quits, so pressing it once too often is safe.
+      if !filter.isEmpty {
+        filter.clear()
+        cursor = 0
+      } else {
+        notice = nil
+      }
+    case .character("q"), .control("c"), .control("d"):
+      return false
+    default: break
+    }
+    clampCursor()
+    return true
+  }
+
+  /// Enter, or a second click: copies the selected key, or asks for a value when it has none.
+  private mutating func activate() {
+    guard let row = selected else { return }
+    if row.place == .noValue {
+      mode = .newValue(row.name, Field())
+    } else {
+      copySelected()
+    }
+  }
+
+  private mutating func search(_ key: Key) {
+    switch key {
+    case .character(let character): filter.insert(String(character))
+    case .paste(let text): filter.insert(text.filter { !$0.isNewline })
+    case .up: cursor -= 1
+    case .down: cursor += 1
+    case .enter, .tab: mode = .browse
+    case .escape, .control("c"):
+      filter.clear()
+      mode = .browse
+    default: _ = filter.apply(key)
+    }
+    if case .character = key { cursor = 0 }
+    if case .paste = key { cursor = 0 }
+    clampCursor()
+  }
+
+  /// Applies a typing key to a field. Returns false for enter, escape and other keys that
+  /// aren't typing; escape and control-C close the dialog.
+  private mutating func edit(
+    _ field: inout Field, _ key: Key, isName: Bool = false, isSecret: Bool = false
+  ) -> Bool {
+    switch key {
+    case .character(let character):
+      field.input.insert(isName ? Self.nameCharacters(String(character)) : String(character))
+    case .paste(let text):
+      field.input.insert(isName ? Self.nameCharacters(text) : text.filter { !$0.isNewline })
+    case .escape, .control("c"):
+      mode = .browse
+      return false
+    case .enter:
+      return false
+    default:
+      // A hidden value can't be seen, so its caret stays at the end.
+      guard field.input.apply(key, allowMoves: !isSecret) else { return false }
+    }
+    field.error = nil
+    return true
+  }
+
+  /// Key names are uppercase with underscores, so typing gpt-key gives GPT_KEY.
+  static func nameCharacters(_ text: String) -> String {
+    String(
+      text.uppercased().compactMap { character -> Character? in
+        if character.isWhitespace { return nil }
+        return character == "-" || character == "." ? "_" : character
+      })
+  }
+  // MARK: - Dialogs
+
+  private mutating func add(_ form: inout AddForm, _ key: Key) {
+    switch (key, form.focus) {
+    case (.escape, _), (.control("c"), _):
+      mode = .browse
+      return
+    case (.tab, _), (.down, _):
+      if let next = AddForm.Part(rawValue: form.focus.rawValue + 1) { move(&form, to: next) }
+      return
+    case (.backTab, _), (.up, _):
+      if let previous = AddForm.Part(rawValue: form.focus.rawValue - 1) { form.focus = previous }
+    case (.enter, .scope), (.control("s"), _):
+      save(form)
+      return
+    case (.enter, _):
+      if let next = AddForm.Part(rawValue: form.focus.rawValue + 1) { move(&form, to: next) }
+      return
+    case (.left, .scope), (.character("h"), .scope):
+      form.scope = (form.scope + KeyScope.allCases.count - 1) % KeyScope.allCases.count
+    case (.right, .scope), (.character("l"), .scope), (.character(" "), .scope):
+      form.scope = (form.scope + 1) % KeyScope.allCases.count
+    case (.character("1"), .scope): form.scope = 0
+    case (.character("2"), .scope): form.scope = 1
+    case (.character("3"), .scope): form.scope = 2
+    case (_, .name):
+      _ = edit(&form.name, key, isName: true)
+    case (_, .value):
+      _ = edit(&form.value, key, isSecret: true)
+    default:
+      break
+    }
+    if case .add = mode { mode = .add(form) }
+  }
+
+  /// Moves to another part of the add dialog, checking the parts left behind first, so a
+  /// problem shows under the field it's about.
+  private mutating func move(_ form: inout AddForm, to part: AddForm.Part) {
+    if part.rawValue > AddForm.Part.name.rawValue, form.focus == .name {
+      guard checkName(&form) != nil else {
+        mode = .add(form)
+        return
+      }
+    }
+    if part.rawValue > AddForm.Part.value.rawValue, form.focus == .value {
+      guard checkValue(&form) != nil else {
+        mode = .add(form)
+        return
+      }
+    }
+    form.focus = part
+    mode = .add(form)
+  }
+
+  private func checkName(_ form: inout AddForm) -> KeyName? {
+    do {
+      let name = try KeyName(form.name.input.text)
+      if try services.vault.isRegistered(name) {
+        form.name.error = "\(name) is already in Keynook."
+        return nil
+      }
+      return name
+    } catch let error as KeyNameError {
+      form.name.error = error.description
+    } catch {
+      form.name.error = KeynookError.wrapping(error).message
+    }
+    form.focus = .name
+    return nil
+  }
+
+  private func checkValue(_ form: inout AddForm) -> SecretValue? {
+    do {
+      return try SecretValue(form.value.input.text.trimmingCharacters(in: .whitespacesAndNewlines))
+    } catch {
+      form.value.error = "Paste or type the value."
+      form.focus = .value
+      return nil
+    }
+  }
+
+  private mutating func save(_ form: AddForm) {
+    var form = form
+    guard let name = checkName(&form) else {
+      form.focus = .name
+      mode = .add(form)
+      return
+    }
+    guard let value = checkValue(&form) else {
+      mode = .add(form)
+      return
+    }
+    mode = .browse
+    let scope = KeyScope.allCases[form.scope]
+    do {
+      let publication = try services.vault.add(name, value: value, scope: scope)
+      filter.clear()
+      reload(selecting: name)
+      report(publication, done: "Added \(name).")
+    } catch {
+      fail(error)
+    }
+  }
+
+  private mutating func rename(_ old: KeyName, _ field: Field) {
+    var field = field
+    do {
+      let new = try KeyName(field.input.text)
+      guard new != old else {
+        mode = .browse
+        return
+      }
+      guard try !services.vault.isRegistered(new) else {
+        field.error = "\(new) is already in Keynook."
+        mode = .rename(old, field)
+        return
+      }
+      mode = .browse
+      let publication = try services.vault.rename(old, to: new)
+      reload(selecting: new)
+      report(publication, done: "Renamed \(old) to \(new).")
+    } catch let error as KeyNameError {
+      field.error = error.description
+      mode = .rename(old, field)
+    } catch {
+      mode = .browse
+      fail(error)
+    }
+  }
+
+  private mutating func saveValue(_ name: KeyName, _ field: Field) {
+    var field = field
+    let value: SecretValue
+    do {
+      value = try SecretValue(field.input.text.trimmingCharacters(in: .whitespacesAndNewlines))
+    } catch {
+      field.error = "Paste or type the value."
+      field.input.clear()
+      mode = .newValue(name, field)
+      return
+    }
+    mode = .browse
+    do {
+      let publication = try services.vault.update(name, value: value)
+      reload(selecting: name)
+      report(publication, done: "Saved the new value of \(name).")
+    } catch {
+      fail(error)
+    }
+  }
+
+  private mutating func chooseScope(_ name: KeyName, _ choice: Int, _ key: Key) {
+    let count = KeyScope.allCases.count
+    var choice = choice
+    switch key {
+    case .up, .left, .backTab, .character("k"): choice = (choice + count - 1) % count
+    case .down, .right, .tab, .character("j"): choice = (choice + 1) % count
+    case .character("1"): choice = 0
+    case .character("2"): choice = 1
+    case .character("3"): choice = 2
+    case .escape, .control("c"):
+      mode = .browse
+      return
+    case .enter:
+      mode = .browse
+      let scope = KeyScope.allCases[choice]
+      do {
+        let publication = try services.vault.setScope(scope, for: name)
+        reload(selecting: name)
+        report(publication, done: "\(name) now goes to \(scope.meaning).")
+      } catch {
+        fail(error)
+      }
+      return
+    default: break
+    }
+    mode = .scope(name, choice: choice)
+  }
+
+  /// "Keep it" has the focus, so enter on its own never deletes.
+  private mutating func confirmDelete(_ name: KeyName, _ deleteFocused: Bool, _ key: Key) {
+    switch key {
+    case .left, .right, .tab, .backTab:
+      mode = .delete(name, deleteFocused: !deleteFocused)
+    case .character("y"), .character("Y"):
+      delete(name)
+    case .enter:
+      if deleteFocused { delete(name) } else { mode = .browse }
+    case .character("n"), .character("N"), .escape, .control("c"), .character("q"):
+      mode = .browse
+    default: break
+    }
+  }
+
+  private mutating func delete(_ name: KeyName) {
+    mode = .browse
+    do {
+      let removal = try services.vault.remove(name)
+      reload()
+      if case .failed(let error) = removal.session {
+        say("Deleted \(name), but apps may still have it: \(error.message)", .problem)
+      } else {
+        say("Deleted \(name).")
+      }
+    } catch {
+      fail(error)
+    }
+  }
+
+  private mutating func importFile(_ field: Field) {
+    var field = field
+    let path = field.input.text.trimmingCharacters(in: .whitespaces)
+    guard !path.isEmpty else {
+      field.error = "Type the path of a .env file."
+      mode = .importFile(field)
+      return
+    }
+    let text: String
+    do {
+      text = try services.readFile(path)
+    } catch {
+      field.error = KeynookError.wrapping(error).message
+      mode = .importFile(field)
+      return
+    }
+    mode = .browse
+    do {
+      let report = try services.vault.importLines(Dotenv.parse(text))
+      filter.clear()
+      reload(selecting: report.imported.first)
+      var parts: [String] = []
+      parts.append(
+        report.imported.isEmpty
+          ? "Nothing new to import" : "Imported \(Self.count(report.imported.count))")
+      if !report.alreadyInKeynook.isEmpty {
+        parts.append("\(report.alreadyInKeynook.count) already here")
+      }
+      if !report.skipped.isEmpty {
+        parts.append("\(report.skipped.count) skipped (keynook import \(path) --dry-run says why)")
+      }
+      if let failure = report.failed.first {
+        parts.append("\(failure.name) failed: \(failure.error.message)")
+      }
+      say(parts.joined(separator: ", ") + ".", report.failed.isEmpty ? .done : .problem)
+    } catch {
+      fail(error)
+    }
+  }
+
+  private mutating func copySelected() {
+    guard let row = selected else { return }
+    do {
+      try services.copy(row.name, try services.vault.value(of: row.name))
+      say("Copied \(row.name). The clipboard clears in 45 seconds.")
+    } catch {
+      fail(error)
+    }
+  }
+
+  private mutating func publish() {
+    do {
+      let results = try services.vault.publishAll()
+      reload()
+      let published = results.filter { $0.outcome == .published }.count
+      let problems = results.filter {
+        switch $0.outcome {
+        case .missing, .failed: true
+        default: false
+        }
+      }
+      if let first = problems.first {
+        say(
+          "Published \(Self.count(published)); \(first.name) and \(problems.count - 1) more had problems.",
+          .problem)
+      } else {
+        say("Published \(Self.count(published)). Apps you open from now on get them.")
+      }
+    } catch {
+      fail(error)
+    }
+  }
+
+  private mutating func report(_ publication: Publication, done: String) {
+    if case .failed(let error) = publication {
+      say("Saved, but apps didn't get it: \(error.message) Press p to retry.", .problem)
+    } else {
+      say(done)
+    }
+  }
+
+  static func count(_ number: Int) -> String { number == 1 ? "1 key" : "\(number) keys" }
+  // MARK: - Drawing
+
+  /// The rows the list gets in a window `height` lines tall: everything but the panel's
+  /// border, the search box, its rule, the column header, the status line and the footer.
+  static func listHeight(for height: Int) -> Int { max(1, height - 7) }
+
+  /// The lines of a frame, for tests and callers that don't click.
+  public func lines(width: Int, height: Int) -> [Line] {
+    frame(width: width, height: height).lines
+  }
+
+  /// Exactly `height` lines, none wider than `width`, with the clickable parts marked.
+  public func frame(width: Int, height: Int) -> Frame {
+    var frame = Frame()
+    frame.lines = Array(repeating: Line(), count: max(height, 3))
+    let rows = frame.lines.count
+    frame.overlay(
+      listPanel(width: width - 2, height: rows - 2).drawn(height: rows - 2), top: 0, left: 1)
+    frame.lines[rows - 2] = statusLine()
+    if isDialogOpen {
+      frame.lines = frame.lines.enumerated().map {
+        $0.offset < rows - 1 ? $0.element.dimmed : $0.element
+      }
+      frame.targets = []
+      frame.caret = nil
+    }
+    addFooter(to: &frame, row: rows - 1, width: width)
+    if let dialog = dialogPanel(width: width, height: rows) {
+      let drawn = dialog.drawn()
+      let top = max(0, (rows - 1 - drawn.lines.count) / 2)
+      let left = max(0, (width - dialog.width) / 2)
+      frame.targets.append(
+        Frame.Target(row: -1, columns: 0..<0, click: .nothing))
+      for row in 0..<drawn.lines.count {
+        frame.targets.append(
+          Frame.Target(row: top + row, columns: left..<(left + dialog.width), click: .inside))
+      }
+      frame.overlay(drawn, top: top, left: left)
+    }
+    frame.lines = Array(frame.lines.prefix(height)).map { $0.truncated(to: width) }
+    frame.targets.removeAll { $0.row < 0 || $0.row >= height }
+    if let caret = frame.caret {
+      frame.caret =
+        caret.row < height && caret.column < width ? caret : nil
+    }
+    return frame
+  }
+
+  /// The main panel: the search box, then the keys.
+  private func listPanel(width: Int, height: Int) -> Panel {
+    var panel = Panel(title: "Keynook", width: width)
+    let visible = visibleRows
+    let inner = panel.inner
+    panel.corner = Line(
+      filter.isEmpty ? Self.count(rows.count) : "\(visible.count) of \(Self.count(rows.count))",
+      .quiet)
+
+    // The search box, right above the list it filters.
+    var search = Line()
+    if case .search = mode {
+      search.add("/ ", .accent)
+      let shown = filter.visible(in: inner - 20)
+      search.add(shown.text)
+      panel.caret(at: 2 + shown.caret)
+    } else if !filter.isEmpty {
+      search.add("/ ", .accent)
+      search.add(filter.text)
+      search.pad(to: inner - 17)
+      search.add("esc clears", .quiet)
+    } else {
+      search.add("/ ", .quiet)
+      search.add("Search keys", .quiet)
+    }
+    panel.add(search, click: .search)
+    panel.addRule()
+
+    if let loadError {
+      panel.add(Line("Couldn't read your keys.", .bad))
+      panel.add(Line(loadError, .quiet))
+      panel.add(Line())
+      panel.add(Line("Press c to run the checks.", .quiet))
+      return panel
+    }
+    if rows.isEmpty {
+      panel.add(Line())
+      panel.add(Line("  No keys yet."))
+      panel.add(Line("  Press a to add one, or i to import a .env file.", .quiet))
+      return panel
+    }
+    let showValue = inner >= 60
+    let valueWidth = showValue ? 14 : 0
+    let longest = rows.map(\.name.rawValue.count).max() ?? 0
+    let nameWidth = max(8, min(longest, inner - 2 - 3 - valueWidth - 18))
+    let valueColumn = 2 + nameWidth + 3
+    let goesColumn = valueColumn + valueWidth
+    var header = Line("  ")
+    header.add("NAME", .quiet)
+    header.pad(to: valueColumn)
+    if showValue {
+      header.add("VALUE", .quiet)
+      header.pad(to: goesColumn)
+    }
+    header.add("GOES TO", .quiet)
+    panel.add(header)
+
+    if visible.isEmpty {
+      panel.add(Line())
+      panel.add(Line("  Nothing matches “\(filter.text)”.", .quiet))
+      return panel
+    }
+    let height = Self.listHeight(for: height + 2)
+    for (index, row) in visible.enumerated().dropFirst(scroll).prefix(height) {
+      var line = Line("  ")
+      line.spans += highlighted(fit(row.name.rawValue, nameWidth)).spans
+      line.pad(to: valueColumn)
+      if showValue {
+        if let length = row.length {
+          line.add((row.ending ?? "").padding(toLength: 6, withPad: " ", startingAt: 0), .quiet)
+          line.add(String(length).leftPadded(to: 4), .quiet)
+        } else {
+          line.add("—", .quiet)
+        }
+        line.pad(to: goesColumn)
+      }
+      let status = row.status
+      line.add(status.symbol, status.style)
+      line.add(" ")
+      line.add(status.text, status.style == .good ? [] : status.style)
+      if index == cursor {
+        // The selection is a bar across the whole row: the accent in reverse, which still
+        // reads as a bar with no colour at all.
+        line.pad(to: inner)
+        line = Line(
+          spans: line.spans.map {
+            Span(text: $0.text, style: $0.style.intersection(.field).union([.accent, .focused]))
+          })
+        panel.caret(at: 0, visible: false)
+      }
+      panel.add(line, click: .row(index))
+    }
+    if visible.count > height {
+      let last = min(scroll + height, visible.count)
+      panel.footnote = Line("\(scroll + 1)–\(last) of \(visible.count)", .quiet)
+    }
+    return panel
+  }
+
+  /// A key's name with the part that matches the search underlined.
+  private func highlighted(_ name: String) -> Line {
+    let text = filter.text
+    guard !text.isEmpty, let range = name.range(of: text, options: .caseInsensitive) else {
+      return Line(name)
+    }
+    var line = Line(String(name[..<range.lowerBound]))
+    line.add(String(name[range]), [.field, .strong])
+    line.add(String(name[range.upperBound...]))
+    return line
+  }
+
+  private func statusLine() -> Line {
+    var line = Line("  ")
+    if let notice, notice.until > services.now() {
+      switch notice.tone {
+      case .done: line.add("✓ ", .good)
+      case .problem: line.add("× ", .bad)
+      }
+      line.add(notice.text)
+    } else if !isDialogOpen, let row = selected, loadError == nil {
+      line.add(row.explanation, .quiet)
+    }
+    return line
+  }
+
+  private func addFooter(to frame: inout Frame, row: Int, width: Int) {
+    var hints: [(key: String, action: String, press: Key?)]
+    switch mode {
+    case .browse:
+      hints =
+        rows.isEmpty
+        ? [
+          ("a", "add", .character("a")), ("i", "import", .character("i")),
+          ("?", "help", .character("?")), ("q", "quit", .character("q")),
+        ]
+        : [
+          ("⏎", "copy", .enter), ("/", "search", .character("/")), ("a", "add", .character("a")),
+          ("e", "edit", .character("e")), ("s", "scope", .character("s")),
+          ("r", "rename", .character("r")), ("d", "delete", .character("d")),
+          ("?", "help", .character("?")), ("q", "quit", .character("q")),
+        ]
+    case .search:
+      hints = [("↑ ↓", "move", nil), ("⏎", "done", .enter), ("esc", "clear", .escape)]
+    case .add(let form):
+      hints =
+        form.focus == .scope
+        ? [
+          ("← →", "choose", nil), ("⏎", "add", .enter), ("tab", "back", .backTab),
+          ("esc", "cancel", .escape),
+        ]
+        : [("⏎", "next", .enter), ("tab", "next field", .tab), ("esc", "cancel", .escape)]
+    case .rename: hints = [("⏎", "rename", .enter), ("esc", "cancel", .escape)]
+    case .newValue: hints = [("⏎", "save", .enter), ("esc", "cancel", .escape)]
+    case .importFile: hints = [("⏎", "import", .enter), ("esc", "cancel", .escape)]
+    case .scope:
+      hints = [("↑ ↓", "choose", nil), ("⏎", "save", .enter), ("esc", "cancel", .escape)]
+    case .delete:
+      hints = [
+        ("← →", "choose", nil), ("y", "delete", .character("y")), ("esc", "cancel", .escape),
+      ]
+    case .checks, .help: hints = [("esc", "close", .escape)]
+    }
+    // In a narrow window, drop the hints people need least first; help lists every key.
+    func measure(_ hints: [(key: String, action: String, press: Key?)]) -> Int {
+      2 + hints.map { $0.key.count + 1 + $0.action.count }.reduce(0, +) + 3 * (hints.count - 1)
+    }
+    for dropped in ["rename", "scope", "edit", "add", "delete", "search", "next field"]
+    where measure(hints) > width {
+      hints.removeAll { $0.action == dropped }
+    }
+    var line = Line("  ")
+    for (index, hint) in hints.enumerated() {
+      if index > 0 { line.add("   ") }
+      let start = line.width
+      line.add(hint.key, .strong)
+      line.add(" " + hint.action, .quiet)
+      if let press = hint.press {
+        frame.targets.append(
+          Frame.Target(row: row, columns: start..<line.width, click: .key(press)))
+      }
+    }
+    frame.lines[row] = line
+  }
+
+  // MARK: - Dialogs
+
+  /// The open dialog. In a short window the add dialog drops its spacing so its buttons stay
+  /// on screen.
+  private func dialogPanel(width: Int, height: Int) -> Panel? {
+    let dialogWidth = min(width - 4, 64)
+    let roomy = height >= 26
+    let primary: Style = [.accent, .focused, .strong]
+    switch mode {
+    case .browse, .search:
+      return nil
+    case .add(let form):
+      var panel = Panel(title: "Add a key", border: .accent, width: dialogWidth)
+      if roomy { panel.add(Line()) }
+      panel.add(Line("Name", form.focus == .name ? [.accent, .strong] : .strong), click: .part(0))
+      panel.addField(
+        form.name.input, isSecret: false, placeholder: "OPENAI_API_KEY",
+        isFocused: form.focus == .name, click: .part(0))
+      panel.add(
+        hintLine(form.name.error, "Letters, digits and _. Typing gpt-key gives GPT_KEY."))
+      if roomy { panel.add(Line()) }
+      panel.add(
+        Line("Value", form.focus == .value ? [.accent, .strong] : .strong), click: .part(1))
+      panel.addField(
+        form.value.input, isSecret: true, placeholder: "Paste or type it",
+        isFocused: form.focus == .value, click: .part(1))
+      panel.add(hintLine(form.value.error, "Hidden as you type: only its length shows."))
+      if roomy { panel.add(Line()) }
+      panel.add(
+        Line("Goes to", form.focus == .scope ? [.accent, .strong] : .strong), click: .part(2))
+      var options = Line()
+      for (index, scope) in KeyScope.allCases.enumerated() {
+        if index > 0 { options.add("    ") }
+        let start = options.width
+        if index == form.scope {
+          options.add("● " + scope.label, form.focus == .scope ? [.accent, .strong] : .strong)
+        } else {
+          options.add("○ ", .quiet)
+          options.add(scope.label)
+        }
+        panel.mark(start..<options.width, .option(index))
+      }
+      panel.add(options)
+      panel.add(Line(KeyScope.allCases[form.scope].meaning.capitalizedFirst + ".", .quiet))
+      panel.add(Line())
+      panel.addButtons([
+        ("Cancel", [], .key(.escape)), ("Add key", primary, .key(.control("s"))),
+      ])
+      return panel
+    case .rename(let name, let field):
+      var panel = Panel(title: "Rename", border: .accent, width: dialogWidth)
+      panel.add(Line())
+      var label = Line("New name for ")
+      label.add(name.rawValue, .strong)
+      panel.add(label)
+      panel.addField(field.input, isSecret: false, placeholder: "", isFocused: true)
+      panel.add(hintLine(field.error, "Shells and apps get the key under its new name."))
+      panel.add(Line())
+      panel.addButtons([("Cancel", [], .key(.escape)), ("Rename", primary, .key(.enter))])
+      return panel
+    case .newValue(let name, let field):
+      var panel = Panel(title: "New value", border: .accent, width: dialogWidth)
+      panel.add(Line())
+      var label = Line("A new value for ")
+      label.add(name.rawValue, .strong)
+      panel.add(label)
+      panel.addField(field.input, isSecret: true, placeholder: "Paste or type it", isFocused: true)
+      panel.add(hintLine(field.error, "Hidden as you type: only its length shows."))
+      panel.add(Line())
+      panel.addButtons([("Cancel", [], .key(.escape)), ("Save", primary, .key(.enter))])
+      return panel
+    case .importFile(let field):
+      var panel = Panel(title: "Import keys", border: .accent, width: dialogWidth)
+      panel.add(Line())
+      panel.add(Line("Path of a .env file or a shell startup file"))
+      panel.addField(field.input, isSecret: false, placeholder: ".env or ~/.zshrc", isFocused: true)
+      panel.add(hintLine(field.error, "Keys already in Keynook keep their value."))
+      panel.add(Line())
+      panel.addButtons([("Cancel", [], .key(.escape)), ("Import", primary, .key(.enter))])
+      return panel
+    case .scope(let name, let choice):
+      var panel = Panel(title: "Where it goes", border: .accent, width: dialogWidth)
+      panel.add(Line())
+      var label = Line("Where should ")
+      label.add(name.rawValue, .strong)
+      label.add(" go?")
+      panel.add(label)
+      panel.add(Line())
+      let current = rows.first { $0.name == name }?.scope
+      for (index, scope) in KeyScope.allCases.enumerated() {
+        var option = Line()
+        if index == choice {
+          option.add("● ", .accent)
+          option.add(scope.label, [.accent, .strong])
+        } else {
+          option.add("○ ", .quiet)
+          option.add(scope.label)
+        }
+        if scope == current { option.add("  current", .quiet) }
+        panel.add(option, click: .option(index))
+        panel.add(Line("  " + scope.meaning.capitalizedFirst + ".", .quiet), click: .option(index))
+      }
+      panel.add(Line())
+      panel.addButtons([("Cancel", [], .key(.escape)), ("Save", primary, .key(.enter))])
+      return panel
+    case .delete(let name, let deleteFocused):
+      var panel = Panel(title: "Delete", border: .bad, width: dialogWidth)
+      panel.add(Line())
+      var question = Line("Delete ")
+      question.add(name.rawValue, .strong)
+      question.add("?")
+      panel.add(question)
+      for piece in wrap(
+        "It's removed from the Keychain and from apps. This can't be undone.", panel.inner)
+      {
+        panel.add(Line(piece, .quiet))
+      }
+      panel.add(Line())
+      panel.addButtons([
+        ("Keep it", deleteFocused ? [] : [.focused, .strong], .key(.character("n"))),
+        ("Delete key", deleteFocused ? [.bad, .focused, .strong] : .bad, .key(.character("y"))),
+      ])
+      return panel
+    case .checks(let checks):
+      var panel = Panel(title: "Checks", border: .accent, width: min(width - 4, 96))
+      panel.add(Line())
+      for line in checksBody(checks, width: panel.inner) { panel.add(line) }
+      return panel
+    case .help:
+      var panel = Panel(title: "Keys", border: .accent, width: min(width - 4, 96))
+      panel.add(Line())
+      for line in helpBody(width: panel.inner) { panel.add(line) }
+      return panel
+    }
+  }
+
+  private func hintLine(_ error: String?, _ hint: String) -> Line {
+    if let error { return Line("× " + error, .bad) }
+    return Line(hint, .quiet)
+  }
+
+  private func checksBody(_ checks: [DoctorCheck], width: Int) -> [Line] {
+    var lines: [Line] = []
+    let titleWidth = checks.map(\.title.count).max() ?? 0
+    for check in checks {
+      var line = Line()
+      switch check.level {
+      case .ok: line.add("✓", .good)
+      case .warning: line.add("!", .warn)
+      case .failure: line.add("×", .bad)
+      }
+      line.add("  ")
+      line.add(check.title.padding(toLength: titleWidth, withPad: " ", startingAt: 0), .strong)
+      line.add("  ")
+      let indent = 3 + titleWidth + 2
+      let summary = wrap(check.summary, max(20, width - indent))
+      line.add(summary[0])
+      lines.append(line)
+      for more in summary.dropFirst() {
+        lines.append(Line(String(repeating: " ", count: indent) + more))
+      }
+      if let fix = check.fix {
+        for piece in wrap("fix: " + fix, max(20, width - indent)) {
+          lines.append(Line(String(repeating: " ", count: indent) + piece, .quiet))
+        }
+      }
+    }
+    return lines
+  }
+
+  /// Every key, in two columns when the dialog is wide enough.
+  private func helpBody(width: Int) -> [Line] {
+    typealias Group = (title: String, keys: [(key: String, meaning: String)])
+    let selected: Group = (
+      "The selected key",
+      [
+        ("⏎", "copy it; clipboard clears in 45 s"), ("e", "give it a new value"),
+        ("s", "choose where it goes"), ("r", "rename it"), ("d", "delete it"),
+      ]
+    )
+    let everything: Group = (
+      "Everything",
+      [
+        ("↑ ↓  j k", "move"), ("/", "search"), ("a", "add a key"),
+        ("i", "import a .env file"), ("p", "publish to apps"), ("c", "run the checks"),
+        ("esc", "go back"), ("q", "quit"),
+      ]
+    )
+    let typing: Group = (
+      "In a dialog",
+      [
+        ("tab", "next field"), ("← →  ⌥← ⌥→", "move by letter or word"),
+        ("⌃A  ⌃E", "go to the start or end"), ("⌃W  ⌥⌫", "delete a word"),
+        ("⌃U", "delete to the start"),
+      ]
+    )
+    let mouse: Group = (
+      "Mouse",
+      [("click", "select, or press a button"), ("double-click", "copy"), ("scroll", "move")]
+    )
+    func lines(_ groups: [Group]) -> [Line] {
+      var lines: [Line] = []
+      for group in groups {
+        if !lines.isEmpty { lines.append(Line()) }
+        lines.append(Line(group.title, .strong))
+        for (key, meaning) in group.keys {
+          var line = Line()
+          line.add(key, .accent)
+          line.pad(to: 14)
+          line.add(meaning)
+          lines.append(line)
+        }
+      }
+      return lines
+    }
+    var body: [Line]
+    if width >= 84 {
+      let left = lines([selected, everything])
+      let right = lines([typing, mouse])
+      body = (0..<max(left.count, right.count)).map { index in
+        var line = Line()
+        if index < left.count { line.spans += left[index].spans }
+        line.pad(to: 50)
+        if index < right.count { line.spans += right[index].spans }
+        return line
+      }
+    } else {
+      body = lines([selected, everything, typing, mouse])
+    }
+    body.append(Line())
+    body.append(Line("Keynook never shows a value. Use keynook get NAME in a script.", .quiet))
+    return body
+  }
+}
+
+extension String {
+  fileprivate func leftPadded(to width: Int) -> String {
+    count >= width ? self : String(repeating: " ", count: width - count) + self
+  }
+
+  fileprivate var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
