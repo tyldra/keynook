@@ -25,6 +25,7 @@ expect select tests=none README.md
 # The CI wiring runs everything.
 expect classify full=true .github/workflows/ci.yml
 expect classify full=true scripts/ci-scope.sh
+expect classify full=true .github/actions/select-xcode/action.yml
 expect select tests=all scripts/check.sh
 # A path no list names runs everything, never nothing.
 expect classify full=true unlisted/file.txt
@@ -33,6 +34,9 @@ expect select tests=all unlisted/file.txt
 expect classify shell=true scripts/release.sh
 expect classify workflows=true .github/workflows/release.yml
 expect select tests=none .github/workflows/release.yml
+# zizmor checks the Dependabot settings too.
+expect classify workflows=true .github/dependabot.yml
+expect select tests=none .github/dependabot.yml
 
 # This project's lists: source, tests and the manifest are code; the manifest,
 # the lockfile and the shared test fakes run every test; the install script is

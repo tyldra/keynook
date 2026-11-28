@@ -1,0 +1,15 @@
+# The one place that names the Xcode CI and releases build with. Bump it here
+# when the runner image gets a new Xcode; ci.yml and release.yml both use it.
+# Keep it on the version contributors build with locally, so a build that
+# passes on a Mac passes in CI. The installed versions are listed in the
+# xcode-27 image's readme in actions/runner-images.
+name: Select Xcode
+description: Switch the runner to the Xcode Keynook builds with.
+runs:
+  using: composite
+  steps:
+    - name: Select Xcode 27.2
+      shell: bash
+      run: |
+        sudo xcode-select --switch /Applications/Xcode_27.2.app
+        xcodebuild -version

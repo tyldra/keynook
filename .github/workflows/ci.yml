@@ -142,8 +142,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Select Xcode 27.1
-        run: sudo xcode-select --switch /Applications/Xcode_27.1.app
+      - uses: $/.github/actions/select-xcode
       - name: Check
         env:
           # all, none (build the tests without running them) or the tests the
