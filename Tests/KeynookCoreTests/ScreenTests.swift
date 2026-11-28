@@ -556,10 +556,17 @@ final class TestClock: Sendable {
     try addKeys("A_KEY")
     var screen = screen()
     var shown = frame(&screen)
-    let footer = shown.lines[29].plain
+    // The hints sit inside the bottom of the box, one row above its border.
+    let hintRow = try #require(line("s scope", in: shown))
+    #expect(hintRow == 28)
+    #expect(
+      shown.lines[hintRow - 1].plain.trimmingCharacters(in: CharacterSet(charactersIn: " │"))
+        .isEmpty)
+    #expect(shown.lines[hintRow].plain.hasPrefix(" │"))
+    let footer = shown.lines[hintRow].plain
     let scope = try #require(footer.range(of: "s scope"))
     let column = footer.distance(from: footer.startIndex, to: scope.lowerBound)
-    _ = screen.respond(to: .mouse(Mouse(.press, column: column, row: 29)), on: shown)
+    _ = screen.respond(to: .mouse(Mouse(.press, column: column, row: hintRow)), on: shown)
     shown = frame(&screen)
     let option = try #require(line("on demand", in: shown))
     let optionColumn = try #require(shown.lines[option].plain.range(of: "on demand")).lowerBound

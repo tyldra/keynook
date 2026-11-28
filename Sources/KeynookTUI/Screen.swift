@@ -949,7 +949,19 @@ public struct KeynookScreen {
 
   /// The rows the list gets in a window `height` lines tall: everything but the panel's
   /// border, the search box, its rule, the column header, the status line and the footer.
-  static func listHeight(for height: Int) -> Int { max(1, height - 7) }
+  /// What sits under the keys besides the hints: the status line and a blank line above the
+  /// hints, given up in that order when the window is too short to keep a key in view.
+  static func bottomRows(for height: Int) -> (status: Bool, gap: Bool) {
+    // The borders, the search box and its rule, the column heads and the hints.
+    let spare = height - 6
+    return (status: spare >= 2, gap: spare >= 3)
+  }
+
+  /// Rows for keys: what the box, the hints and the bottom rows leave.
+  static func listHeight(for height: Int) -> Int {
+    let bottom = bottomRows(for: height)
+    return max(1, height - 6 - (bottom.status ? 1 : 0) - (bottom.gap ? 1 : 0))
+  }
 
   /// The lines of a frame, for tests and callers that don't click.
   public func lines(width: Int, height: Int) -> [Line] {
@@ -961,17 +973,25 @@ public struct KeynookScreen {
     var frame = Frame()
     frame.lines = Array(repeating: Line(), count: max(height, 3))
     let rows = frame.lines.count
-    frame.overlay(
-      listPanel(width: width - 2, height: rows - 2).drawn(height: rows - 2), top: 0, left: 1)
-    frame.lines[rows - 2] = statusLine()
+    // The status line and the hints sit inside the bottom of the box, a blank line apart.
+    var list = listPanel(width: width - 2, height: rows)
+    let hints = footer(width: list.inner)
+    let bottom = Self.bottomRows(for: rows)
+    if bottom.status { list.pin(statusLine()) }
+    if bottom.gap { list.pin(Line()) }
+    list.pin(hints.line, marks: hints.marks)
+    frame.overlay(list.drawn(height: rows), top: 0, left: 1)
     if isDialogOpen {
-      frame.lines = frame.lines.enumerated().map {
-        $0.offset < rows - 1 ? $0.element.dimmed : $0.element
-      }
+      // Behind a dialog everything fades but the hints, which still work.
+      frame.lines = frame.lines.map(\.dimmed)
       frame.targets = []
       frame.caret = nil
+      frame.overlay(
+        (
+          [hints.line],
+          hints.marks.map { Frame.Target(row: 0, columns: $0.columns, click: $0.click) }, nil
+        ), top: rows - 2, left: 3)
     }
-    addFooter(to: &frame, row: rows - 1, width: width)
     if let dialog = dialogPanel(width: width, height: rows) {
       let drawn = dialog.drawn()
       let top = max(0, (rows - 1 - drawn.lines.count) / 2)
@@ -1055,7 +1075,7 @@ public struct KeynookScreen {
       panel.add(Line("  Nothing matches “\(filter.text)”.", .quiet))
       return panel
     }
-    let height = Self.listHeight(for: height + 2)
+    let height = Self.listHeight(for: height)
     for (index, row) in visible.enumerated().dropFirst(scroll).prefix(height) {
       var line = Line("  ")
       let name = highlighted(fit(row.name.rawValue, nameWidth))
@@ -1133,7 +1153,8 @@ public struct KeynookScreen {
     return line
   }
 
-  private func addFooter(to frame: inout Frame, row: Int, width: Int) {
+  /// The keys that work now, with the hints people need least dropped first in a narrow box.
+  private func footer(width: Int) -> (line: Line, marks: [(columns: Range<Int>, click: Click)]) {
     var hints: [(key: String, action: String, press: Key?)]
     switch mode {
     case .browse:
@@ -1141,7 +1162,8 @@ public struct KeynookScreen {
         rows.isEmpty
         ? [
           ("a", "add", .character("a")), ("i", "import", .character("i")),
-          ("?", "help", .character("?")), ("q", "quit", .character("q")),
+          (",", "settings", .character(",")), ("?", "help", .character("?")),
+          ("q", "quit", .character("q")),
         ]
         : [
           ("⏎", "copy", .enter), ("/", "search", .character("/")), ("a", "add", .character("a")),
@@ -1198,23 +1220,21 @@ public struct KeynookScreen {
       2 + hints.map { $0.key.count + 1 + $0.action.count }.reduce(0, +) + 3 * (hints.count - 1)
     }
     for dropped in [
-      "settings", "rename", "scope", "edit", "add", "delete", "search", "next field",
+      "rename", "scope", "edit", "settings", "add", "delete", "search", "next field",
     ]
     where measure(hints) > width {
       hints.removeAll { $0.action == dropped }
     }
     var line = Line("  ")
+    var marks: [(columns: Range<Int>, click: Click)] = []
     for (index, hint) in hints.enumerated() {
       if index > 0 { line.add("   ") }
       let start = line.width
       line.add(hint.key, .strong)
       line.add(" " + hint.action, .quiet)
-      if let press = hint.press {
-        frame.targets.append(
-          Frame.Target(row: row, columns: start..<line.width, click: .key(press)))
-      }
+      if let press = hint.press { marks.append((start..<line.width, .key(press))) }
     }
-    frame.lines[row] = line
+    return (line, marks)
   }
 
   // MARK: - Dialogs

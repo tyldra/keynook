@@ -11,6 +11,9 @@ struct Panel {
   /// Shown at the right end of the bottom border, such as how far the list has scrolled.
   var footnote: Line?
   private(set) var lines: [Line] = []
+  /// Lines held at the bottom of the box, under whatever the body leaves empty.
+  private(set) var pinned: [Line] = []
+  private var pinnedTargets: [Frame.Target] = []
   private var rules: Set<Int> = []
   private(set) var targets: [Frame.Target] = []
   private(set) var caret: Frame.Caret?
@@ -35,6 +38,15 @@ struct Panel {
   mutating func addRule() {
     rules.insert(next)
     lines.append(Line())
+  }
+
+  /// Adds a line at the bottom of the box, below the body, with clickable columns.
+  mutating func pin(_ line: Line, marks: [(columns: Range<Int>, click: Click)] = []) {
+    for mark in marks {
+      pinnedTargets.append(
+        Frame.Target(row: pinned.count, columns: mark.columns, click: mark.click))
+    }
+    pinned.append(line)
   }
 
   /// Marks columns of the line about to be added.
@@ -100,9 +112,17 @@ struct Panel {
   func drawn(height: Int? = nil) -> (lines: [Line], targets: [Frame.Target], caret: Frame.Caret?) {
     var body = lines
     if let height {
-      body = Array(body.prefix(max(0, height - 2)))
-      while body.count < height - 2 { body.append(Line()) }
+      let room = max(0, height - 2 - pinned.count)
+      body = Array(body.prefix(room))
+      while body.count < room { body.append(Line()) }
     }
+    let bodyCount = body.count
+    body += pinned
+    let allTargets =
+      targets.filter { $0.row < bodyCount }
+      + pinnedTargets.map {
+        Frame.Target(row: $0.row + bodyCount, columns: $0.columns, click: $0.click)
+      }
     var drawn: [Line] = []
     var top = Line("╭─ ", border)
     top.add(title, [.strong])
@@ -143,7 +163,7 @@ struct Panel {
     let rows = drawn.count - 2
     return (
       drawn,
-      targets.filter { $0.row < rows }.map {
+      allTargets.filter { $0.row < rows }.map {
         Frame.Target(
           row: $0.row + 1, columns: ($0.columns.lowerBound + 2)..<($0.columns.upperBound + 2),
           click: $0.click)

@@ -24,6 +24,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Changed
+
+- **The key hints sit inside the bottom of the list's box,** a blank line below the status line, instead of under its border. Settings (`,`) is listed there even before you add a key, and a narrow window drops rename's hint before settings'. ([#28](https://github.com/tyldra/keynook/pull/28))
+
 ## [0.3.3] - 2026-11-28
 
 **Keynook sets itself up the first time it opens, uninstalls everything it added, and imports and exports .env, .json and .csv files.**
