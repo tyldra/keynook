@@ -702,9 +702,10 @@ public struct KeynookScreen {
     defer { offerKeys() }
     guard let settings = services.settings else { return }
     do {
+      // First, so a step that fails doesn't bring the dialog back each time.
+      try settings.apply(.setupOffered)
       if terminals { try settings.apply(.terminals(true)) }
       if apps { try settings.apply(.openAtLogin(true)) }
-      try settings.apply(.setupOffered)
       switch (terminals, apps) {
       case (true, true):
         say("Set up. New terminals and the apps you open after login get your keys.")
