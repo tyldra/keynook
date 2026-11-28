@@ -44,7 +44,7 @@ jobs:
         shell: bash
     outputs:
       code: ${{ steps.scope.outputs.code }}
-      cask: ${{ steps.scope.outputs.cask }}
+      formula: ${{ steps.scope.outputs.formula }}
       shell: ${{ steps.scope.outputs.shell }}
       workflows: ${{ steps.scope.outputs.workflows }}
       tests: ${{ steps.scope.outputs.tests }}
@@ -150,20 +150,20 @@ jobs:
           CHECK_TESTS: ${{ needs.changes.outputs.tests }}
         run: ./scripts/check.sh --all format lint build test
 
-  cask:
-    # brew style and audit on the cask, as the tap's CI runs them. Its own job, so
-    # it runs beside the Swift job instead of after it. It needs Homebrew, not
-    # Xcode; the image matches the release workflow's cask check.
-    name: Homebrew cask
+  formula:
+    # brew style and audit on the formula, as the tap's CI runs them. Its own job,
+    # so it runs beside the Swift job instead of after it. It needs Homebrew, not
+    # Xcode; the image matches the release workflow's formula check.
+    name: Homebrew formula
     needs: changes
-    if: needs.changes.outputs.cask == 'true'
+    if: needs.changes.outputs.formula == 'true'
     runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # check-cask.sh checks with the newest Homebrew, as the tap's CI does.
+      # check-formula.sh checks with the newest Homebrew, as the tap's CI does.
       # Updating first lets the gem cache key follow Homebrew's Gemfile.lock.
       - name: Update Homebrew
         id: brew
@@ -182,7 +182,7 @@ jobs:
           key: ${{ runner.os }}-rubygems-${{ steps.brew.outputs.gems-hash }}
           restore-keys: ${{ runner.os }}-rubygems-
       - name: Check
-        run: ./scripts/check.sh --all cask
+        run: ./scripts/check.sh --all formula
       - name: Save Homebrew's gems
         if: github.ref == 'refs/heads/main' && steps.gems.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -195,7 +195,7 @@ jobs:
     # succeeded or was skipped because the change did not need it.
     name: ci
     if: always()
-    needs: [changes, static, macos, cask]
+    needs: [changes, static, macos, formula]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

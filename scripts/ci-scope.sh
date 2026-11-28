@@ -3,7 +3,7 @@
 # "changes" job runs it; run it yourself to see what CI will run for a branch:
 #
 #   scripts/ci-scope.sh areas <base> [head]   the jobs it needs, as GITHUB_OUTPUT
-#                                             lines: full, code, cask, shell, workflows
+#                                             lines: full, code, formula, shell, workflows
 #   scripts/ci-scope.sh tests <base> [head]   the tests it reaches, as one line:
 #                                             tests=all, tests=none or tests=<name>...
 #   scripts/ci-scope.sh classify <path>...    the areas for paths, without git
@@ -36,9 +36,9 @@ is_test_global() {
   case $1 in Package.swift | Package.resolved | .swift-format | Tests/KeynookCoreTests/Fakes.swift) return 0 ;; esac
   return 1
 }
-# What the Homebrew cask is made from: brew style and audit.
-is_cask() {
-  case $1 in scripts/cask.sh | scripts/check-cask.sh | scripts/version.sh | Sources/keynook/Keynook.swift) return 0 ;; esac
+# What the Homebrew formula is made from: brew style and audit.
+is_formula() {
+  case $1 in scripts/formula.sh | scripts/check-formula.sh | scripts/version.sh | Sources/keynook/Keynook.swift) return 0 ;; esac
   return 1
 }
 is_shell() {
@@ -61,12 +61,12 @@ is_docs() {
 }
 
 classify() {
-  local full=false code=false cask=false shell=false workflows=false file known
+  local full=false code=false formula=false shell=false workflows=false file known
   for file in "$@"; do
     known=false
     if is_full "$file"; then full=true known=true; fi
     if is_code "$file" || is_test_global "$file"; then code=true known=true; fi
-    if is_cask "$file"; then cask=true known=true; fi
+    if is_formula "$file"; then formula=true known=true; fi
     if is_shell "$file"; then shell=true known=true; fi
     if is_workflow "$file"; then workflows=true known=true; fi
     if [ "$known" = false ] && ! is_docs "$file"; then
@@ -74,8 +74,8 @@ classify() {
       full=true
     fi
   done
-  if [ "$full" = true ]; then code=true cask=true shell=true workflows=true; fi
-  printf 'full=%s\ncode=%s\ncask=%s\nshell=%s\nworkflows=%s\n' "$full" "$code" "$cask" "$shell" "$workflows"
+  if [ "$full" = true ]; then code=true formula=true shell=true workflows=true; fi
+  printf 'full=%s\ncode=%s\nformula=%s\nshell=%s\nworkflows=%s\n' "$full" "$code" "$formula" "$shell" "$workflows"
 }
 
 # affected_tests <file>...: the tests that changed code files reach. The whole

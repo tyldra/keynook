@@ -62,10 +62,10 @@ cat <<NOTES
 ## Install or update
 
 \`\`\`sh
-brew install --cask tyldra/tools/keynook
+brew install tyldra/tools/keynook
 \`\`\`
 
-Already installed with Homebrew? Run \`brew update && brew upgrade --cask tyldra/tools/keynook\`.
+Already installed with Homebrew? Run \`brew update && brew upgrade keynook\`.
 To install by hand, download [\`$archive\`]($repo/releases/download/v$version/$archive),
 verify it as shown below, unpack it and put \`keynook\` in a folder on your \`PATH\`.
 
@@ -86,8 +86,8 @@ gh attestation verify $archive --repo tyldra/keynook
 \`\`\`
 
 The binary is signed ad hoc, not with an Apple developer certificate, and is not
-notarized. Homebrew removes the quarantine flag after checking the archive's
-checksum; a copy downloaded by hand needs
+notarized. Homebrew checks the archive's checksum and doesn't quarantine what it
+installs, so the formula's copy runs as is; a copy downloaded by hand needs
 \`xattr -d com.apple.quarantine keynook\` before macOS runs it.
 
 </details>

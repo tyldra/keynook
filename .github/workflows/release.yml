@@ -3,15 +3,15 @@
 #   git tag -s v0.1.0 -m "Keynook 0.1.0" && git push origin v0.1.0
 #
 # The tag must match Keynook.version (scripts/version.sh), and CHANGELOG.md must
-# have a section for that version. verify, build and cask run side by side on
+# have a section for that version. verify, build and formula run side by side on
 # separate runners; publish runs only once all three passed, so an unchecked
 # build is never published:
 #   verify    the tag, the release notes and the full check
 #   build     keynook-<version>-macos.tar.gz from scratch, its checksum and a
 #             build provenance attestation
-#   cask      the Homebrew tap's own checks on the cask
-#   publish   the GitHub release with the archive, its checksum and the cask
-#   homebrew  a pull request with the new cask in tyldra/homebrew-tools, which
+#   formula   the Homebrew tap's own checks on the formula
+#   publish   the GitHub release with the archive, its checksum and the formula
+#   homebrew  a pull request with the new formula in tyldra/homebrew-tools, which
 #             merges itself once the tap's CI passes
 # A failed homebrew job can be rerun on its own; the release stays published.
 #
@@ -84,7 +84,7 @@ jobs:
           version=$(./scripts/version.sh)
           archive=$(./scripts/package.sh "$RUNNER_TEMP/dist")
           sha256=$(awk '{ print $1 }' "$archive.sha256")
-          ./scripts/cask.sh "$version" "$sha256" > "$RUNNER_TEMP/dist/keynook.rb"
+          ./scripts/formula.sh "$version" "$sha256" > "$RUNNER_TEMP/dist/keynook.rb"
           {
             echo "version=$version"
             echo "archive=$archive"
@@ -95,7 +95,7 @@ jobs:
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.package.outputs.archive }}
-      - name: Keep the archive, its checksum and the cask for publishing
+      - name: Keep the archive, its checksum and the formula for publishing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dist
@@ -103,10 +103,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  cask:
+  formula:
     # brew style and audit, as the tap's CI runs them, so the tap's pull
     # request passes. Beside build, on its own runner.
-    name: Check the cask
+    name: Check the formula
     runs-on: xcode-27
     timeout-minutes: 15
     permissions:
@@ -115,12 +115,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Check the cask
-        run: ./scripts/check.sh --all cask
+      - name: Check the formula
+        run: ./scripts/check.sh --all formula
 
   publish:
     name: Publish the release
-    needs: [verify, build, cask]
+    needs: [verify, build, formula]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -184,7 +184,7 @@ jobs:
           # The git push below uses these credentials; nothing in this job uploads the folder.
           persist-credentials: true # zizmor: ignore[artipacked]
 
-      - name: Open a pull request with the new cask
+      - name: Open a pull request with the new formula
         working-directory: tap
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
@@ -195,9 +195,12 @@ jobs:
           branch="keynook-$VERSION"
           title="feat(keynook): update to $VERSION"
           git switch -c "$branch"
-          mkdir -p Casks
-          ../scripts/cask.sh "$VERSION" "$SHA256" > Casks/keynook.rb
-          git add Casks/keynook.rb
+          mkdir -p Formula
+          ../scripts/formula.sh "$VERSION" "$SHA256" > Formula/keynook.rb
+          git add Formula/keynook.rb
+          # Keynook was a cask until 0.1.0; a formula and a cask of one name
+          # would make brew install ambiguous.
+          git rm -q --ignore-unmatch Casks/keynook.rb
           if git diff --cached --quiet; then
             echo "The tap already has Keynook $VERSION."
             exit 0
@@ -210,7 +213,7 @@ jobs:
           cat > "$RUNNER_TEMP/body.md" <<BODY
           ## What changed
 
-          \`Casks/keynook.rb\` at $VERSION, from the [v$VERSION release](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION).
+          \`Formula/keynook.rb\` at $VERSION, from the [v$VERSION release](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION).
 
           ## Why
 
@@ -218,7 +221,7 @@ jobs:
 
           ## Evidence
 
-          - tested: the release workflow built, attested and checksummed \`keynook-$VERSION-macos.tar.gz\`; this cask pins that checksum. This pull request's CI audits it.
+          - tested: the release workflow built, attested and checksummed \`keynook-$VERSION-macos.tar.gz\`; this formula pins that checksum. This pull request's CI audits it.
 
           ## What's left
 
