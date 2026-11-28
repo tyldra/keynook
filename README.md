@@ -25,7 +25,7 @@
 Keynook keeps your API keys in the macOS login Keychain and gives them to the programs that need them: your shells, the apps you open, or only the one command you name. The values never sit in a dotfile, and Keynook doesn't print one unless you ask.
 
 > [!IMPORTANT]
-> Keynook has no release yet. Build and install it from source as shown below; everything in this README works today.
+> Keynook has no release yet, so Homebrew can't install it. Until the first release, build it from source as shown below; everything in this README works today.
 
 ```sh
 keynook add OPENAI_API_KEY                  # asks for the value, typing hidden
@@ -41,7 +41,15 @@ STRIPE_SECRET      …0dLe, 107 characters  on demand
 
 ## Install
 
-You need macOS 15 or later and Xcode 27 (Swift 6.4) or later.
+Keynook runs on macOS 15 or later, on Apple silicon and Intel.
+
+```sh
+brew install --cask tyldra/tools/keynook
+```
+
+Each release is built by GitHub Actions from its tag, never on a laptop, and comes with a SHA-256 checksum and a build provenance attestation; the release notes show how to check both. The Homebrew cask pins the checksum.
+
+To build it yourself instead, you need Xcode 27 (Swift 6.4) or later:
 
 ```sh
 git clone https://github.com/tyldra/keynook.git
@@ -49,7 +57,9 @@ cd keynook
 ./scripts/install.sh              # builds keynook and copies it to ~/.local/bin
 ```
 
-Make sure `~/.local/bin` is on your `PATH` (or pass another folder to `install.sh`), then connect Keynook to your shell and to apps:
+Make sure `~/.local/bin` is on your `PATH` (or pass another folder to `install.sh`).
+
+Then connect Keynook to your shell and to apps:
 
 ```sh
 echo 'eval "$(keynook init zsh)"' >> ~/.zshrc   # bash: keynook init bash in ~/.bashrc

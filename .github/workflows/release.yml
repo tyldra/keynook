@@ -1,0 +1,236 @@
+# Publishes a release when a version tag is pushed:
+#
+#   git tag -s v0.1.0 -m "Keynook 0.1.0" && git push origin v0.1.0
+#
+# The tag must match Keynook.version (scripts/version.sh), and CHANGELOG.md must
+# have a section for that version. verify, build and cask run side by side on
+# separate runners; publish runs only once all three passed, so an unchecked
+# build is never published:
+#   verify    the tag, the release notes and the full check
+#   build     keynook-<version>-macos.tar.gz from scratch, its checksum and a
+#             build provenance attestation
+#   cask      the Homebrew tap's own checks on the cask
+#   publish   the GitHub release with the archive, its checksum and the cask
+#   homebrew  a pull request with the new cask in tyldra/homebrew-tools, which
+#             merges itself once the tap's CI passes
+# A failed homebrew job can be rerun on its own; the release stays published.
+#
+# Run it by hand (Actions > Release > Run workflow) for a dry run: the same
+# checks and build for the version in the source, without attesting,
+# publishing or touching the tap.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+# One release at a time; never cancel one halfway through publishing.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Check the tag and the code
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select Xcode 27.1
+        run: sudo xcode-select --switch /Applications/Xcode_27.1.app
+      - name: Check the tag against the version and CHANGELOG.md
+        env:
+          EVENT: ${{ github.event_name }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          version=$(./scripts/version.sh)
+          if [[ "$EVENT" == push && "$TAG" != "v$version" ]]; then
+            echo "::error::Tag $TAG does not match Keynook.version $version."
+            exit 1
+          fi
+          ./scripts/release-notes.sh "$version" > /dev/null
+      # No caches: the release is checked from scratch.
+      - name: Check
+        run: ./scripts/check.sh --all format lint test
+
+  build:
+    # No needs: verify. It starts at once; publish waits for all three.
+    name: Build and attest
+    runs-on: xcode-27
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write # sign the build provenance attestation
+      attestations: write
+    outputs:
+      version: ${{ steps.package.outputs.version }}
+      sha256: ${{ steps.package.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Select Xcode 27.1
+        run: sudo xcode-select --switch /Applications/Xcode_27.1.app
+      # From scratch, without any cache: what is published is built only from
+      # this commit.
+      - name: Build and package
+        id: package
+        run: |
+          version=$(./scripts/version.sh)
+          archive=$(./scripts/package.sh "$RUNNER_TEMP/dist")
+          sha256=$(awk '{ print $1 }' "$archive.sha256")
+          ./scripts/cask.sh "$version" "$sha256" > "$RUNNER_TEMP/dist/keynook.rb"
+          {
+            echo "version=$version"
+            echo "archive=$archive"
+            echo "sha256=$sha256"
+          } >> "$GITHUB_OUTPUT"
+      - name: Attest build provenance
+        if: github.event_name == 'push'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: ${{ steps.package.outputs.archive }}
+      - name: Keep the archive, its checksum and the cask for publishing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  cask:
+    # brew style and audit, as the tap's CI runs them, so the tap's pull
+    # request passes. Beside build, on its own runner.
+    name: Check the cask
+    runs-on: xcode-27
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the cask
+        run: ./scripts/check.sh --all cask
+
+  publish:
+    name: Publish the release
+    needs: [verify, build, cask]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write # create the GitHub release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: ${{ runner.temp }}/dist
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          ./scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
+          cd "$RUNNER_TEMP/dist"
+          archive="keynook-$VERSION-macos.tar.gz"
+          sha256sum --check "$archive.sha256"
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
+            --title "Keynook $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
+            "$archive" "$archive.sha256" keynook.rb
+
+  homebrew:
+    name: Update the Homebrew tap
+    needs: [build, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The tap's key lives in this environment, which only v* tags can use.
+    environment: release
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The tyldra-release GitHub App can write to the tap and open pull
+      # requests there; nothing else.
+      - name: Get a token for the tap
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.TAP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: tyldra
+          repositories: homebrew-tools
+          # Only what opening and auto-merging the pull request needs, not every
+          # permission of the app's installation.
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tyldra/homebrew-tools
+          token: ${{ steps.token.outputs.token }}
+          path: tap
+          # The git push below uses these credentials; nothing in this job uploads the folder.
+          persist-credentials: true # zizmor: ignore[artipacked]
+
+      - name: Open a pull request with the new cask
+        working-directory: tap
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          VERSION: ${{ needs.build.outputs.version }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          BOT: ${{ steps.token.outputs.app-slug }}[bot]
+        run: |
+          branch="keynook-$VERSION"
+          title="feat(keynook): update to $VERSION"
+          git switch -c "$branch"
+          mkdir -p Casks
+          ../scripts/cask.sh "$VERSION" "$SHA256" > Casks/keynook.rb
+          git add Casks/keynook.rb
+          if git diff --cached --quiet; then
+            echo "The tap already has Keynook $VERSION."
+            exit 0
+          fi
+          user_id=$(gh api "/users/$BOT" --jq .id)
+          git config user.name "$BOT"
+          git config user.email "$user_id+$BOT@users.noreply.github.com"
+          git commit -q -m "$title"
+          git push --force origin "$branch"
+          cat > "$RUNNER_TEMP/body.md" <<BODY
+          ## What changed
+
+          \`Casks/keynook.rb\` at $VERSION, from the [v$VERSION release](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION).
+
+          ## Why
+
+          A new Keynook release.
+
+          ## Evidence
+
+          - tested: the release workflow built, attested and checksummed \`keynook-$VERSION-macos.tar.gz\`; this cask pins that checksum. This pull request's CI audits it.
+
+          ## What's left
+
+          Nothing. It merges by itself when CI passes.
+          BODY
+          # Only an open pull request counts: earlier releases left merged
+          # ones behind on reused branch names.
+          url=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // empty')
+          if [[ -z "$url" ]]; then
+            url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md")
+          fi
+          gh pr merge "$url" --auto --squash
+          echo "Pull request: $url"

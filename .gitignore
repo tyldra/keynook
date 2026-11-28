@@ -10,6 +10,8 @@
 .swiftpm/
 *.xcodeproj
 DerivedData/
+# Release archives from scripts/package.sh.
+dist/
 
 # Editors and operating systems.
 .DS_Store
