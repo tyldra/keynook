@@ -75,7 +75,7 @@ Run `./scripts/check.sh` once before saying the work is done.
 
 | Path | Contents |
 | --- | --- |
-| `Sources/KeynookCore/` | The rules and adapters: `Vault` (one owner for add, set, rename, remove, publish), the Keychain store, registry, launchd session, login agent, doctor, shell integration |
+| `Sources/KeynookCore/` | The rules and adapters: `Vault` (one owner for add, set, scope, rename, remove, import, publish), the Keychain store, registry, launchd session, login agent, doctor, the `.env` reader, shell integration |
 | `Sources/keynook/` | The command-line interface: argument parsing, terminal input and output |
 | `Tests/KeynookCoreTests/` | Swift Testing suites; `Fakes.swift` holds the in-memory store and session |
 | `scripts/` | `check.sh`, `ci-scope.sh`, `install.sh` |
@@ -89,6 +89,9 @@ Run `./scripts/check.sh` once before saying the work is done.
   `exposed` only where the value must leave the process; never put it in an
   error, a log or test output.
 - Values reach `/usr/bin/security` on stdin, never in its arguments.
+- A key goes only where its scope (`KeyScope`) allows. A command that passes
+  keys on without `--only` uses `Vault.shellNames()`; only `everywhere` keys
+  reach the login session.
 - Every `unsafe` expression has a `// SAFETY:` comment saying why it is safe.
 - Conventional commits: `type(scope?): description`. Pull requests are squash
   merged with the PR title as the commit subject.

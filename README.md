@@ -13,6 +13,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#commands">Commands</a> ·
+  <a href="#choose-where-each-key-goes">Scopes</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
@@ -21,20 +22,21 @@
 
 ---
 
-Keynook keeps your API keys in the macOS login Keychain and gives them to the programs that need them: every shell, every app you open, and single commands. The values never sit in a dotfile, and Keynook doesn't print one unless you ask.
+Keynook keeps your API keys in the macOS login Keychain and gives them to the programs that need them: your shells, the apps you open, or only the one command you name. The values never sit in a dotfile, and Keynook doesn't print one unless you ask.
 
 > [!IMPORTANT]
 > Keynook has no release yet. Build and install it from source as shown below; everything in this README works today.
 
 ```sh
-keynook add OPENAI_API_KEY        # asks for the value, typing hidden
+keynook add OPENAI_API_KEY                  # asks for the value, typing hidden
+keynook add STRIPE_SECRET --scope on-demand # only for commands that name it
 keynook list
 ```
 
 ```text
-ANTHROPIC_API_KEY  …x9Qa, 108 characters  in apps
-GH_TOKEN           …4fKe, 40 characters   in apps
-OPENAI_API_KEY     …T3bk, 164 characters  in apps
+ANTHROPIC_API_KEY  …x9Qa, 108 characters  shells and apps
+OPENAI_API_KEY     …T3bk, 164 characters  shells and apps
+STRIPE_SECRET      …0dLe, 107 characters  on demand
 ```
 
 ## Install
@@ -55,36 +57,69 @@ keynook agent install                           # publishes your keys at each lo
 keynook doctor                                  # checks every step
 ```
 
+### Bring your keys
+
+Keys in a `.env` file, or exported in `~/.zshrc`? Import them, then delete the values from the file:
+
+```sh
+keynook import .env
+keynook import ~/.zshrc --only OPENAI_API_KEY --only GH_TOKEN
+op read op://Private/api-keys/env | keynook import -   # or from a pipe
+```
+
+`keynook doctor` lists keys still written out in your shell startup files.
+
 ## Commands
 
 | Command | What it does |
 | --- | --- |
 | `keynook add NAME` | Store a new key. Asks with your typing hidden; also takes a pipe (`pbpaste \| keynook add NAME`) or `--paste` |
 | `keynook set NAME` | Replace a key's value |
+| `keynook scope NAME [SCOPE]` | Show or change where a key goes: `everywhere`, `shells` or `on-demand` |
 | `keynook rename OLD NEW` | Rename a key and keep its value |
 | `keynook remove NAME` | Delete a key from the Keychain and from apps |
-| `keynook list` | Each key, a hint to recognise its value, and whether apps get the current value. `--json` for scripts |
+| `keynook import FILE` | Add keys from a `.env` file, a shell startup file or `-` for standard input |
+| `keynook list` | Each key, a hint to recognise its value, and where it goes. `--json` for scripts |
 | `keynook get NAME` | Print one value for a script: `$(keynook get NAME)` |
 | `keynook copy NAME` | Copy a value to the clipboard; it clears after 45 seconds |
-| `keynook run -- CMD` | Run one command with your keys, read fresh from the Keychain |
+| `keynook run -- CMD` | Run one command with your keys, read fresh from the Keychain. `--only NAME` passes just that key |
 | `keynook env` | Write the keys as shell exports, `--format dotenv` or `--format json` |
-| `keynook publish` | Give every key to the login session, so apps you open next get them |
-| `keynook doctor` | Check the registry, Keychain, apps, login agent and shell, with a fix for each problem |
+| `keynook publish` | Give apps you open next exactly the keys whose scope includes apps |
+| `keynook doctor` | Check the registry, Keychain, apps, login agent, shell and plain-text copies, with a fix for each problem |
 | `keynook init zsh` | The shell code for `~/.zshrc` |
 | `keynook agent install` | The login agent that runs `keynook publish` at each login |
 
 Key names are environment variable names: uppercase letters, digits and underscores. Keynook refuses names the system relies on, such as `PATH`, `HOME` and anything starting with `DYLD_`.
 
+## Choose where each key goes
+
+Every program that has a key in its environment can read it, and passes it on to every program it starts. Give each key the smallest scope that works:
+
+| Scope | Shells | Apps | `keynook run --only NAME`, `get`, `copy` |
+| --- | --- | --- | --- |
+| `everywhere` (default) | yes | yes | yes |
+| `shells` | yes | no | yes |
+| `on-demand` | no | no | yes |
+
+`keynook add NAME --scope shells` sets it for a new key, and `keynook scope NAME on-demand` changes it later. Narrowing a scope takes the key out of the login session and out of the shell you ran it in; apps that are already running keep the copy they started with until you restart them.
+
 ## How it works
 
 - **Values** live in the login Keychain as generic passwords named `keynook.NAME`. Keynook reads and writes them through `/usr/bin/security`. Items are trusted by that program, so reading never prompts, even though a self-built `keynook` gets a new code signature on every build. Values reach `security` on stdin, not in its arguments.
-- **Names** are listed in `~/.config/keynook/keys`, one per line. It holds no values.
-- **Apps** get keys from the launchd session environment, which every app opened afterwards inherits. `keynook publish` fills it, and the login agent runs that at each login. Apps already running keep the values they started with.
+- **Names** and scopes are listed in `~/.config/keynook/keys`, one per line, readable only by you. It holds no values.
+- **Apps** get keys from the launchd session environment, which every app opened afterwards inherits. `keynook publish` fills it with the keys whose scope is `everywhere` and takes the others out, and the login agent runs that at each login. Apps already running keep the values they started with.
 - **Shells** run `keynook env` before the first command, and again after a `keynook` command that changes keys. A shell function does this, because a separate program can't change the shell that started it.
 
 ## What Keynook protects, and what it doesn't
 
-Keynook keeps keys out of dotfiles, shell history, scrollback and screenshots of your terminal. It doesn't hide them from programs you run. Any process in your session can read the launchd environment, which is the point: that is how apps get the keys. `launchctl setenv` takes the value as an argument, so it is visible to `ps` for the moment it runs. If you need a key kept from other programs, give it only to the command that needs it with `keynook run --only NAME -- CMD` and leave it out of the session.
+Keynook keeps keys out of dotfiles, shell history, scrollback and screenshots of your terminal:
+
+- It prints a value only into a pipe or a file, or with `--reveal`.
+- Values never appear in its errors, its log or `keynook list`.
+- A copied value is marked so clipboard managers that honour [nspasteboard.org](http://nspasteboard.org) markers leave it out of their history, and is cleared after 45 seconds.
+- Keynook turns off core dumps for itself and creates files only you can read.
+
+It doesn't hide keys from programs that get them. Any process in your login session can read the launchd environment, which is how apps get the keys, and a program you start from a shell inherits every key in that shell. `launchctl setenv` takes the value as an argument, so it is visible in the process list, to every account on the Mac, for the moment it runs. Keys with the `shells` or `on-demand` scope never go through it.
 
 ## Development
 

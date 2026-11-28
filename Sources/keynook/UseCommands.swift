@@ -117,7 +117,8 @@ struct Run: ParsableCommand {
     abstract: "Run one command with your keys in its environment.",
     discussion: """
       Keynook reads the keys from the Keychain as the command starts, so it gets the current \
-      values even where no shell loaded them, like cron jobs and editor tasks.
+      values even where no shell loaded them, like cron jobs and editor tasks. Without --only it \
+      passes the keys your shells get; an on-demand key goes only to a command that names it.
 
         keynook run -- npm start
         keynook run --only OPENAI_API_KEY -- python app.py
@@ -137,7 +138,7 @@ struct Run: ParsableCommand {
       throw ValidationError("Name a command to run, like: keynook run -- npm start")
     }
     let vault = Context.current().vault
-    let names = only.isEmpty ? try vault.names() : try only.map(keyName)
+    let names = only.isEmpty ? try vault.shellNames() : try only.map(keyName)
     for name in names { try vault.requireRegistered(name) }
     for lookup in vault.lookUp(names) {
       switch lookup.result {
@@ -154,6 +155,7 @@ struct Run: ParsableCommand {
     // SAFETY: each strdup copy stays alive until execvp replaces the process; on failure the
     // process exits right after, so the copies are never freed and never dangle.
     let argv = unsafe arguments.map { unsafe strdup($0) } + [nil]
+    ProcessHardening.restore()
     _ = unsafe execvp(program, argv)
     // execvp only returns on failure.
     let reason = lastSystemErrorMessage
@@ -169,7 +171,8 @@ struct Env: ParsableCommand {
     abstract: "Write your keys as shell exports, a .env file or JSON.",
     discussion: """
       eval "$(keynook env)" loads them into the current shell; keynook env --format dotenv > .env \
-      writes a file. A key with no value is left out with a warning, and the exit status is 1.
+      writes a file. Without --only it writes the keys your shells get. A key with no value is \
+      left out with a warning, and the exit status is 1.
       """)
 
   @Option(help: "sh, dotenv or json.")
@@ -186,7 +189,7 @@ struct Env: ParsableCommand {
   func run() throws {
     try requireSafeOutput(reveal: reveal, example: "keynook env")
     let vault = Context.current().vault
-    let names = only.isEmpty ? try vault.names() : try only.map(keyName)
+    let names = only.isEmpty ? try vault.shellNames() : try only.map(keyName)
     for name in names { try vault.requireRegistered(name) }
     var entries: [(name: KeyName, value: SecretValue)] = []
     var complete = true

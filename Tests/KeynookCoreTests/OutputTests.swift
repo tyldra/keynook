@@ -161,4 +161,17 @@ import Testing
         """)
     #expect(output == "gone:unset fake:loaded value\n")
   }
+  @Test(arguments: Shell.allCases)
+  func narrowingTheScopeUnsetsTheKeyInTheShell(_ shell: Shell) throws {
+    let directory = try TemporaryDirectory()
+    let fake = try fakeKeynook(in: directory.url)
+    let output = try runShell(
+      "/bin/\(shell.rawValue)",
+      shell.integration(executable: fake) + """
+        export NARROW_KEY=still-here
+        keynook scope NARROW_KEY on-demand
+        echo "narrow:${NARROW_KEY-unset} fake:$FAKE_KEY"
+        """)
+    #expect(output == "narrow:unset fake:loaded value\n")
+  }
 }

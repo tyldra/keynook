@@ -1,11 +1,14 @@
-import ArgumentParser
+// Public because Keynook adds ExpressibleByArgument conformances to public KeynookCore types.
+public import ArgumentParser
 import Foundation
 import KeynookCore
+
+extension KeyScope: ExpressibleByArgument {}
 
 struct List: ParsableCommand {
   static let configuration = CommandConfiguration(
     commandName: "list",
-    abstract: "Show each key, whether it has a value, and whether apps get it.",
+    abstract: "Show each key, a hint to recognise its value, and where it goes.",
     aliases: ["ls"])
 
   @Flag(help: "Print JSON. It never includes values.")
@@ -13,7 +16,7 @@ struct List: ParsableCommand {
 
   func run() throws {
     let context = Context.current()
-    let statuses = context.vault.status(of: try context.vault.names())
+    let statuses = try context.vault.status()
     if json {
       try printJSON(statuses)
       return
@@ -28,15 +31,16 @@ struct List: ParsableCommand {
     for (status, value) in zip(statuses, stored) {
       let name = status.name.rawValue.padding(toLength: nameWidth, withPad: " ", startingAt: 0)
       let valueText = value.text.padding(toLength: storedWidth, withPad: " ", startingAt: 0)
-      let session = Self.sessionText(status.session)
+      let session = Self.placeText(status)
       print(
         "\(Terminal.styled(name, .bold))  \(Terminal.styled(valueText, value.style))  "
           + Terminal.styled(session.text, session.style))
     }
-    if statuses.contains(where: { $0.session != .current }) {
+    if statuses.contains(where: \.needsPublish) {
       Terminal.say(
         Terminal.styled(
-          "Run keynook publish so apps you open get every key.", .dim, for: STDERR_FILENO))
+          "Run keynook publish so apps you open get exactly the keys they should.", .dim,
+          for: STDERR_FILENO))
     }
   }
 
@@ -48,19 +52,26 @@ struct List: ParsableCommand {
     }
   }
 
-  private static func sessionText(_ state: KeyStatus.SessionState) -> (
-    text: String, style: Terminal.Style
-  ) {
-    switch state {
-    case .current: ("in apps", .green)
-    case .stale: ("out of date in apps", .yellow)
-    case .absent: ("not in apps", .yellow)
-    case .unknown: ("apps unknown", .yellow)
+  /// Where the key goes, and whether the login session matches.
+  private static func placeText(_ status: KeyStatus) -> (text: String, style: Terminal.Style) {
+    if case .unknown = status.session { return ("apps unknown", .yellow) }
+    switch status.scope {
+    case .everywhere:
+      switch status.session {
+      case .current: return ("shells and apps", .green)
+      case .stale: return ("out of date in apps", .yellow)
+      default: return ("not in apps yet", .yellow)
+      }
+    case .shells:
+      return status.needsPublish ? ("shells only, still in apps", .yellow) : ("shells only", .dim)
+    case .onDemand:
+      return status.needsPublish ? ("on demand, still in apps", .yellow) : ("on demand", .dim)
     }
   }
 
   private struct Entry: Encodable {
     let name: String
+    let scope: String
     let stored: String
     let length: Int?
     let apps: String
@@ -81,7 +92,9 @@ struct List: ParsableCommand {
         case .absent: "absent"
         case .unknown: "unknown"
         }
-      return Entry(name: status.name.rawValue, stored: stored, length: length, apps: apps)
+      return Entry(
+        name: status.name.rawValue, scope: status.scope.rawValue, stored: stored, length: length,
+        apps: apps)
     }
     let encoder = JSONEncoder()
     encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -91,16 +104,22 @@ struct List: ParsableCommand {
 
 struct Add: ParsableCommand {
   static let configuration = CommandConfiguration(
-    abstract: "Store a new key in the Keychain and give it to apps.",
+    abstract: "Store a new key in the Keychain and give it to your shells and apps.",
     discussion: """
       Keynook asks for the value with your typing hidden. You can also pipe it in \
       (pbpaste | keynook add NAME) or take it from the clipboard with --paste.
+
+      --scope shells keeps the key out of apps; --scope on-demand gives it only to commands \
+      that name it, like keynook run --only NAME.
       """)
 
   @Argument(
     help: "The environment variable to set, like OPENAI_API_KEY.",
     completion: .custom(completeKeyNames))
   var name: String
+
+  @Option(help: "Where the key goes: everywhere, shells or on-demand.")
+  var scope: KeyScope = .everywhere
 
   @OptionGroup var input: ValueInput
 
@@ -110,7 +129,7 @@ struct Add: ParsableCommand {
     // Check before asking, so nobody pastes a key only to hear the name is taken.
     try vault.requireUnregistered(name)
     let value = try input.read(for: name)
-    let publication = try vault.add(name, value: value)
+    let publication = try vault.add(name, value: value, scope: scope)
     Terminal.say("Added \(name) (\(value.hint)).")
     reportPublication(publication)
   }
@@ -136,6 +155,48 @@ struct SetValue: ParsableCommand {
     let publication = try vault.update(name, value: value)
     Terminal.say("Updated \(name) (\(value.hint)).")
     reportPublication(publication)
+  }
+}
+
+struct Scope: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Show or change where a key goes.",
+    discussion: """
+      everywhere  every shell, and every app opened from now on (the default)
+      shells      shells only; the key never enters the login session, so apps don't get it
+      on-demand   only commands that name it: keynook run --only NAME, get, copy, \
+      env --only NAME
+      """)
+
+  @Argument(help: "The key.", completion: .custom(completeKeyNames))
+  var name: String
+
+  @Argument(help: "everywhere, shells or on-demand. Leave it out to show the current scope.")
+  var scope: KeyScope?
+
+  func run() throws {
+    let name = try keyName(name)
+    let vault = Context.current().vault
+    guard let scope else {
+      print(try vault.scope(of: name).rawValue)
+      return
+    }
+    let publication = try vault.setScope(scope, for: name)
+    switch scope {
+    case .everywhere: Terminal.say("\(name) now goes to every shell and app.")
+    case .shells: Terminal.say("\(name) now goes to shells only.")
+    case .onDemand: Terminal.say("\(name) now goes only to commands that name it.")
+    }
+    switch publication {
+    case .published, .keptOutOfApps:
+      if !scope.reachesApps {
+        Terminal.say(
+          "Apps already running keep the copy they started with; restart them to drop it.")
+      } else {
+        reportPublication(publication)
+      }
+    case .failed: reportPublication(publication)
+    }
   }
 }
 

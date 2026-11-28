@@ -3,8 +3,8 @@ public enum Shell: String, CaseIterable, Sendable {
   case zsh
   case bash
 
-  /// The script `eval "$(keynook init <shell>)"` runs. It exports every key from the
-  /// Keychain, in zsh just before the first command so a new terminal opens as fast as before,
+  /// The script `eval "$(keynook init <shell>)"` runs. It exports the keys whose scope reaches
+  /// shells, in zsh just before the first command so a new terminal opens as fast as before,
   /// and again after a `keynook` command that changes keys, because a separate process
   /// can't change the shell that started it.
   public func integration(executable: String) -> String {
@@ -33,14 +33,14 @@ public enum Shell: String, CaseIterable, Sendable {
       "$_keynook_bin" "$@" || return
       local arg
       case "${1-}" in
-        (remove|rm|delete|rename)
+        (remove|rm|delete|rename|scope)
           for arg in "${@:2}"; do
             [[ "$arg" =~ '^[A-Z_][A-Z0-9_]*$' ]] && unset -- "$arg"
           done
           ;;
       esac
       case "${1-}" in
-        (add|set|edit|remove|rm|delete|rename|import)
+        (add|set|edit|scope|remove|rm|delete|rename|import)
           _keynook_loaded=0
           _keynook_load
           ;;
@@ -70,14 +70,14 @@ public enum Shell: String, CaseIterable, Sendable {
       "$_keynook_bin" "$@" || return
       local arg
       case "${1-}" in
-        remove|rm|delete|rename)
+        remove|rm|delete|rename|scope)
           for arg in "${@:2}"; do
             [[ $arg =~ ^[A-Z_][A-Z0-9_]*$ ]] && unset -- "$arg"
           done
           ;;
       esac
       case "${1-}" in
-        add|set|edit|remove|rm|delete|rename|import) _keynook_load ;;
+        add|set|edit|scope|remove|rm|delete|rename|import) _keynook_load ;;
       esac
       return 0
     }

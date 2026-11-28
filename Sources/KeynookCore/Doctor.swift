@@ -1,4 +1,4 @@
-public import Foundation
+import Foundation
 
 /// One finding from `keynook doctor`.
 public struct DoctorCheck: Sendable, Equatable {
@@ -31,19 +31,19 @@ public struct Doctor: Sendable {
   public let executable: String
   /// `KEYNOOK_SHELL` from the shell that ran `doctor`, set by the shell integration.
   public let shell: String?
-  /// Files whose presence means apienv is still installed.
-  public let apienvFiles: [URL]
+  /// The shell startup files to search for keys written in plain text.
+  public let plainText: PlainTextScan
 
   public init(
     vault: Vault, agent: LoginAgent, environment: KeynookEnvironment, executable: String,
-    shell: String?, apienvFiles: [URL]
+    shell: String?, plainText: PlainTextScan
   ) {
     self.vault = vault
     self.agent = agent
     self.environment = environment
     self.executable = executable
     self.shell = shell
-    self.apienvFiles = apienvFiles
+    self.plainText = plainText
   }
 
   public func run() -> [DoctorCheck] {
@@ -53,17 +53,16 @@ public struct Doctor: Sendable {
     } catch {
       return [DoctorCheck("Registry", .failure, KeynookError.wrapping(error).message)]
     }
-    let statuses = vault.status(of: contents.names)
-    var checks = [
+    let statuses = vault.status(of: contents.entries)
+    return [
       registry(contents),
       keychain(statuses),
       session(statuses),
       loginAgent(),
       shellIntegration(),
       installation(),
+      plainTextCopies(Set(contents.names)),
     ]
-    if let leftover = apienv() { checks.append(leftover) }
-    return checks
   }
 
   private func registry(_ contents: Registry.Contents) -> DoctorCheck {
@@ -118,14 +117,24 @@ public struct Doctor: Sendable {
   private func session(_ statuses: [KeyStatus]) -> DoctorCheck {
     var stale: [KeyName] = []
     var absent: [KeyName] = []
-    for status in statuses {
-      switch status.session {
-      case .current: break
-      case .stale: stale.append(status.name)
-      case .absent: if case .found = status.stored { absent.append(status.name) }
-      case .unknown(let error):
+    var lingering: [KeyName] = []
+    for status in statuses where status.needsPublish {
+      if case .unknown(let error) = status.session {
         return DoctorCheck("Apps", .warning, "Couldn't read the login session: \(error.message)")
       }
+      if !status.scope.reachesApps {
+        lingering.append(status.name)
+      } else if status.session == .absent {
+        absent.append(status.name)
+      } else {
+        stale.append(status.name)
+      }
+    }
+    if !lingering.isEmpty {
+      return DoctorCheck(
+        "Apps", .warning,
+        "Apps opened now still get \(names(lingering)), which their scope keeps out of apps.",
+        fix: "keynook publish")
     }
     if !stale.isEmpty || !absent.isEmpty {
       var parts: [String] = []
@@ -135,7 +144,14 @@ public struct Doctor: Sendable {
         "Apps", .warning, "Apps opened now would miss keys (\(parts.joined(separator: "; "))).",
         fix: "keynook publish")
     }
-    return DoctorCheck("Apps", .ok, "Apps opened now get every key.")
+    let forApps = statuses.filter(\.scope.reachesApps).count
+    if forApps == statuses.count {
+      return DoctorCheck("Apps", .ok, "Apps opened now get every key.")
+    }
+    return DoctorCheck(
+      "Apps", .ok,
+      "Apps opened now get \(count(forApps)); scope keeps \(count(statuses.count - forApps)) out of apps."
+    )
   }
 
   private func loginAgent() -> DoctorCheck {
@@ -184,15 +200,27 @@ public struct Doctor: Sendable {
     return DoctorCheck("Install", .ok, environment.display(URL(filePath: executable)))
   }
 
-  private func apienv() -> DoctorCheck? {
-    let present = apienvFiles.filter {
-      FileManager.default.fileExists(atPath: $0.path(percentEncoded: false))
+  private func plainTextCopies(_ registered: Set<KeyName>) -> DoctorCheck {
+    let findings = plainText.findings(registered: registered)
+    guard !findings.isEmpty else {
+      return DoctorCheck("Plain text", .ok, "No keys written out in your shell startup files.")
     }
-    guard !present.isEmpty else { return nil }
-    let files = present.map(environment.display).joined(separator: ", ")
+    let places = findings.map { "\(environment.display($0.file)) line \($0.line) (\($0.name))" }
+    let outside = findings.filter { !$0.inKeynook }
+    var fixes: [String] = []
+    let byFile = Dictionary(grouping: outside, by: \.file)
+    for file in plainText.files {
+      guard let found = byFile[file] else { continue }
+      let only = found.map { "--only \($0.name)" }.joined(separator: " ")
+      fixes.append("keynook import \(environment.display(file)) \(only)")
+    }
+    let fix =
+      fixes.isEmpty
+      ? "Delete those lines: Keynook already gives these keys to your shells."
+      : "Move them into Keynook with \(fixes.joined(separator: "; ")), then delete the lines."
     return DoctorCheck(
-      "apienv", .warning, "apienv is still installed (\(files)) and publishes keys at login too.",
-      fix: "Run keynook import apienv, then remove apienv once this report is clean.")
+      "Plain text", .warning, "Keys written out in plain text: \(places.joined(separator: ", ")).",
+      fix: fix)
   }
 
   private func count(_ number: Int) -> String { number == 1 ? "1 key" : "\(number) keys" }

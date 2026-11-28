@@ -5,9 +5,14 @@ problem: to the terminal, a log, a crash report, another user, or a file
 outside the login Keychain. So is a way for another user on the Mac to read
 or change your keys, or to run code through Keynook.
 
+A key reaching a program its scope excludes is a security problem too: a
+`shells` key in the login session, or an `on-demand` key in a shell or in
+`keynook run` without `--only`.
+
 Out of scope, because it is how Keynook works and the README says so: any
 process in your own login session can read the keys Keynook publishes to the
-session, and `launchctl setenv` shows a value to `ps` for the moment it runs.
+session, a program inherits the keys of the shell that starts it, and
+`launchctl setenv` shows a value in the process list for the moment it runs.
 
 ## Supported versions
 

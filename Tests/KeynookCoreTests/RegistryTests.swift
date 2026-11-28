@@ -7,7 +7,7 @@ import Testing
   @Test func aMissingFileIsAnEmptyRegistry() throws {
     let directory = try TemporaryDirectory()
     let registry = Registry(file: directory.url.appending(path: "keys"))
-    #expect(try registry.load() == Registry.Contents(names: [], problems: []))
+    #expect(try registry.load() == Registry.Contents(entries: [], problems: []))
   }
 
   @Test func parseSkipsCommentsAndDuplicatesAndReportsBadLines() {
@@ -20,7 +20,7 @@ import Testing
     let directory = try TemporaryDirectory()
     let file = directory.url.appending(path: "config/keys")
     let registry = Registry(file: file)
-    try registry.update { $0 += [name("B_KEY"), name("A_KEY")] }
+    try registry.update { $0 += [Registry.Entry(name("B_KEY")), Registry.Entry(name("A_KEY"))] }
     #expect(try registry.load().names == [name("B_KEY"), name("A_KEY")])
     let manager = FileManager.default
     let folder = try manager.attributesOfItem(
@@ -35,8 +35,20 @@ import Testing
     let file = directory.url.appending(path: "keys")
     try "GH_TOKEN\nnot valid\n".write(to: file, atomically: true, encoding: .utf8)
     #expect(throws: KeynookError.self) {
-      try Registry(file: file).update { $0.append(name("NEW_KEY")) }
+      try Registry(file: file).update { $0.append(Registry.Entry(name("NEW_KEY"))) }
     }
     #expect(try String(contentsOf: file, encoding: .utf8) == "GH_TOKEN\nnot valid\n")
+  }
+  @Test func scopesFollowTheNameAndRoundTrip() throws {
+    let contents = Registry.parse(
+      "A_KEY\nB_KEY shells\nC_KEY\ton-demand\nD_KEY nowhere\nE_KEY shells extra\n")
+    #expect(
+      contents.entries == [
+        Registry.Entry(name("A_KEY")), Registry.Entry(name("B_KEY"), scope: .shells),
+        Registry.Entry(name("C_KEY"), scope: .onDemand),
+      ])
+    #expect(contents.problems.map(\.line) == [4, 5])
+    #expect(Registry.parse(Registry.render(contents.entries)).entries == contents.entries)
+    #expect(Registry.render(contents.entries).hasSuffix("A_KEY\nB_KEY shells\nC_KEY on-demand\n"))
   }
 }
