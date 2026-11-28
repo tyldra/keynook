@@ -34,7 +34,7 @@
 
 "area: build":
   - changed-files:
-      - any-glob-to-any-file: ["Package.swift", "Package.resolved", "scripts/**", ".github/workflows/**"]
+      - any-glob-to-any-file: ["Package.swift", "Package.resolved", "scripts/**", ".github/workflows/**", ".github/actions/**"]
 
 documentation:
   - changed-files:

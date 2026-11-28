@@ -43,8 +43,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Select Xcode 27.1
-        run: sudo xcode-select --switch /Applications/Xcode_27.1.app
+      - uses: $/.github/actions/select-xcode
       - name: Check the tag against the version and CHANGELOG.md
         env:
           EVENT: ${{ github.event_name }}
@@ -76,8 +75,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Select Xcode 27.1
-        run: sudo xcode-select --switch /Applications/Xcode_27.1.app
+      - uses: $/.github/actions/select-xcode
       # From scratch, without any cache: what is published is built only from
       # this commit.
       - name: Build and package

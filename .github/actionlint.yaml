@@ -2,3 +2,10 @@
 self-hosted-runner:
   labels:
     - xcode-27
+# actionlint does not read the $/ self-repository syntax for actions in this
+# repository yet (github.com/rhysd/actionlint/issues/711). Remove this once a
+# release supports it.
+paths:
+  .github/workflows/*.yml:
+    ignore:
+      - 'specifying action "\$/\.github/actions/[a-z-]+" in invalid format'

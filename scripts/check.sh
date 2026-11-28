@@ -219,7 +219,7 @@ run_workflows_stage() {
     fi
   done
   # actionlint for syntax and expressions, zizmor for injection, permissions and pins.
-  run_timed workflows "actionlint, zizmor" bash -c 'actionlint && zizmor --offline --min-severity low .github/workflows'
+  run_timed workflows "actionlint, zizmor" bash -c 'actionlint && zizmor --offline --min-severity low .github'
 }
 
 run_cask_stage() {

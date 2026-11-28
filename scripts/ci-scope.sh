@@ -22,7 +22,7 @@ usage() {
 
 # The CI wiring itself: every job and every test runs.
 is_full() {
-  case $1 in .github/workflows/ci.yml | scripts/ci-scope.sh | scripts/check.sh) return 0 ;; esac
+  case $1 in .github/workflows/ci.yml | .github/actions/* | scripts/ci-scope.sh | scripts/check.sh) return 0 ;; esac
   return 1
 }
 # Source code and what builds it: format, lint, build and test.
@@ -46,7 +46,7 @@ is_shell() {
   return 1
 }
 is_workflow() {
-  case $1 in .github/workflows/* | .github/actionlint.yaml) return 0 ;; esac
+  case $1 in .github/workflows/* | .github/actionlint.yaml | .github/dependabot.yml) return 0 ;; esac
   return 1
 }
 # Files no check reads. A Markdown file that code reads, such as crate docs
@@ -54,7 +54,7 @@ is_workflow() {
 is_docs() {
   case $1 in
     *.md | docs/* | LICENSE | NOTICE | .gitignore) return 0 ;;
-    .github/ISSUE_TEMPLATE/* | .github/CODEOWNERS | .github/dependabot.yml) return 0 ;;
+    .github/ISSUE_TEMPLATE/* | .github/CODEOWNERS) return 0 ;;
     .github/VOUCHED.td | .github/labeler.yml | .github/MAINTAINERS) return 0 ;;
   esac
   return 1
