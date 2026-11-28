@@ -9,6 +9,10 @@ updates:
     commit-message:
       prefix: ci
       include: scope
+    # New releases wait a week, so a compromised one is usually pulled before
+    # it reaches a pull request. Security updates do not wait.
+    cooldown:
+      default-days: 7
     labels:
       - dependencies
     groups:
@@ -23,6 +27,8 @@ updates:
     commit-message:
       prefix: build
       include: scope
+    cooldown:
+      default-days: 7
     labels:
       - dependencies
     groups:
