@@ -33,7 +33,9 @@ struct Keynook: ParsableCommand {
       CommandGroup(name: "Use", subcommands: [Get.self, Copy.self, Run.self, Env.self]),
       CommandGroup(
         name: "Setup",
-        subcommands: [Init.self, Agent.self, Publish.self, Doctor.self, Log.self, Update.self]),
+        subcommands: [
+          Init.self, Agent.self, Publish.self, Doctor.self, Log.self, Update.self, News.self,
+        ]),
     ],
     defaultSubcommand: UI.self
   )

@@ -63,6 +63,29 @@ struct Update: ParsableCommand {
   }
 }
 
+/// Prints the maintainers' current messages for this Mac, in full.
+struct News: ParsableCommand {
+  static let configuration = CommandConfiguration(
+    abstract: "Show news from the Keynook maintainers, such as steps after a change.",
+    discussion: """
+      Keynook reads a signed file from its repository with every update check, and shows a \
+      message after a command at most once a day. This shows every message that applies now.
+      """)
+
+  func run() throws {
+    let (config, context) = Updates.remoteConfig()
+    let items = config.items(for: context)
+    guard !items.isEmpty else {
+      print("No news.")
+      return
+    }
+    for (index, item) in items.enumerated() {
+      if index > 0 { print("") }
+      for line in item.lines { print(line) }
+    }
+  }
+}
+
 /// Run in the background by keynook itself: asks GitHub for the newest version and remembers it.
 struct CheckUpdates: ParsableCommand {
   static let configuration = CommandConfiguration(
@@ -96,6 +119,8 @@ enum Updates {
   /// a newer version. The login agent runs this from keynook publish at each login.
   static func checkNow(install: Bool) throws {
     let context = Context.current()
+    // The remote config changes without a release, so it is read on the same schedule.
+    refreshRemoteConfig(directory: context.environment.configDirectory)
     let store = UpdateStore(directory: context.environment.configDirectory)
     var state = store.load()
     let release = try latest()
@@ -124,6 +149,49 @@ enum Updates {
     try? process.run()
   }
 
+  /// Downloads the remote config and keeps it when its signature checks out. Offline, the copy
+  /// on disk stays.
+  static func refreshRemoteConfig(directory: URL) {
+    guard let data = try? fetch(RemoteConfigFeed.url),
+      let signature = try? fetch(RemoteConfigFeed.signatureURL),
+      RemoteConfigFeed.verify(data, signature: signature) != nil
+    else { return }
+    try? RemoteConfigFeed.save(data, signature: signature, in: directory)
+  }
+
+  /// The remote config in use: the last verified copy on disk.
+  static func remoteConfig() -> (RemoteConfig, RemoteConfig.Context) {
+    let context = Context.current()
+    let config = RemoteConfigFeed.cached(in: context.environment.configDirectory) ?? .empty
+    return (
+      config,
+      .current(version: Keynook.version, executable: URL(filePath: context.executable))
+    )
+  }
+
+  /// The remote messages due now for `placement`, marked as shown.
+  static func dueMessages(_ placement: RemoteConfig.Item.Placement?) -> [RemoteConfig.Item] {
+    guard !isDisabled else { return [] }
+    let (config, remote) = remoteConfig()
+    let items = config.items(for: remote, placement: placement)
+    guard !items.isEmpty else { return [] }
+    let store = UpdateStore(directory: Context.current().environment.configDirectory)
+    var state = store.load()
+    let due = state.due(items, now: remote.now)
+    for item in due { state.shown[item.id] = remote.now }
+    if !due.isEmpty { try? store.save(state) }
+    return due
+  }
+
+  /// What the full-screen view shows in its status line at start: a newer version first, else
+  /// a remote message.
+  static func announcement() -> String? {
+    if let notice = notice() { return notice }
+    guard let item = dueMessages(nil).first else { return nil }
+    return item.commands?.isEmpty == false
+      ? "\(item.title). See the steps with keynook news" : "\(item.title). \(item.body)"
+  }
+
   /// The line that says a newer version is out, once a day at most; nil when there is nothing
   /// to say. Marks it as said.
   static func notice() -> String? {
@@ -143,11 +211,18 @@ enum Updates {
   /// a day when a newer version is out. Never in a pipe or a script.
   static func afterCommand(_ command: any ParsableCommand) {
     guard Terminal.isTerminal(STDOUT_FILENO), Terminal.isTerminal(STDERR_FILENO) else { return }
-    if command is Update || command is CheckUpdates || command is UI || command is Init { return }
+    if command is Update || command is CheckUpdates || command is UI || command is Init
+      || command is News
+    {
+      return
+    }
     let executable = Context.current().executable
     checkInBackground(executable: executable)
     if let notice = notice() {
       Terminal.say(Terminal.styled(notice, .dim, for: STDERR_FILENO))
+    }
+    for item in dueMessages(.prompt) {
+      for line in item.lines { Terminal.say(Terminal.styled(line, .dim, for: STDERR_FILENO)) }
     }
   }
 
@@ -211,7 +286,7 @@ enum Updates {
   /// HTTPS from GitHub only, failing on an HTTP error, within a minute.
   private static func fetch(_ url: URL, accept: String? = nil) throws -> Data {
     guard url.scheme == "https", let host = url.host(),
-      host == "github.com" || host.hasSuffix(".github.com")
+      host == "github.com" || host.hasSuffix(".github.com") || host == "raw.githubusercontent.com"
     else {
       throw KeynookError("Refusing to download from \(url.absoluteString).")
     }

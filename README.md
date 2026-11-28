@@ -124,6 +124,7 @@ The search box sits above the list: press `/` and type to filter. Move with the 
 | `keynook publish` | Give apps you open next exactly the keys whose scope includes apps |
 | `keynook doctor` | Check the registry, Keychain, apps, login agent, shell and plain-text copies, with a fix for each problem |
 | `keynook update` | Install the newest Keynook: `brew upgrade` for a Homebrew install, a checked download otherwise. `--check` only says whether one is out; `--auto on` installs new versions at each login |
+| `keynook news` | Messages from the maintainers that apply to this Mac, such as steps after a change. Keynook reads them from a signed file in this repository with its update check and shows a new one after a command, at most once a day |
 | `keynook log [NAME]` | When Keynook gave out your keys, and which programs asked: `zsh ← login ← Terminal`. `--json` for scripts |
 | `keynook init zsh` | The shell code for `~/.zshrc` |
 | `keynook agent install` | The login agent that runs `keynook publish` at each login |

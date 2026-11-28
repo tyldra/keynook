@@ -24,6 +24,16 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- **Keynook can show messages from the maintainers without a new release,**
+  such as steps to follow after a change. It reads a signed file from this
+  repository with its update check, ignores one whose signature doesn't
+  match, and shows a message after a command you type in a terminal, at most
+  once a day, and in the full-screen view's status line. `keynook news`
+  shows every message that applies now.
+  ([#20](https://github.com/tyldra/keynook/pull/20))
+
 ## [0.3.0] - 2026-11-28
 
 **Keynook tells you when a new version is out and can install it, and release notes credit everyone who did the work.**
