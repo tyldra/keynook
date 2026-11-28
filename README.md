@@ -49,6 +49,10 @@ Keynook runs on macOS 15 or later, on Apple silicon and Intel.
 brew install tyldra/tools/keynook
 ```
 
+Then run `keynook`. The first time, it offers to connect your terminals (one marked line in `~/.zshrc` that loads Keynook's own shell file) and the apps you open after login, then to bring your keys in: from a startup file that sets them in plain text, a `.env`, `.json` or `.csv` file, or one at a time. `keynook setup` does the connecting without the full-screen view.
+
+To remove Keynook and everything it added or changed, your keys included, run `keynook uninstall` (or Settings › Uninstall Keynook… in the full-screen view) rather than `brew uninstall`. `keynook export keys.env` saves your keys first.
+
 Each release is built by GitHub Actions from its tag, never on a laptop, and comes with a SHA-256 checksum and a build provenance attestation; the release notes show how to check both. The Homebrew formula pins the checksum, and installs shell completions for zsh, bash and fish.
 
 To build it yourself instead, you need Xcode 27 (Swift 6.4) or later:
@@ -61,17 +65,16 @@ cd keynook
 
 Make sure `~/.local/bin` is on your `PATH` (or pass another folder to `install.sh`).
 
-Then connect Keynook to your shell and to apps:
+Then run `keynook` to set it up, or:
 
 ```sh
-echo 'eval "$(keynook init zsh)"' >> ~/.zshrc   # bash: keynook init bash in ~/.bashrc
-keynook agent install                           # publishes your keys at each login
-keynook doctor                                  # checks every step
+keynook setup     # connects new terminals and the apps you open after login
+keynook doctor    # checks every step
 ```
 
 ### Bring your keys
 
-Keys in a `.env` file, or exported in `~/.zshrc`? Import them, then delete the values from the file:
+Keys in a `.env`, `.json` or `.csv` file, or exported in `~/.zshrc`? Import them, then delete the values from the file:
 
 ```sh
 keynook import .env
@@ -103,7 +106,7 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
   ⏎ copy   / search   a add   e edit   s scope   d delete   , settings   ? help   q quit
 ```
 
-The search box sits above the list: press `/` and type to filter. Move with the arrow keys (or `j` and `k`) and press enter to copy a value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes and on to its buttons, the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. `⌃S` adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. The mouse works too: click a key to select it, double-click to copy, scroll to move, or click a button or a hint at the bottom. `,` opens Settings: Open at login (the login agent below), automatic updates and how long a copied value stays on the clipboard, each changed with the arrow keys as you go. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
+The search box sits above the list: press `/` and type to filter. Move with the arrow keys (or `j` and `k`) and press enter to copy a value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes and on to its buttons, the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. `⌃S` adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. The mouse works too: click a key to select it, double-click to copy, scroll to move, or click a button or a hint at the bottom. `,` opens Settings: Terminals (the marked line in your shell startup file), Open at login (the login agent below), automatic updates and how long a copied value stays on the clipboard, each changed with the arrow keys as you go, and Uninstall Keynook… at the end. `x` exports your keys to a `.env`, `.json` or `.csv` file. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
 
 ## Commands
 
@@ -114,11 +117,12 @@ The search box sits above the list: press `/` and type to filter. Move with the 
 | `keynook scope NAME [SCOPE]` | Show or change where a key goes: `everywhere`, `shells` or `on-demand` |
 | `keynook rename OLD NEW` | Rename a key and keep its value |
 | `keynook remove NAME` | Delete a key from the Keychain and from apps |
-| `keynook import FILE` | Add keys from a `.env` file, a shell startup file or `-` for standard input |
+| `keynook import FILE` | Add keys from a `.env`, `.json` (`{"NAME": "value"}` or a list of name and value objects) or `.csv` (name,value rows) file, a shell startup file or `-` for standard input |
+| `keynook export FILE` | Write your keys to a `.env`, `.json` or `.csv` file, created readable only by you. `--only NAME` for some, `--force` to replace a file |
 | `keynook` | The full-screen manager; in a pipe or script, the list |
 | `keynook list` | Each key, a hint to recognise its value, and where it goes. `--show` prints the full values instead; `--json` for scripts |
 | `keynook get NAME` | Print one value for a script: `$(keynook get NAME)` |
-| `keynook copy NAME` | Copy a value to the clipboard; it clears after 45 seconds |
+| `keynook copy NAME` | Copy a value to the clipboard; it clears after 45 seconds, or the time chosen in Settings |
 | `keynook run -- CMD` | Run one command with your keys, read fresh from the Keychain. `--only NAME` passes just that key |
 | `keynook env` | Write the keys as shell exports, `--format dotenv` or `--format json` |
 | `keynook publish` | Give apps you open next exactly the keys whose scope includes apps |
@@ -126,7 +130,9 @@ The search box sits above the list: press `/` and type to filter. Move with the 
 | `keynook update` | Install the newest Keynook: `brew upgrade` for a Homebrew install, a checked download otherwise. `--check` only says whether one is out; `--auto on` installs new versions at each login |
 | `keynook news` | Messages from the maintainers that apply to this Mac, such as steps after a change. Keynook reads them from a signed file in this repository with its update check and shows a new one after a command, at most once a day |
 | `keynook log [NAME]` | When Keynook gave out your keys, and which programs asked: `zsh ← login ← Terminal`. `--json` for scripts |
-| `keynook init zsh` | The shell code for `~/.zshrc` |
+| `keynook setup` | Connect new terminals (one marked line in `~/.zshrc` or `~/.bash_profile` that loads `~/.config/keynook/shell.zsh`) and install the login agent. `--no-terminals` or `--no-apps` for one |
+| `keynook uninstall` | Remove everything Keynook added or changed, your keys included, then Keynook itself (with `brew uninstall` for a Homebrew install). Asks first; `--yes` doesn't |
+| `keynook init zsh` | The shell code itself, for people who load it their own way |
 | `keynook agent install` | The login agent that runs `keynook publish` at each login |
 
 Key names are environment variable names: uppercase letters, digits and underscores. Keynook refuses names the system relies on, such as `PATH`, `HOME` and anything starting with `DYLD_`.

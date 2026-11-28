@@ -2,6 +2,10 @@ import KeynookCore
 
 /// What the settings dialog shows, read fresh each time it opens or changes.
 public struct SettingsState: Equatable, Sendable {
+  /// The shell's startup file loads Keynook, so new terminals get the keys.
+  public var terminals: Bool
+  /// That startup file, as shown to people, like ~/.zshrc.
+  public var shellFile: String
   /// The login agent is installed: apps opened after login get the keys.
   public var openAtLogin: Bool
   /// The login agent installs new versions at each login.
@@ -12,25 +16,33 @@ public struct SettingsState: Equatable, Sendable {
   public var version: String
   /// A newer version known from the last update check.
   public var newerVersion: String?
+  public var keyCount: Int
 
   public init(
-    openAtLogin: Bool, automaticUpdates: Bool, clipboardSeconds: Int, shellReady: Bool,
-    version: String, newerVersion: String? = nil
+    terminals: Bool, shellFile: String = "~/.zshrc", openAtLogin: Bool, automaticUpdates: Bool,
+    clipboardSeconds: Int, shellReady: Bool, version: String, newerVersion: String? = nil,
+    keyCount: Int = 0
   ) {
+    self.terminals = terminals
+    self.shellFile = shellFile
     self.openAtLogin = openAtLogin
     self.automaticUpdates = automaticUpdates
     self.clipboardSeconds = clipboardSeconds
     self.shellReady = shellReady
     self.version = version
     self.newerVersion = newerVersion
+    self.keyCount = keyCount
   }
 }
 
-/// One change made in the settings dialog.
+/// One change made in settings or the setup dialog.
 public enum SettingsChange: Equatable, Sendable {
+  case terminals(Bool)
   case openAtLogin(Bool)
   case automaticUpdates(Bool)
   case clipboardSeconds(Int)
+  /// The setup dialog was answered, either way; it doesn't open by itself again.
+  case setupOffered
 }
 
 /// How the screen reads and changes settings; the keynook command supplies the real ones.
@@ -46,43 +58,61 @@ public struct SettingsAccess {
   }
 }
 
-/// A row of the settings dialog with choices; the rows below them only inform.
+/// Why the full-screen view closed.
+public enum UIExit: Equatable, Sendable {
+  case quit
+  /// Uninstall was confirmed; it runs once the terminal is back to normal.
+  case uninstall
+}
+
+/// A row of the settings dialog: a choice, or the uninstall button at the end.
 enum SettingsRow: Int, CaseIterable {
-  case openAtLogin, automaticUpdates, clipboard
+  case terminals, openAtLogin, automaticUpdates, clipboard, uninstall
 
   var title: String {
     switch self {
+    case .terminals: "Terminals"
     case .openAtLogin: "Open at login"
     case .automaticUpdates: "Automatic updates"
     case .clipboard: "Clear clipboard after"
+    case .uninstall: "Uninstall Keynook…"
     }
   }
 
   var choices: [String] {
     switch self {
-    case .openAtLogin, .automaticUpdates: ["on", "off"]
+    case .terminals, .openAtLogin, .automaticUpdates: ["on", "off"]
     case .clipboard: Preferences.clipboardChoices.map { "\($0) s" }
+    case .uninstall: []
     }
   }
 
   func choice(in state: SettingsState) -> Int {
     switch self {
+    case .terminals: state.terminals ? 0 : 1
     case .openAtLogin: state.openAtLogin ? 0 : 1
     case .automaticUpdates: state.automaticUpdates ? 0 : 1
     case .clipboard: Preferences.clipboardChoices.firstIndex(of: state.clipboardSeconds) ?? 2
+    case .uninstall: 0
     }
   }
 
-  func change(to choice: Int) -> SettingsChange {
+  func change(to choice: Int) -> SettingsChange? {
     switch self {
+    case .terminals: .terminals(choice == 0)
     case .openAtLogin: .openAtLogin(choice == 0)
     case .automaticUpdates: .automaticUpdates(choice == 0)
     case .clipboard: .clipboardSeconds(Preferences.clipboardChoices[choice])
+    case .uninstall: nil
     }
   }
 
   func meaning(in state: SettingsState) -> String {
     switch self {
+    case .terminals:
+      state.terminals
+        ? "New terminals get your keys, from a marked line Keynook keeps in \(state.shellFile)."
+        : "Terminals don't get your keys. On adds one marked line to \(state.shellFile)."
     case .openAtLogin:
       state.openAtLogin
         ? "At each login, Keynook gives your keys to the apps you open. It runs once and exits."
@@ -95,15 +125,69 @@ enum SettingsRow: Int, CaseIterable {
       }
     case .clipboard:
       "A copied value leaves the clipboard after \(state.clipboardSeconds) seconds."
+    case .uninstall:
+      "Removes everything Keynook added or changed, your keys included, and the program itself."
     }
   }
 
   /// What the notice says after the change.
   func done(in state: SettingsState) -> String {
     switch self {
+    case .terminals:
+      state.terminals
+        ? "Terminals on. New terminals get your keys."
+        : "Terminals off: \(state.shellFile) is back."
     case .openAtLogin: "Open at login \(state.openAtLogin ? "on" : "off")."
     case .automaticUpdates: "Automatic updates \(state.automaticUpdates ? "on" : "off")."
     case .clipboard: "The clipboard clears after \(state.clipboardSeconds) seconds."
+    case .uninstall: ""
     }
   }
 }
+
+/// The parts of the setup dialog, in focus order.
+enum SetupPart: Int, CaseIterable { case terminals, apps, notNow, setUp }
+
+/// Keys written in plain text in a shell startup file, which the starter offers to import.
+public struct FoundKeys: Equatable, Sendable {
+  /// As shown, like ~/.zshrc.
+  public let file: String
+  /// The path import reads.
+  public let path: String
+  public let count: Int
+
+  public init(file: String, path: String, count: Int) {
+    self.file = file
+    self.path = path
+    self.count = count
+  }
+}
+
+/// The choices of the starter's second step, bringing keys in, in focus order.
+enum StarterPart: Equatable {
+  case importFound(FoundKeys)
+  case importFile, addKey, later
+
+  var title: String {
+    switch self {
+    case .importFound(let found):
+      "Import \(found.count == 1 ? "the key" : "the \(found.count) keys") in \(found.file)"
+    case .importFile: "Import a .env, .json or .csv file"
+    case .addKey: "Add a key"
+    case .later: "Later"
+    }
+  }
+
+  var meaning: String {
+    switch self {
+    case .importFound(let found):
+      "\(found.file) sets \(found.count == 1 ? "a key" : "keys") in plain text. Importing copies them into the Keychain; then delete those lines."
+    case .importFile: "From a project, a password manager export or a backup."
+    case .addKey: "Type or paste a name and a value."
+    case .later: "Press a to add or i to import whenever you like."
+    }
+  }
+}
+
+/// The parts of the uninstall dialog, in focus order.
+enum UninstallPart: Int, CaseIterable { case keep, export, uninstall }

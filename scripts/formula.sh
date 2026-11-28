@@ -42,14 +42,12 @@ class Keynook < Formula
 
   def caveats
     <<~EOS
-      Connect Keynook to your shell and to apps:
-        echo 'eval "\$(keynook init zsh)"' >> ~/.zshrc
-        keynook agent install
-        keynook doctor
+      Run keynook to finish: it offers to connect your terminals and apps.
+      (keynook setup does the same without the full-screen view.)
 
-      Before uninstalling, run keynook agent uninstall. Your keys stay in the
-      login Keychain after an uninstall; to delete them too, run
-      keynook remove NAME for each key first.
+      To remove Keynook and everything it added, keys included, run
+      keynook uninstall rather than brew uninstall. keynook export keys.env
+      saves your keys first.
     EOS
   end
 

@@ -311,45 +311,64 @@ final class TestClock: Sendable {
     #expect(try vault.scope(of: name("ARROW_KEY")) == .onDemand)
   }
 
-  @Test func settingsChangeAtOnceWithTheArrowsAndClicks() throws {
-    final class Saved: Sendable {
-      let state = Mutex(
-        SettingsState(
-          openAtLogin: false, automaticUpdates: false, clipboardSeconds: 45, shellReady: false,
-          version: "0.3.2", newerVersion: "0.3.3"))
-    }
-    let saved = Saved()
+  /// Settings over a state kept in memory; turning automatic updates on fails, as a stand-in
+  /// for any change that can't be made.
+  final class SavedSettings: Sendable {
+    let state = Mutex(
+      SettingsState(
+        terminals: false, openAtLogin: false, automaticUpdates: false, clipboardSeconds: 45,
+        shellReady: false, version: "0.3.2", newerVersion: "0.3.3", keyCount: 2))
+    let changes = Mutex<[SettingsChange]>([])
+    let exported = Mutex<[String]>([])
+  }
+
+  func screen(settings saved: SavedSettings) -> KeynookScreen {
     var screen = KeynookScreen(
       services: ScreenServices(
         vault: vault, copy: { _, _ in }, checks: { [] }, readFile: { _ in "" },
         settings: SettingsAccess(
           load: { saved.state.withLock { $0 } },
           apply: { change in
+            saved.changes.withLock { $0.append(change) }
             try saved.state.withLock { state in
               switch change {
+              case .terminals(let on): state.terminals = on
               case .openAtLogin(let on): state.openAtLogin = on
               case .automaticUpdates(let on):
                 if on { throw KeynookError("Updates are off for this test.") }
               case .clipboardSeconds(let seconds): state.clipboardSeconds = seconds
+              case .setupOffered: break
               }
             }
-          })))
+          }),
+        export: { path in
+          saved.exported.withLock { $0.append(path) }
+          return 2
+        }))
     screen.reload()
+    return screen
+  }
+
+  @Test func settingsChangeAtOnceWithTheArrowsAndClicks() throws {
+    let saved = SavedSettings()
+    var screen = screen(settings: saved)
     press(&screen, .character(","))
-    var shown = text(&screen, height: 36)
-    #expect(shown.contains("Open at login") && shown.contains("Clear clipboard after"))
+    var shown = text(&screen, height: 44)
+    #expect(shown.contains("Terminals") && shown.contains("Clear clipboard after"))
     #expect(shown.contains("0.3.3 is out: keynook update"))
-    #expect(shown.contains("keynook init zsh"))
+    #expect(shown.contains("Uninstall Keynook…"))
     press(&screen, .left)
-    #expect(saved.state.withLock { $0.openAtLogin })
-    #expect(text(&screen, height: 36).contains("Open at login on."))
+    #expect(saved.state.withLock { $0.terminals })
+    #expect(text(&screen, height: 44).contains("Terminals on."))
     press(&screen, .down, .left)
-    shown = text(&screen, height: 36)
+    #expect(saved.state.withLock { $0.openAtLogin })
+    press(&screen, .down, .left)
+    shown = text(&screen, height: 44)
     #expect(shown.contains("Updates are off for this test."))
     #expect(shown.contains("Settings"))
     press(&screen, .down, .right)
     #expect(saved.state.withLock { $0.clipboardSeconds } == 90)
-    let drawn = frame(&screen, height: 36)
+    let drawn = frame(&screen, height: 44)
     let row = try #require(line("15 s", in: drawn))
     let column = try #require(drawn.lines[row].plain.range(of: "15 s")).lowerBound
     _ = screen.respond(
@@ -362,6 +381,72 @@ final class TestClock: Sendable {
     #expect(saved.state.withLock { $0.clipboardSeconds } == 15)
     press(&screen, .escape)
     #expect(!text(&screen).contains("Clear clipboard after"))
+  }
+
+  @Test func theFirstOpenOffersToConnectTerminalsAndApps() {
+    let saved = SavedSettings()
+    var screen = screen(settings: saved)
+    screen.offerSetup()
+    let shown = text(&screen, height: 40)
+    #expect(shown.contains("Set up Keynook") && shown.contains("[x] Terminals"))
+    #expect(isFocused("Set up", in: frame(&screen, height: 40)))
+    // Untick apps, then enter on Set up.
+    press(&screen, .down, .down, .character(" "), .down, .down, .enter)
+    #expect(saved.changes.withLock { $0 } == [.terminals(true), .setupOffered])
+    #expect(text(&screen).contains("New terminals get your keys."))
+
+    let later = SavedSettings()
+    var declined = self.screen(settings: later)
+    declined.offerSetup()
+    press(&declined, .escape)
+    #expect(later.changes.withLock { $0 } == [.setupOffered])
+  }
+
+  @Test func withNoKeysTheStarterOffersToImportThoseFoundInAStartupFile() throws {
+    var screen = KeynookScreen(
+      services: ScreenServices(
+        vault: vault, copy: { _, _ in }, checks: { [] },
+        readFile: { path in
+          #expect(path == "/home/.zshrc")
+          return "export OPENAI_API_KEY=sk-found-1234\nalias ll='ls -l'\n"
+        },
+        settings: SettingsAccess(
+          load: { SavedSettings().state.withLock { $0 } }, apply: { _ in }),
+        plainTextKeys: { [FoundKeys(file: "~/.zshrc", path: "/home/.zshrc", count: 1)] }))
+    screen.reload()
+    screen.offerSetup()
+    press(&screen, .enter)
+    let shown = text(&screen, height: 40)
+    #expect(shown.contains("Bring in your keys"))
+    #expect(shown.contains("› Import the key in ~/.zshrc"))
+    #expect(shown.contains("Import a .env, .json or .csv file") && shown.contains("Later"))
+    press(&screen, .enter)
+    #expect(try vault.names() == [name("OPENAI_API_KEY")])
+    #expect(text(&screen).contains("Imported 1 key"))
+    #expect(!text(&screen).contains("sk-found"))
+  }
+
+  @Test func uninstallAsksWithKeepFocusedAndOffersToExportFirst() {
+    let saved = SavedSettings()
+    var screen = screen(settings: saved)
+    press(&screen, .character(","), .up, .enter)
+    var shown = text(&screen, height: 40)
+    #expect(shown.contains("Uninstall Keynook") && shown.contains("your 2 keys"))
+    #expect(isFocused("Keep Keynook", in: frame(&screen, height: 40)))
+    // Enter on Keep Keynook goes back to Settings.
+    let kept = screen.handle(.enter)
+    #expect(kept)
+    #expect(text(&screen, height: 44).contains("Clear clipboard after"))
+    press(&screen, .enter, .right, .enter)
+    shown = text(&screen, height: 40)
+    #expect(shown.contains("Export keys"))
+    type(&screen, "~/keys.json")
+    press(&screen, .enter)
+    #expect(saved.exported.withLock { $0 } == ["~/keys.json"])
+    #expect(isFocused("Uninstall", in: frame(&screen, height: 40)))
+    let stillOpen = screen.handle(.enter)
+    #expect(!stillOpen)
+    #expect(screen.exit == .uninstall)
   }
 
   @Test func refusesABadOrTakenNameUnderItsField() throws {

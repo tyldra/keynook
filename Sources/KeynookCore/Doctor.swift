@@ -184,7 +184,7 @@ public struct Doctor: Sendable {
     guard let shell else {
       return DoctorCheck(
         "Shell", .warning, "This shell didn't load Keynook, so it may hold old values.",
-        fix: "Add eval \"$(keynook init zsh)\" to ~/.zshrc and open a new terminal.")
+        fix: "keynook setup, then open a new terminal.")
     }
     return DoctorCheck("Shell", .ok, "Loaded in this \(shell) shell.")
   }

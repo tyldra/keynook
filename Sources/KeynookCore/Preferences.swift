@@ -8,9 +8,12 @@ public struct Preferences: Codable, Equatable, Sendable {
 
   /// Seconds until a copied value is cleared from the clipboard.
   public var clipboardSeconds: Int
+  /// The full-screen view offered to connect terminals and apps, once.
+  public var setupOffered: Bool
 
-  public init(clipboardSeconds: Int = 45) {
+  public init(clipboardSeconds: Int = 45, setupOffered: Bool = false) {
     self.clipboardSeconds = clipboardSeconds
+    self.setupOffered = setupOffered
   }
 
   public init(from decoder: any Decoder) throws {
@@ -18,6 +21,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     let seconds = try values.decodeIfPresent(Int.self, forKey: .clipboardSeconds) ?? 45
     // A hand-edited file can't turn the timer off or make it absurd.
     clipboardSeconds = min(max(seconds, 5), 600)
+    setupOffered = try values.decodeIfPresent(Bool.self, forKey: .setupOffered) ?? false
   }
 }
 
