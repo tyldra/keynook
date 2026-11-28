@@ -18,6 +18,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- `keynook list --show` prints every key's full value instead of a hint, for when you need to read them. The values stay in the terminal's scrollback, which Keynook reminds you about, and `keynook log` records each time. ([#13](https://github.com/tyldra/keynook/pull/13))
+
 ### Changed
 
 - **Homebrew installs Keynook as a formula, with shell completions.** Install it with `brew install tyldra/tools/keynook`; zsh, bash and fish now complete Keynook's commands and key names. If you installed the 0.1.0 cask, switch with `brew uninstall --cask keynook && brew install tyldra/tools/keynook`. Your keys stay where they are. ([#12](https://github.com/tyldra/keynook/pull/12))

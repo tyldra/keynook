@@ -14,6 +14,8 @@ public struct AccessRecord: Codable, Sendable, Equatable {
     case env
     /// Given to the login session, so apps opened afterwards get them.
     case publish
+    /// Shown in full by `keynook list --show`.
+    case show
   }
 
   public var time: Date

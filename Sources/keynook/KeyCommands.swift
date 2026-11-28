@@ -14,6 +14,19 @@ struct List: ParsableCommand {
   @Flag(help: "Print JSON. It never includes values.")
   var json = false
 
+  @Flag(
+    help: ArgumentHelp(
+      "Show each full value instead of a hint.",
+      discussion: "The values stay in the terminal's scrollback; the access log notes it."))
+  var show = false
+
+  func validate() throws {
+    if json && show {
+      throw ValidationError(
+        "--json never includes values. For values as JSON, use: keynook env --format json")
+    }
+  }
+
   func run() throws {
     let context = Context.current()
     let statuses = try context.vault.status()
@@ -26,7 +39,19 @@ struct List: ParsableCommand {
       return
     }
     let nameWidth = statuses.map(\.name.rawValue.count).max() ?? 0
-    let stored = statuses.map(Self.storedText)
+    var stored = statuses.map(Self.storedText)
+    if show {
+      // Read the values only now, and only for keys that have one.
+      let present = statuses.filter { if case .found = $0.stored { true } else { false } }
+      var values: [KeyName: String] = [:]
+      for lookup in context.vault.lookUp(present.map(\.name)) {
+        if case .found(let value) = lookup.result { values[lookup.name] = value.exposed }
+      }
+      stored = zip(statuses, stored).map { status, hint in
+        values[status.name].map { ($0, Terminal.Style.bold) } ?? hint
+      }
+      context.recordAccess(.show, keys: present.map(\.name).filter { values[$0] != nil })
+    }
     let storedWidth = stored.map(\.text.count).max() ?? 0
     for (status, value) in zip(statuses, stored) {
       let name = status.name.rawValue.padding(toLength: nameWidth, withPad: " ", startingAt: 0)
@@ -35,6 +60,12 @@ struct List: ParsableCommand {
       print(
         "\(Terminal.styled(name, .bold))  \(Terminal.styled(valueText, value.style))  "
           + Terminal.styled(session.text, session.style))
+    }
+    if show, Terminal.isTerminal(STDOUT_FILENO) {
+      Terminal.say(
+        Terminal.styled(
+          "These values are now in this terminal's scrollback; ⌘K clears it in most Mac terminals.",
+          .dim, for: STDERR_FILENO))
     }
     if statuses.contains(where: \.needsPublish) {
       Terminal.say(

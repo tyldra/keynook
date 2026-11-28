@@ -116,7 +116,7 @@ The search box sits above the list: press `/` and type to filter. Move with the 
 | `keynook remove NAME` | Delete a key from the Keychain and from apps |
 | `keynook import FILE` | Add keys from a `.env` file, a shell startup file or `-` for standard input |
 | `keynook` | The full-screen manager; in a pipe or script, the list |
-| `keynook list` | Each key, a hint to recognise its value, and where it goes. `--json` for scripts |
+| `keynook list` | Each key, a hint to recognise its value, and where it goes. `--show` prints the full values instead; `--json` for scripts |
 | `keynook get NAME` | Print one value for a script: `$(keynook get NAME)` |
 | `keynook copy NAME` | Copy a value to the clipboard; it clears after 45 seconds |
 | `keynook run -- CMD` | Run one command with your keys, read fresh from the Keychain. `--only NAME` passes just that key |
