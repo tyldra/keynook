@@ -26,9 +26,9 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Added
 
-- **The full-screen view answers the mouse as it moves.** The key, button, option or hint under the pointer lights up, and terminals that let a program set the pointer show a hand over what can be clicked and a text cursor over the search box. The scroll wheel moves through the choices in Settings and other dialogs.
-- **An actions menu for each key.** Press space, or right-click a key, for copy, show values, a new value, where it goes, rename and delete, each listed with the key that does it.
-- **An accent colour in Settings:** your terminal's own, blue, violet or pink. Each choice shows its colour, the selection and highlights take its tint, and it is made readable on your terminal's background, dark or light.
+- **The full-screen view answers the mouse as it moves.** The key, button, option or hint under the pointer lights up, and terminals that let a program set the pointer show a hand over what can be clicked and a text cursor over the search box. The scroll wheel moves through the choices in Settings and other dialogs. ([#41](https://github.com/tyldra/keynook/pull/41))
+- **An actions menu for each key.** Press space, or right-click a key, for copy, show values, a new value, where it goes, rename and delete, each listed with the key that does it. ([#41](https://github.com/tyldra/keynook/pull/41))
+- **An accent colour in Settings:** your terminal's own, blue, violet or pink. Each choice shows its colour, the selection and highlights take its tint, and it is made readable on your terminal's background, dark or light. ([#41](https://github.com/tyldra/keynook/pull/41))
 
 ## [0.5.0] - 2026-11-29
 
