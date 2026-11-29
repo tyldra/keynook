@@ -212,6 +212,32 @@ import Testing
   }
 
   @Test(arguments: Shell.allCases)
+  func profileHereSwitchesOnlyThisTerminal(_ shell: Shell) throws {
+    let directory = try TemporaryDirectory()
+    let path = directory.url.appending(path: "keynook").path(percentEncoded: false)
+    // A stand-in keynook whose env says which profile it was given.
+    try """
+    #!/bin/sh
+    [ "$1" = env ] && echo "export WHICH='${KEYNOOK_PROFILE-folder}'"
+    exit 0
+    """.write(toFile: path, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+    let output = try runShell(
+      "/bin/\(shell.rawValue)",
+      shell.integration(executable: path) + """
+        _keynook_loaded=0; _keynook_load
+        echo "a:$WHICH"
+        keynook profile prod --here
+        echo "b:$WHICH:${KEYNOOK_PROFILE-unset}"
+        keynook profile dev
+        echo "c:$WHICH:${KEYNOOK_PROFILE-unset}"
+        keynook profile --here --reset
+        echo "d:$WHICH:${KEYNOOK_PROFILE-unset}"
+        """)
+    #expect(output == "a:folder\nb:prod:prod\nc:prod:prod\nd:folder:unset\n")
+  }
+
+  @Test(arguments: Shell.allCases)
   func keysRemovedInTheScreenLeaveTheShell(_ shell: Shell) throws {
     let directory = try TemporaryDirectory()
     let folder = directory.url.path(percentEncoded: false)

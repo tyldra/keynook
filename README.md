@@ -154,7 +154,7 @@ The search box sits above the list: press `/` and type to filter. Move with the 
 | `keynook env` | Write the keys as shell exports, `--format dotenv` or `--format json`. `--project` adds the allowed project's names |
 | `keynook project` | Show the project here, its profile and the key that fills each name. `project init NAME…` starts a `.keynook` |
 | `keynook allow`, `keynook deny` | Let the project here load its names in this folder, or stop it |
-| `keynook profile [NAME]` | Show or switch the project's profile, like `dev` or `prod`; `--reset` goes back to its default |
+| `keynook profile [NAME]` | Show or switch the project's profile, like `dev` or `prod`; `--here` switches only this terminal, `--reset` goes back to the default |
 | `keynook publish` | Give apps you open next exactly the keys whose scope includes apps |
 | `keynook doctor` | Check the registry, Keychain, apps, login agent, shell and plain-text copies, with a fix for each problem |
 | `keynook update` | Install the newest Keynook: `brew upgrade` for a Homebrew install, a checked download otherwise. `--check` only says whether one is out. New versions install at each login unless you turn that off with `--auto off` or in Settings |
@@ -204,7 +204,9 @@ Your code reads `STRIPE_SECRET_KEY` whichever profile is on. With `prod` on, `ST
 
 - **Terminals load the project when you `cd` in**, after you allow it once with `keynook allow`. Leaving the folder drops its names and keeps your other keys. Keynook asks again after the file changes, so a repository you clone can't ask for your keys by itself: read the file, then allow it. `keynook deny` stops it.
 - **`keynook profile prod`** switches the profile for that folder, and terminals in it switch at their next command. `keynook profile` on its own shows each name and the key that fills it, with the command that adds a missing one.
+- **Dev and prod side by side.** `keynook profile prod --here` switches only the terminal you type it in, so one terminal can run the app on dev while another runs it on prod. `keynook profile --here --reset` hands that terminal back to the folder's profile. For a single command, `keynook run --profile prod -- …` does the same without switching anything.
 - **`keynook run`** passes the project's names too, so a `package.json` script such as `"dev": "keynook run -- next dev"` also works from an editor's task runner or any script, with no shell set up. `keynook run --profile prod -- …` picks a profile for one command, in a project or not.
+- **Apps opened from the Dock or Finder** get keys from the login session, which is one for the whole Mac, so they get keys under their own names, never a project's names or profile. A program the project starts through `keynook run`, such as a `package.json` script, an editor task or a launch configuration, gets them, and so does anything you start from an editor's built-in terminal.
 - **Profile values are ordinary keys** named `NAME_PROFILE`. `keynook add NAME --profile prod` stores `NAME_PROD` and keeps it to commands that name it, so a production key never sits in every shell. You can see, copy and change it like any other key.
 
 ## How it works

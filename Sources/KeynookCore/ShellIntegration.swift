@@ -41,6 +41,7 @@ public enum Shell: String, CaseIterable, Sendable {
     keynook() {
       "$_keynook_bin" "$@" || return
       local arg
+      [[ ${1-} == profile ]] && _keynook_profile_here "${@:2}"
       case "${1-}" in
         (remove|rm|delete|rename|scope)
           for arg in "${@:2}"; do
@@ -56,6 +57,27 @@ public enum Shell: String, CaseIterable, Sendable {
           _keynook_load
           ;;
       esac
+      return 0
+    }
+
+    # keynook profile NAME --here gives this terminal its own profile; --here --reset hands it
+    # back to the folder's. keynook has checked the name by now.
+    _keynook_profile_here() {
+      local arg here=0 reset=0 name=
+      for arg in "$@"; do
+        case $arg in
+          --here) here=1 ;;
+          --reset) reset=1 ;;
+          -*) ;;
+          *) [[ -z $name ]] && name=$arg ;;
+        esac
+      done
+      (( here )) || return 0
+      if (( reset )); then
+        unset KEYNOOK_PROFILE
+      elif [[ -n $name ]]; then
+        export KEYNOOK_PROFILE=$name
+      fi
       return 0
     }
 
@@ -115,6 +137,7 @@ public enum Shell: String, CaseIterable, Sendable {
     keynook() {
       "$_keynook_bin" "$@" || return
       local arg
+      [[ ${1-} == profile ]] && _keynook_profile_here "${@:2}"
       case "${1-}" in
         remove|rm|delete|rename|scope)
           for arg in "${@:2}"; do
@@ -129,6 +152,27 @@ public enum Shell: String, CaseIterable, Sendable {
           _keynook_load
           ;;
       esac
+      return 0
+    }
+
+    # keynook profile NAME --here gives this terminal its own profile; --here --reset hands it
+    # back to the folder's. keynook has checked the name by now.
+    _keynook_profile_here() {
+      local arg here=0 reset=0 name=
+      for arg in "$@"; do
+        case $arg in
+          --here) here=1 ;;
+          --reset) reset=1 ;;
+          -*) ;;
+          *) [[ -z $name ]] && name=$arg ;;
+        esac
+      done
+      (( here )) || return 0
+      if (( reset )); then
+        unset KEYNOOK_PROFILE
+      elif [[ -n $name ]]; then
+        export KEYNOOK_PROFILE=$name
+      fi
       return 0
     }
 

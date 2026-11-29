@@ -13,18 +13,26 @@ struct ActiveProfile {
 
   /// `chosen` is --profile. With `useProject`, the .keynook here counts once it's allowed; one
   /// that isn't is left out, with a warning when `warn` is set.
-  static func current(_ context: Context, chosen: String?, useProject: Bool, warn: Bool) throws
-    -> ActiveProfile
-  {
+  /// `useTerminal` counts the profile `keynook profile --here` gave this terminal.
+  static func current(
+    _ context: Context, chosen: String?, useProject: Bool, warn: Bool, useTerminal: Bool = true
+  ) throws -> ActiveProfile {
     let variables = ProcessInfo.processInfo.environment
     let chosenProfile = try chosen.map(Profile.init)
-    let fromEnvironment = try variables["KEYNOOK_PROFILE"].flatMap { $0.isEmpty ? nil : $0 }.map(
-      Profile.init)
+    // A terminal's own profile, from keynook profile --here or KEYNOOK_PROFILE. It applies in
+    // projects only; outside one, only --profile fills names from NAME_PROFILE.
+    var fromTerminal: Profile?
+    if useTerminal, let raw = variables["KEYNOOK_PROFILE"], !raw.isEmpty {
+      fromTerminal = try? Profile(raw)
+      if fromTerminal == nil, warn {
+        Terminal.warn(
+          "KEYNOOK_PROFILE=\(raw) isn't a profile name; this terminal follows the folder's.")
+      }
+    }
     guard useProject, let project = Project.find(from: currentDirectory) else {
-      let profile = chosenProfile ?? fromEnvironment
       return ActiveProfile(
-        project: nil, file: nil, status: nil, profile: profile,
-        reason: chosenProfile != nil ? "chosen with --profile" : "from KEYNOOK_PROFILE")
+        project: nil, file: nil, status: nil, profile: chosenProfile,
+        reason: "chosen with --profile")
     }
     let shown = context.environment.display(project.file)
     let status = context.trust.status(of: project)
@@ -45,14 +53,24 @@ struct ActiveProfile {
     case .notAllowed:
       if warn { Terminal.warn("\(shown) isn't allowed yet. To load its keys, run: keynook allow") }
     }
+    if let terminal = fromTerminal, let file, !file.profiles.isEmpty,
+      !file.profiles.contains(terminal)
+    {
+      if warn {
+        Terminal.warn(
+          "This terminal's profile \(terminal) isn't in \(shown); it follows the folder's. Run: keynook profile --here --reset"
+        )
+      }
+      fromTerminal = nil
+    }
     let profile: Profile?
     let reason: String
     if let chosenProfile {
       (profile, reason) = (chosenProfile, "chosen with --profile")
-    } else if let fromEnvironment {
-      (profile, reason) = (fromEnvironment, "from KEYNOOK_PROFILE")
+    } else if let fromTerminal {
+      (profile, reason) = (fromTerminal, "this terminal only, set with keynook profile --here")
     } else if let name = record?.profile, let saved = try? Profile(name) {
-      (profile, reason) = (saved, "chosen with keynook profile")
+      (profile, reason) = (saved, "this folder, set with keynook profile")
     } else if let file {
       (profile, reason) = (file.defaultProfile, "the default")
     } else {
@@ -182,9 +200,18 @@ struct ProjectCommand: ParsableCommand {
   }
 }
 
-/// The project here, whether it's allowed, the profile on and what fills each name.
-func describeProject(_ context: Context, profile chosen: String?) throws {
-  let active = try ActiveProfile.current(context, chosen: chosen, useProject: true, warn: false)
+/// The project here, whether it's allowed, the profile on and what fills each name. `reason`
+/// replaces why the profile is on, for a profile not saved yet.
+func describeProject(
+  _ context: Context, profile chosen: String?, reason: String? = nil, useTerminal: Bool = true
+) throws {
+  var active = try ActiveProfile.current(
+    context, chosen: chosen, useProject: true, warn: false, useTerminal: useTerminal)
+  if let reason {
+    active = ActiveProfile(
+      project: active.project, file: active.file, status: active.status, profile: active.profile,
+      reason: reason)
+  }
   guard let project = active.project else { return }
   let shown = context.environment.display(project.file)
   switch active.status {
@@ -276,20 +303,31 @@ struct ProfileCommand: ParsableCommand {
     abstract: "Show or switch the profile, like dev or prod, for the project here.",
     discussion: """
       With prod on, NAME_PROD fills NAME when you have one, else NAME does. Terminals in the \
-      folder switch at their next command. For one command, use keynook run --profile prod -- …
+      folder switch at their next command.
+
+      --here switches only the terminal you type it in, so two terminals in one project can \
+      run dev and prod side by side; --here --reset hands it back to the folder's profile. \
+      For one command, use keynook run --profile prod -- …
       """)
 
   @Argument(help: "The profile to switch to. Leave it out to show the one that's on.")
   var name: String?
 
-  @Flag(help: "Go back to the file's default profile.")
+  @Flag(help: "Go back to the file's default profile, or with --here, to the folder's.")
   var reset = false
+
+  @Flag(help: "Switch only this terminal, not every terminal in the folder.")
+  var here = false
 
   func run() throws {
     let context = Context.current()
     let project = try requireProject(context)
     guard name != nil || reset else {
       try describeProject(context, profile: nil)
+      return
+    }
+    if here {
+      try switchThisTerminal(context, project)
       return
     }
     guard case .allowed = context.trust.status(of: project) else {
@@ -308,6 +346,47 @@ struct ProfileCommand: ParsableCommand {
     Terminal.say(
       "Profile \(profile ?? file.defaultProfile) is on here. Terminals in this folder switch at their next command."
     )
+    if let terminal = ProcessInfo.processInfo.environment["KEYNOOK_PROFILE"], !terminal.isEmpty {
+      Terminal.say(
+        Terminal.styled(
+          "This terminal stays on \(terminal), set with --here. To follow the folder: keynook profile --here --reset",
+          .dim, for: STDERR_FILENO))
+    }
     try describeProject(context, profile: nil)
+  }
+
+  /// Only the shell function can change the terminal's own environment: it exports
+  /// KEYNOOK_PROFILE after this succeeds and loads the keys again. This checks the profile and
+  /// shows what it fills.
+  private func switchThisTerminal(_ context: Context, _ project: Project) throws {
+    guard ProcessInfo.processInfo.environment["KEYNOOK_SHELL"] != nil else {
+      throw KeynookError(
+        "--here switches the terminal you type it in, which needs Keynook connected to it.",
+        hint:
+          "Turn Terminals on in Settings, or set it yourself: export KEYNOOK_PROFILE=\(name ?? "prod")"
+      )
+    }
+    guard case .allowed = context.trust.status(of: project) else {
+      throw KeynookError(
+        "\(context.environment.display(project.file)) isn't allowed.",
+        hint: "Read it, then run: keynook allow")
+    }
+    if reset {
+      Terminal.say("This terminal follows the folder's profile again.")
+      try describeProject(context, profile: nil, useTerminal: false)
+      return
+    }
+    let file = try project.parsed()
+    guard let profile = try name.map(Profile.init) else { return }
+    if !file.profiles.isEmpty, !file.profiles.contains(profile) {
+      throw KeynookError(
+        "This project has no profile \(profile); it has \(file.profiles.map(\.name).joined(separator: ", ")).",
+        hint: "Add [\(profile)] to \(context.environment.display(project.file)) first.")
+    }
+    Terminal.say(
+      "Profile \(profile) is on in this terminal only. Other terminals in the folder keep theirs.")
+    try describeProject(
+      context, profile: profile.name,
+      reason: "this terminal only, set with keynook profile --here")
   }
 }
