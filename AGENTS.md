@@ -104,9 +104,9 @@ Run `./scripts/check.sh` once before saying the work is done.
   `exposed` only where the value must leave the process; never put it in an
   error, a log or test output.
 - Values reach `/usr/bin/security` on stdin, never in its arguments.
-- The full-screen manager never draws a value; `ScreenTests` checks that the
-  screen text holds none. Search sits above the list; anything that asks for
-  input or confirmation opens as a centred `Panel` dialog over the dimmed
+- The full-screen manager draws values only while tab has them shown, and
+  always opens with them hidden; `ScreenTests` checks both. Search sits above
+  the list; anything that asks for input or confirmation opens as a centred `Panel` dialog over the dimmed
   list and closes with escape. Never let colour alone carry state: the
   selection (`.selected`) is a bar with an accent marker, drawn in reverse
   video when the terminal doesn't report its colours, and every status pairs

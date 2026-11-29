@@ -87,7 +87,7 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
 
 ## The screen
 
-`keynook` with no command opens a full-screen view of your keys in the terminal. It takes its colours from your terminal's theme, dark or light, and never shows a value: only the last four characters of a long one.
+`keynook` with no command opens a full-screen view of your keys in the terminal. It takes its colours from your terminal's theme, dark or light, and shows only the last four characters of a long value until you press tab. Tab shows every value in the list, tab again hides them, and the view always opens with them hidden.
 
 ```text
  ╭─ Keynook ───────────────────────────────────────────────────────────────────── 7 keys ─╮
@@ -104,11 +104,11 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
  │                                                                                        │
  │   Every new terminal, and every app you open from now on, gets it.                     │
  │                                                                                        │
- │   ⏎ copy   / search   a add   e edit   d delete   , settings   ? help   q quit         │
+ │   ⏎ copy   / search   tab show values   d delete   , settings   ? help   q quit        │
  ╰────────────────────────────────────────────────────────────────────────────────────────╯
 ```
 
-The search box sits above the list: press `/` and type to filter. Move with the arrow keys (or `j` and `k`) and press enter to copy a value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes and on to its buttons, the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. `⌃S` adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. The mouse works too: click a key to select it, double-click to copy, scroll to move, or click a button or one of the hints at the bottom of the box. `,` opens Settings: Terminals (the marked line in your shell startup file), Open at login (the login agent below), automatic updates and how long a copied value stays on the clipboard, each changed with the arrow keys as you go, and Uninstall Keynook… at the end. `x` exports your keys to a `.env`, `.json` or `.csv` file. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
+The search box sits above the list: press `/` and type to filter. Move with the arrow keys (or `j` and `k`) and press enter to copy a value, or tab to show or hide every value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes and on to its buttons, the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. `⌃S` adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. The mouse works too: click a key to select it, double-click to copy, scroll to move, or click a button or one of the hints at the bottom of the box. `,` opens Settings: Terminals (the marked line in your shell startup file), Open at login (the login agent below), automatic updates and how long a copied value stays on the clipboard, each changed with the arrow keys as you go, and Uninstall Keynook… at the end. `x` exports your keys to a `.env`, `.json` or `.csv` file. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
 
 ## Commands
 
@@ -184,8 +184,8 @@ Programs already running keep the keys they started with until you restart them.
 
 Keynook keeps keys out of dotfiles, shell history, scrollback and screenshots of your terminal:
 
-- It prints a value only into a pipe or a file, or with `--reveal`.
-- Values never appear in its errors or in `keynook list`.
+- It prints a value only into a pipe or a file, or when you ask: `--reveal`, `keynook list --show`, or tab in the full-screen view, which hides them again on a second tab or when you quit.
+- Values never appear in its errors.
 - A copied value is marked so clipboard managers that honour [nspasteboard.org](http://nspasteboard.org) markers leave it out of their history, and is cleared after 45 seconds, or the time chosen in Settings.
 - Keynook turns off core dumps for itself and creates files only you can read.
 - `keynook export` is the exception that writes values out: in plain text, to a file only you can read. Delete it when you're done with it.
