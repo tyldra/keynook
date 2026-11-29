@@ -307,6 +307,8 @@ final class TestClock: Sendable {
         shellReady: false, version: "0.3.2", newerVersion: "0.3.3", keyCount: 2))
     let changes = Mutex<[SettingsChange]>([])
     let exported = Mutex<[String]>([])
+    /// What checking for updates finds.
+    let available = Mutex<String?>(nil)
   }
 
   func screen(settings saved: SavedSettings) -> KeynookScreen {
@@ -324,10 +326,11 @@ final class TestClock: Sendable {
               case .automaticUpdates(let on):
                 if on { throw KeynookError("Updates are off for this test.") }
               case .clipboardSeconds(let seconds): state.clipboardSeconds = seconds
-              case .setupOffered: break
+              case .setupOffered, .updateOffered: break
               }
             }
-          }),
+          },
+          checkForUpdate: { saved.available.withLock { $0 } }),
         export: { path in
           saved.exported.withLock { $0.append(path) }
           return 2
@@ -345,7 +348,7 @@ final class TestClock: Sendable {
     #expect(shown.contains("Terminals") && shown.contains("Clear clipboard after"))
     #expect(shown.contains("~/.zshrc is untouched."))
     saved.state.withLock { $0.openAtLogin = false }
-    #expect(shown.contains("0.3.3 is out: keynook update"))
+    #expect(shown.contains("0.3.3 is out") && shown.contains("Update to 0.3.3…"))
     #expect(shown.contains("Uninstall Keynook…"))
     press(&screen, .left)
     #expect(saved.state.withLock { $0.terminals })
@@ -371,6 +374,43 @@ final class TestClock: Sendable {
     #expect(saved.state.withLock { $0.clipboardSeconds } == 15)
     press(&screen, .escape)
     #expect(!text(&screen).contains("Clear clipboard after"))
+  }
+
+  @Test func settingsChecksForUpdatesAndOffersToInstallOne() throws {
+    let saved = SavedSettings()
+    saved.state.withLock { $0.newerVersion = nil }
+    var screen = screen(settings: saved)
+    // Up from the first row wraps to Uninstall; once more is Check for updates.
+    press(&screen, .character(","), .up, .up)
+    #expect(text(&screen, height: 44).contains("Asks GitHub whether a version newer than 0.3.2"))
+    press(&screen, .enter)
+    #expect(text(&screen, height: 44).contains("Keynook 0.3.2 is the newest version."))
+    saved.available.withLock { $0 = "0.4.0" }
+    press(&screen, .enter)
+    let offered = frame(&screen, height: 40)
+    let shown = offered.lines.map(\.plain).joined(separator: "\n")
+    #expect(
+      shown.contains("Update available") && shown.contains("Keynook 0.4.0 is out. You have 0.3.2."))
+    #expect(isFocused("Update now", in: offered))
+    // Later goes back to settings.
+    press(&screen, .left, .enter)
+    #expect(text(&screen, height: 44).contains("Clear clipboard after"))
+    press(&screen, .enter)
+    let stillOpen = screen.handle(.enter)
+    #expect(!stillOpen)
+    #expect(screen.exit == .update("0.4.0"))
+  }
+
+  @Test func aNewVersionOpensItsDialogOnceWhenTheScreenOpens() {
+    let saved = SavedSettings()
+    var screen = screen(settings: saved)
+    screen.offerUpdate("0.3.3")
+    #expect(saved.changes.withLock { $0 } == [.updateOffered("0.3.3")])
+    #expect(text(&screen, height: 40).contains("Update available"))
+    press(&screen, .escape)
+    let shown = text(&screen)
+    #expect(!shown.contains("Update available") && shown.contains("keynook update"))
+    #expect(screen.exit == .quit)
   }
 
   @Test func theFirstOpenOffersToConnectTerminalsAndApps() {

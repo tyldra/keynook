@@ -43,18 +43,24 @@ public enum SettingsChange: Equatable, Sendable {
   case clipboardSeconds(Int)
   /// The setup dialog was answered, either way; it doesn't open by itself again.
   case setupOffered
+  /// The update dialog opened by itself for this version; it doesn't again for the same one.
+  case updateOffered(String)
 }
 
 /// How the screen reads and changes settings; the keynook command supplies the real ones.
 public struct SettingsAccess {
   public let load: () -> SettingsState
   public let apply: (SettingsChange) throws -> Void
+  /// Asks for the newest release now; returns its version when it's newer than this one.
+  public let checkForUpdate: (() throws -> String?)?
 
   public init(
-    load: @escaping () -> SettingsState, apply: @escaping (SettingsChange) throws -> Void
+    load: @escaping () -> SettingsState, apply: @escaping (SettingsChange) throws -> Void,
+    checkForUpdate: (() throws -> String?)? = nil
   ) {
     self.load = load
     self.apply = apply
+    self.checkForUpdate = checkForUpdate
   }
 }
 
@@ -63,11 +69,16 @@ public enum UIExit: Equatable, Sendable {
   case quit
   /// Uninstall was confirmed; it runs once the terminal is back to normal.
   case uninstall
+  /// Update now was pressed for this version; it installs once the terminal is back to normal.
+  case update(String)
 }
 
-/// A row of the settings dialog: a choice, or the uninstall button at the end.
+/// A row of the settings dialog: a choice, or one of the two buttons at the end.
 enum SettingsRow: Int, CaseIterable {
-  case terminals, openAtLogin, automaticUpdates, clipboard, uninstall
+  case terminals, openAtLogin, automaticUpdates, clipboard, checkUpdates, uninstall
+
+  /// The rows drawn as buttons below the choices.
+  var isButton: Bool { self == .checkUpdates || self == .uninstall }
 
   var title: String {
     switch self {
@@ -75,6 +86,7 @@ enum SettingsRow: Int, CaseIterable {
     case .openAtLogin: "Open at login"
     case .automaticUpdates: "Automatic updates"
     case .clipboard: "Clear clipboard after"
+    case .checkUpdates: "Check for updates"
     case .uninstall: "Uninstall Keynook…"
     }
   }
@@ -83,7 +95,7 @@ enum SettingsRow: Int, CaseIterable {
     switch self {
     case .terminals, .openAtLogin, .automaticUpdates: ["on", "off"]
     case .clipboard: Preferences.clipboardChoices.map { "\($0) s" }
-    case .uninstall: []
+    case .checkUpdates, .uninstall: []
     }
   }
 
@@ -93,7 +105,7 @@ enum SettingsRow: Int, CaseIterable {
     case .openAtLogin: state.openAtLogin ? 0 : 1
     case .automaticUpdates: state.automaticUpdates ? 0 : 1
     case .clipboard: Preferences.clipboardChoices.firstIndex(of: state.clipboardSeconds) ?? 2
-    case .uninstall: 0
+    case .checkUpdates, .uninstall: 0
     }
   }
 
@@ -103,7 +115,7 @@ enum SettingsRow: Int, CaseIterable {
     case .openAtLogin: .openAtLogin(choice == 0)
     case .automaticUpdates: .automaticUpdates(choice == 0)
     case .clipboard: .clipboardSeconds(Preferences.clipboardChoices[choice])
-    case .uninstall: nil
+    case .checkUpdates, .uninstall: nil
     }
   }
 
@@ -130,6 +142,9 @@ enum SettingsRow: Int, CaseIterable {
       }
     case .clipboard:
       "A copied value leaves the clipboard after \(state.clipboardSeconds) seconds."
+    case .checkUpdates:
+      state.newerVersion.map { "Keynook \($0) is out. Press enter to install it." }
+        ?? "Asks GitHub whether a version newer than \(state.version) is out."
     case .uninstall:
       "Removes everything Keynook added or changed, your keys included, and the program itself."
     }
@@ -145,7 +160,7 @@ enum SettingsRow: Int, CaseIterable {
     case .openAtLogin: "Open at login \(state.openAtLogin ? "on" : "off")."
     case .automaticUpdates: "Automatic updates \(state.automaticUpdates ? "on" : "off")."
     case .clipboard: "The clipboard clears after \(state.clipboardSeconds) seconds."
-    case .uninstall: ""
+    case .checkUpdates, .uninstall: ""
     }
   }
 }

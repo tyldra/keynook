@@ -74,7 +74,8 @@ import Testing
     let store = UpdateStore(directory: directory.url)
     #expect(store.load() == UpdateState())
     let state = UpdateState(
-      checked: Date(timeIntervalSince1970: 1_800_000_000), latest: "0.3.0", automatic: true)
+      checked: Date(timeIntervalSince1970: 1_800_000_000), latest: "0.3.0", automatic: true,
+      offered: "0.3.0")
     try store.save(state)
     #expect(store.load() == state)
     let mode =

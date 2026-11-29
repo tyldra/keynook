@@ -95,11 +95,15 @@ public struct UpdateState: Codable, Sendable, Equatable {
   public var automaticChosen: Bool
   /// When each remote message was last shown, by id.
   public var shown: [String: Date]
+  /// The version the full-screen view last offered in its update dialog, so it opens once per
+  /// version.
+  public var offered: String?
 
   public init(
     checked: Date? = nil, latest: String? = nil, told: Date? = nil, automatic: Bool = true,
-    automaticChosen: Bool = false, shown: [String: Date] = [:]
+    automaticChosen: Bool = false, shown: [String: Date] = [:], offered: String? = nil
   ) {
+    self.offered = offered
     self.checked = checked
     self.latest = latest
     self.told = told
@@ -117,6 +121,7 @@ public struct UpdateState: Codable, Sendable, Equatable {
     automatic =
       automaticChosen ? try values.decodeIfPresent(Bool.self, forKey: .automatic) ?? true : true
     shown = try values.decodeIfPresent([String: Date].self, forKey: .shown) ?? [:]
+    offered = try values.decodeIfPresent(String.self, forKey: .offered)
   }
 
   /// The messages due now: a `later` one a day after it was last shown, a `done` one only once.

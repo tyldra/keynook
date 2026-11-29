@@ -105,6 +105,9 @@ public struct KeynookScreen {
     case starter([StarterPart], focus: Int)
     /// The export dialog; `then` is where escape goes back to.
     case exportFile(Field, fromUninstall: Bool)
+    /// A newer version is out: Later or Update now. Escape goes back to settings when it came
+    /// from there.
+    case update(String, installFocused: Bool, fromSettings: Bool)
     case help
   }
 
@@ -157,6 +160,13 @@ public struct KeynookScreen {
   /// Opens the setup dialog, both parts ticked, as the first thing on screen.
   public mutating func offerSetup() {
     mode = .setup(terminals: true, apps: true, focus: .setUp)
+  }
+
+  /// Opens the update dialog for a newer version, once per version, as the first thing on
+  /// screen.
+  public mutating func offerUpdate(_ version: String) {
+    try? services.settings?.apply(.updateOffered(version))
+    mode = .update(version, installFocused: true, fromSettings: false)
   }
 
   /// Shows a line, such as a newer version being out, until the next key or click.
@@ -270,6 +280,8 @@ public struct KeynookScreen {
     case .setup(let terminals, let apps, let focus): setup(terminals, apps, focus, key)
     case .uninstall(let focus):
       return confirmUninstall(focus, key)
+    case .update(let version, let installFocused, let fromSettings):
+      return confirmUpdate(version, installFocused, fromSettings, key)
     case .starter(let parts, let focus): starter(parts, focus, key)
     case .exportFile(var field, let fromUninstall):
       if edit(&field, key) {
@@ -675,6 +687,8 @@ public struct KeynookScreen {
     case .enter, .character(" "):
       if row == .uninstall {
         mode = .uninstall(focus: .keep)
+      } else if row == .checkUpdates {
+        checkForUpdates(state)
       } else {
         change(state, row, to: (choice + 1) % count)
       }
@@ -776,6 +790,59 @@ public struct KeynookScreen {
       mode = .browse
       say("Press a to add a key or i to import a file whenever you like.", .info)
     }
+  }
+
+  /// Asks for a newer version now, unless the last check already found one, and offers it.
+  private mutating func checkForUpdates(_ state: SettingsState) {
+    guard let settings = services.settings, let check = settings.checkForUpdate else {
+      say("Checking for updates isn't available here.", .problem)
+      return
+    }
+    if let newer = state.newerVersion {
+      mode = .update(newer, installFocused: true, fromSettings: true)
+      return
+    }
+    do {
+      if let newer = try check() {
+        mode = .update(newer, installFocused: true, fromSettings: true)
+      } else {
+        mode = .settings(settings.load(), row: .checkUpdates)
+        say("Keynook \(state.version) is the newest version.")
+      }
+    } catch {
+      fail(error)
+    }
+  }
+
+  /// Update now is focused, since the dialog only opens when there is something to install.
+  /// It closes the screen; the install runs once the terminal is back, then Keynook opens
+  /// again.
+  private mutating func confirmUpdate(
+    _ version: String, _ installFocused: Bool, _ fromSettings: Bool, _ key: Key
+  ) -> Bool {
+    var installFocused = installFocused
+    switch key {
+    case .escape, .control("c"), .character("q"), .character("n"):
+      if fromSettings, let settings = services.settings {
+        mode = .settings(settings.load(), row: .checkUpdates)
+      } else {
+        mode = .browse
+        say("Install it any time from Settings (,) or with keynook update.", .info)
+      }
+      return true
+    case .left, .right, .tab, .backTab, .character("h"), .character("l"):
+      installFocused.toggle()
+    case .enter, .character(" "):
+      guard installFocused else { return confirmUpdate(version, false, fromSettings, .escape) }
+      exit = .update(version)
+      return false
+    case .character("y"), .character("u"):
+      exit = .update(version)
+      return false
+    default: break
+    }
+    mode = .update(version, installFocused: installFocused, fromSettings: fromSettings)
+    return true
   }
 
   /// Keep Keynook is focused, so enter on its own never uninstalls. Export first saves the
@@ -1232,11 +1299,18 @@ public struct KeynookScreen {
       hints = [
         ("← →", "choose", nil), ("y", "delete", .character("y")), ("esc", "cancel", .escape),
       ]
-    case .settings(_, let row):
-      hints =
-        row == .uninstall
-        ? [("↑ ↓", "move", nil), ("⏎", "uninstall…", .enter), ("esc", "close", .escape)]
-        : [("↑ ↓", "move", nil), ("← →", "change", nil), ("esc", "close", .escape)]
+    case .settings(let state, let row):
+      switch row {
+      case .uninstall:
+        hints = [("↑ ↓", "move", nil), ("⏎", "uninstall…", .enter), ("esc", "close", .escape)]
+      case .checkUpdates:
+        hints = [
+          ("↑ ↓", "move", nil), ("⏎", state.newerVersion == nil ? "check" : "update…", .enter),
+          ("esc", "close", .escape),
+        ]
+      default:
+        hints = [("↑ ↓", "move", nil), ("← →", "change", nil), ("esc", "close", .escape)]
+      }
     case .setup(_, _, let focus):
       hints =
         focus == .terminals || focus == .apps
@@ -1247,6 +1321,8 @@ public struct KeynookScreen {
         : [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "not now", .escape)]
     case .uninstall:
       hints = [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "keep", .escape)]
+    case .update:
+      hints = [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "later", .escape)]
     case .exportFile: hints = [("⏎", "export", .enter), ("esc", "cancel", .escape)]
     case .starter:
       hints = [("↑ ↓", "move", nil), ("⏎", "choose", .enter), ("esc", "later", .escape)]
@@ -1412,7 +1488,7 @@ public struct KeynookScreen {
       return panel
     case .settings(let state, let focused):
       var panel = Panel(title: "Settings", border: .quiet, width: dialogWidth)
-      for row in SettingsRow.allCases where row != .uninstall {
+      for row in SettingsRow.allCases where !row.isButton {
         if roomy || row == .terminals { panel.add(Line()) }
         panel.add(
           Line(row.title, row == focused ? [.accent, .strong] : .strong), click: .part(row.rawValue)
@@ -1451,11 +1527,22 @@ public struct KeynookScreen {
       version.pad(to: 9)
       version.add(state.version)
       if let newer = state.newerVersion {
-        version.add(" · \(newer) is out: keynook update", .accent)
+        version.add(" · \(newer) is out", .accent)
       } else {
-        version.add(" · up to date", .quiet)
+        version.add(" · up to date as of the last check", .quiet)
       }
       panel.add(version)
+      panel.add(Line())
+      var check = Line()
+      check.add(
+        state.newerVersion.map { " Update to \($0)… " } ?? " \(SettingsRow.checkUpdates.title) ",
+        focused == .checkUpdates ? [.accent, .focused, .strong] : [.accent, .strong])
+      panel.add(check, click: .part(SettingsRow.checkUpdates.rawValue))
+      if focused == .checkUpdates {
+        for piece in wrap(SettingsRow.checkUpdates.meaning(in: state), panel.inner) {
+          panel.add(Line(piece, .quiet))
+        }
+      }
       panel.add(Line())
       var uninstall = Line()
       uninstall.add(
@@ -1548,6 +1635,26 @@ public struct KeynookScreen {
         (
           "Uninstall", focus == .uninstall ? [.bad, .focused, .strong] : .bad, .key(.character("y"))
         ),
+      ])
+      return panel
+    case .update(let version, let installFocused, _):
+      var panel = Panel(title: "Update available", border: .quiet, width: dialogWidth)
+      panel.add(Line())
+      let current = services.settings?.load().version
+      panel.add(Line("Keynook \(version) is out." + (current.map { " You have \($0)." } ?? "")))
+      panel.add(Line())
+      for piece in wrap(
+        "Update now closes this screen, installs it and opens Keynook again. Your keys and settings stay as they are.",
+        panel.inner)
+      {
+        panel.add(Line(piece, .quiet))
+      }
+      panel.add(Line())
+      panel.add(Line("What's new: github.com/tyldra/keynook/releases", .quiet))
+      panel.add(Line())
+      panel.addButtons([
+        ("Later", installFocused ? [] : [.focused, .strong], .key(.escape)),
+        ("Update now", installFocused ? primary : [.accent, .strong], .key(.character("y"))),
       ])
       return panel
     case .exportFile(let field, _):

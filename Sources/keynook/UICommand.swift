@@ -11,7 +11,7 @@ struct UI: ParsableCommand {
     abstract: "Open the full-screen key manager. Plain keynook opens it too.",
     discussion: """
       Move with the arrow keys, press enter to copy a value, and ? for every key. Values never \
-      appear on the screen.
+      appear on the screen until you press tab.
       """)
 
   func run() throws {
@@ -48,13 +48,31 @@ struct UI: ParsableCommand {
     let connected =
       Lifecycle.shells(context).contains(where: \.isInstalled)
       || { if case .installed = context.agent.status() { true } else { false } }()
+    let offerSetup = !preferences.setupOffered && !connected
+    // A newer version opens its own dialog once; after that the status line mentions it.
+    let updates = UpdateStore(directory: context.environment.configDirectory).load()
+    let newer = updates.latest.flatMap { Release.isNewer($0, than: Keynook.version) ? $0 : nil }
+    let offerUpdate = offerSetup || updates.offered == newer ? nil : newer
     let exit = try KeynookUI.run(
-      services: services, announcement: Updates.announcement(),
-      offerSetup: !preferences.setupOffered && !connected)
-    if exit == .uninstall {
+      services: services, announcement: offerUpdate == nil ? Updates.announcement() : nil,
+      offerSetup: offerSetup, offerUpdate: offerUpdate)
+    switch exit {
+    case .quit: break
+    case .uninstall:
       Lifecycle.report(Lifecycle.uninstall(context))
       // Ends here, so no update check writes Keynook's files back.
       throw ExitCode.success
+    case .update:
+      try Lifecycle.requireReal(context, "the program")
+      let release = try Updates.latest()
+      try Updates.install(release, executable: context.executable, quiet: false)
+      Terminal.say("Opening Keynook \(release.version)…")
+      // SAFETY: the strdup copy stays alive until execv replaces the process; when execv fails
+      // the copy leaks for the few moments before this process exits.
+      let argv = unsafe [strdup(context.executable), nil]
+      ProcessHardening.restore()
+      _ = unsafe execv(context.executable, argv)
+      Terminal.say("Updated. Run keynook to open the new version.")
     }
   }
 
@@ -105,6 +123,10 @@ struct UI: ParsableCommand {
           var saved = preferences.load()
           saved.setupOffered = true
           try preferences.save(saved)
+        case .updateOffered(let version):
+          var state = updates.load()
+          state.offered = version
+          try updates.save(state)
         case .openAtLogin(let on):
           try Lifecycle.requireReal(context, "the login item")
           if on {
@@ -122,6 +144,14 @@ struct UI: ParsableCommand {
           saved.clipboardSeconds = seconds
           try preferences.save(saved)
         }
+      },
+      checkForUpdate: {
+        let release = try Updates.latest()
+        var state = updates.load()
+        state.checked = Date()
+        state.latest = release.version
+        try? updates.save(state)
+        return Release.isNewer(release.version, than: Keynook.version) ? release.version : nil
       })
   }
 }
