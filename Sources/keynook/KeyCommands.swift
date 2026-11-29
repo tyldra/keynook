@@ -135,6 +135,10 @@ struct Add: ParsableCommand {
 
       --scope shells keeps the key out of apps; --scope on-demand gives it only to commands \
       that name it, like keynook run --only NAME.
+
+      --profile prod stores the prod value of NAME as NAME_PROD, kept to commands that name it \
+      unless --scope says otherwise. Programs still read NAME: with prod on in a project, or \
+      with keynook run --profile prod, NAME_PROD fills it.
       """)
 
   @Argument(
@@ -142,13 +146,20 @@ struct Add: ParsableCommand {
     completion: .custom(completeKeyNames))
   var name: String
 
-  @Option(help: "Where the key goes: everywhere, shells or on-demand.")
-  var scope: KeyScope = .everywhere
+  @Option(
+    help:
+      "Where the key goes: everywhere (the default), shells, or on-demand (the default with --profile)."
+  )
+  var scope: KeyScope?
+
+  @Option(help: "Store the value for this profile, like prod, as NAME_PROD.")
+  var profile: String?
 
   @OptionGroup var input: ValueInput
 
   func run() throws {
-    let name = try keyName(name)
+    let name = try profiledName(name, profile)
+    let scope = scope ?? (profile == nil ? .everywhere : .onDemand)
     let vault = Context.current().vault
     // Check before asking, so nobody pastes a key only to hear the name is taken.
     try vault.requireUnregistered(name)
@@ -169,10 +180,13 @@ struct SetValue: ParsableCommand {
   @Argument(help: "The key to change.", completion: .custom(completeKeyNames))
   var name: String
 
+  @Option(help: "Change the value for this profile, like prod: NAME_PROD.")
+  var profile: String?
+
   @OptionGroup var input: ValueInput
 
   func run() throws {
-    let name = try keyName(name)
+    let name = try profiledName(name, profile)
     let vault = Context.current().vault
     try vault.requireRegistered(name)
     let value = try input.read(for: name)

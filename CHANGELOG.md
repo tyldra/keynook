@@ -24,6 +24,11 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- **Projects and profiles.** A `.keynook` file at a project's root lists the names its programs read, never their values, so you commit it. After `keynook allow`, terminals load those names when you `cd` into the folder and drop them when you leave, and `keynook run` passes them too. Profiles such as dev and prod fill each name from `NAME_DEV` or `NAME_PROD` when you have one, else from `NAME`, so code reads the same name everywhere; `keynook profile prod` switches, `keynook add NAME --profile prod` stores `NAME_PROD` for commands only, and `keynook project` shows which key fills each name. Keynook asks again whenever the file changes, so a cloned repository can't ask for your keys by itself. ([#38](https://github.com/tyldra/keynook/pull/38))
+- **The README says what Keynook is for,** with MCP servers, command-line tools, editors, projects and AI agents as examples. ([#38](https://github.com/tyldra/keynook/pull/38))
+
 ## [0.4.2] - 2026-11-29
 
 **Tab shows and hides every value in the full-screen view, and `keynook list --show` drops its scrollback line.**

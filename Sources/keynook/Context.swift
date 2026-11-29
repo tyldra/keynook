@@ -10,6 +10,9 @@ struct Context {
   /// The path this keynook runs from, for the login agent and shell integration to call back.
   let executable: String
 
+  /// The project files the person allowed.
+  var trust: ProjectTrust { ProjectTrust(directory: environment.configDirectory) }
+
   /// Deletes the access log versions up to 0.3.4 kept, so nothing of it stays behind.
   func removeOldAccessLog() {
     for name in ["access.log", "access.log.1"] {
@@ -58,6 +61,17 @@ func keyName(_ raw: String) throws -> KeyName {
   } catch {
     throw ValidationError(error.description)
   }
+}
+
+/// NAME, or NAME_PROFILE with a profile: the key that holds that profile's value.
+func profiledName(_ raw: String, _ profile: String?) throws -> KeyName {
+  let name = try keyName(raw)
+  guard let profile else { return name }
+  let chosen = try Profile(profile)
+  guard let variant = chosen.variant(of: name) else {
+    throw ValidationError("\(name)\(chosen.suffix) isn't a name Keynook can store.")
+  }
+  return variant
 }
 
 /// Names for shell completion, read from the registry.

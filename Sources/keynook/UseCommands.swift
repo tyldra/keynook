@@ -133,14 +133,25 @@ struct Run: ParsableCommand {
       values even where no shell loaded them, like cron jobs and editor tasks. Without --only it \
       passes the keys your shells get; an on-demand key goes only to a command that names it.
 
+      In a project you allowed, it also passes the names the project's .keynook lists, filled \
+      for the profile that's on. --profile prod fills NAME from NAME_PROD for this command, in \
+      a project or not.
+
         keynook run -- npm start
         keynook run --only OPENAI_API_KEY -- python app.py
+        keynook run --profile prod -- npm run deploy
       """)
 
   @Option(
     name: .customLong("only"), help: "Pass only this key. Repeat it for more.",
     completion: .custom(completeKeyNames))
   var only: [String] = []
+
+  @Option(help: "Fill each NAME from NAME_PROFILE, like prod. Overrides the project's profile.")
+  var profile: String?
+
+  @Flag(help: "Leave out the names the project here lists.")
+  var noProject = false
 
   @Argument(parsing: .captureForPassthrough, help: "The command and its arguments, after --.")
   var command: [String] = []
@@ -165,6 +176,25 @@ struct Run: ParsableCommand {
             "Couldn't pass \(lookup.name) to the command: \(lastSystemErrorMessage)")
         }
       case .missing: Terminal.warn("\(lookup.name) has no value in the Keychain; not passed.")
+      case .failed(let error): throw error
+      }
+    }
+    // The project's names and the profile's, filled after the rest so they win.
+    let additions = try ActiveProfile.current(
+      context, chosen: profile, useProject: !noProject, warn: true
+    ).additions(vault, warn: true)
+    let filled = vault.lookUp(additions.map(\.key))
+    for (addition, lookup) in zip(additions, filled) {
+      switch lookup.result {
+      case .found(let value):
+        // SAFETY: setenv copies both strings into the environment.
+        guard unsafe setenv(addition.variable.rawValue, value.exposed, 1) == 0 else {
+          throw KeynookError(
+            "Couldn't pass \(addition.variable) to the command: \(lastSystemErrorMessage)")
+        }
+      case .missing:
+        Terminal.warn(
+          "\(addition.key) has no value in the Keychain; \(addition.variable) not passed.")
       case .failed(let error): throw error
       }
     }
@@ -202,6 +232,12 @@ struct Env: ParsableCommand {
   @Flag(help: "Write to the terminal too.")
   var reveal = false
 
+  @Option(help: "Also write each NAME filled from NAME_PROFILE, like prod.")
+  var profile: String?
+
+  @Flag(help: "Also write the names the allowed project here lists. Terminals load keys with this.")
+  var project = false
+
   func run() throws {
     try requireSafeOutput(reveal: reveal, example: "keynook env")
     let context = Context.current()
@@ -220,6 +256,25 @@ struct Env: ParsableCommand {
       case .failed(let error):
         complete = false
         Terminal.warn(error.message)
+      }
+    }
+    if project || profile != nil {
+      let additions = try ActiveProfile.current(
+        context, chosen: profile, useProject: project, warn: true
+      ).additions(vault, warn: true)
+      for (addition, lookup) in zip(additions, vault.lookUp(additions.map(\.key))) {
+        switch lookup.result {
+        case .found(let value):
+          entries.removeAll { $0.name == addition.variable }
+          entries.append((addition.variable, value))
+        case .missing:
+          complete = false
+          Terminal.warn(
+            "\(addition.key) has no value in the Keychain; \(addition.variable) left out.")
+        case .failed(let error):
+          complete = false
+          Terminal.warn(error.message)
+        }
       }
     }
     print(format.render(entries), terminator: "")

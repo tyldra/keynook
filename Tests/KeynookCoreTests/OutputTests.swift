@@ -175,6 +175,43 @@ import Testing
     #expect(output == "narrow:unset fake:loaded value\n")
   }
   @Test(arguments: Shell.allCases)
+  func enteringAndLeavingAProjectLoadsItsNames(_ shell: Shell) throws {
+    let directory = try TemporaryDirectory()
+    let folder = directory.url.path(percentEncoded: false)
+    let path = directory.url.appending(path: "keynook").path(percentEncoded: false)
+    // A stand-in keynook whose env adds PROJECT_KEY in a folder with a .keynook.
+    try """
+    #!/bin/sh
+    echo call >> '\(folder)/calls'
+    if [ "$1" = env ]; then
+      echo "export SHELL_KEY='s'"
+      [ -f .keynook ] && echo "export PROJECT_KEY='p'"
+    fi
+    exit 0
+    """.write(toFile: path, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+    try FileManager.default.createDirectory(
+      at: directory.url.appending(path: "app/src"), withIntermediateDirectories: true)
+    try Data("PROJECT_KEY\n".utf8).write(to: directory.url.appending(path: "app/.keynook"))
+    // zsh reloads on the directory change; bash before its next prompt.
+    let prompt = shell == .bash ? "_keynook_prompt" : ":"
+    let output = try runShell(
+      "/bin/\(shell.rawValue)",
+      shell.integration(executable: path) + """
+        cd '\(folder)'; _keynook_loaded=0; _keynook_load
+        cd app; \(prompt)
+        echo "in:${PROJECT_KEY-unset}"
+        cd src; \(prompt)
+        cd ../..; \(prompt)
+        echo "out:${PROJECT_KEY-unset} shell:$SHELL_KEY"
+        """)
+    #expect(output.hasSuffix("in:p\nout:unset shell:s\n"))
+    // Moving inside the project loaded nothing again.
+    let calls = try String(contentsOf: directory.url.appending(path: "calls"), encoding: .utf8)
+    #expect(calls.split(separator: "\n").count == (shell == .bash ? 4 : 3))
+  }
+
+  @Test(arguments: Shell.allCases)
   func keysRemovedInTheScreenLeaveTheShell(_ shell: Shell) throws {
     let directory = try TemporaryDirectory()
     let folder = directory.url.path(percentEncoded: false)
