@@ -42,7 +42,7 @@ public enum KeynookUI {
     var pointer = Frame.Pointer.default
     while true {
       let (width, height) = terminal.size
-      screen.prepare(height: height)
+      screen.prepare(height: height, width: width)
       if colors, palette.accent != screen.accent { palette = palette.with(accent: screen.accent) }
       let frame = screen.frame(width: width, height: height)
       let text = render(frame, palette: palette)

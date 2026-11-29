@@ -24,6 +24,26 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- **A header that names the profile.** The full-screen view opens with the profile on (◆ dev), where it was chosen (this terminal, this folder, everywhere) and the project you're in. While prod is on, the whole header turns red.
+- **Profile keys under their name.** `NAME_DEV` and `NAME_PROD` sit under `NAME` in the list, with ◆ on the one in use here; the left and right arrows fold them.
+- **The selected key beside the list.** In a window 96 columns or wider, a second panel shows the key's value ending and length, where it goes, its profiles and which one fills it, and the project that reads it.
+- **Switch the profile from the screen.** `P`, or a click on the profile in the header, picks a profile for this folder or everywhere and lists the names that change first.
+- **Every command in one place.** `⌃K` finds any action, and any key to copy, by typing part of its name.
+- **Add a key for a profile.** The add dialog's Profile choice saves `NAME_DEV` or `NAME_PROD`.
+- **Import suggests files.** It lists the `.env`, `.json` and `.csv` files in the folder, and tab completes the first.
+
+### Changed
+
+- **A new look for the full-screen view.** A header line, the keys and the selected key in framed panels, and the key hints along the bottom under a line of their own. Dialogs sit on a raised surface over the dimmed screen and cast a shadow; fields are flat lines with a bar beside the focused one, choices are tinted blocks, and buttons are filled. Notices show in the bottom corner.
+- **Settings take the panels' place,** in sections, with the focused setting explained beside it.
+- **With no keys, the list offers the ways in,** the keys found in a startup file first, instead of a separate dialog.
+
+### Fixed
+
+- **The help screen's columns no longer run into each other** in a window around 100 columns wide.
+
 ## [0.6.0] - 2026-11-29
 
 **Switch the plain names between dev and prod values for one terminal or everywhere, apps included, and a full-screen view that answers the mouse, with an actions menu and an accent colour.**

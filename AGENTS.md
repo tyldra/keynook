@@ -105,9 +105,12 @@ Run `./scripts/check.sh` once before saying the work is done.
   error, a log or test output.
 - Values reach `/usr/bin/security` on stdin, never in its arguments.
 - The full-screen manager draws values only while tab has them shown, and
-  always opens with them hidden; `ScreenTests` checks both. Search sits above
-  the list; anything that asks for input or confirmation opens as a centred `Panel` dialog over the dimmed
-  list and closes with escape. Never let colour alone carry state: the
+  always opens with them hidden; `ScreenTests` checks both. A header line
+  names the profile; the keys panel (search at its top) and, from 96 columns,
+  the detail panel sit under it, with the hints on the last line. Settings
+  replace the panels; anything that asks for input or confirmation opens as a
+  centred `Panel` dialog (`.raised`, with a shadow) over the dimmed screen
+  and closes with escape. Never let colour alone carry state: the
   selection (`.selected`) is a bar with an accent marker, drawn in reverse
   video when the terminal doesn't report its colours, and every status pairs
   a symbol with words. Take quiet tones from the `Style` roles (`.quiet`,

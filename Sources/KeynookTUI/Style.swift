@@ -33,6 +33,19 @@ public struct Style: OptionSet, Sendable, Hashable {
   public static let swatchBlue = Style(rawValue: 1 << 13)
   public static let swatchViolet = Style(rawValue: 1 << 14)
   public static let swatchPink = Style(rawValue: 1 << 15)
+  /// A dialog's surface: a step lighter than the screen, or the screen itself without colours.
+  public static let raised = Style(rawValue: 1 << 16)
+  /// A text field: a flat tinted line, or underlined without colours.
+  public static let input = Style(rawValue: 1 << 17)
+  /// The screen behind a dialog: darker, with its text faded.
+  public static let scrim = Style(rawValue: 1 << 18)
+  /// The shadow a dialog casts on the screen behind it.
+  public static let shadow = Style(rawValue: 1 << 19)
+  /// A small tinted block, like a profile or a choice: tinted with the accent, warn or bad
+  /// when it has one of them.
+  public static let chip = Style(rawValue: 1 << 20)
+  /// The header while prod is on: tinted with the bad colour from end to end.
+  public static let prodBar = Style(rawValue: 1 << 21)
 
   static func swatch(_ accent: Accent) -> Style {
     switch accent {
@@ -46,13 +59,10 @@ public struct Style: OptionSet, Sendable, Hashable {
   func codes(_ palette: Palette) -> [String] {
     let tones = palette.tones
     var codes: [String] = []
-    if contains(.hovered) {
-      // A surface where it shows; on a bar or a button that already has one, an underline.
-      if let tones, !contains(.selected), !contains(.focused) {
-        codes.append(tones.hover)
-      } else {
-        codes.append("4")
-      }
+    // Under the pointer: a surface where it shows; on a bar or a button that already has one,
+    // or without colours, an underline.
+    if contains(.hovered), tones == nil || contains(.selected) || contains(.focused) {
+      codes.append("4")
     }
     if contains(.strong) { codes.append("1") }
     if contains(.quiet) { codes.append(tones?.quiet ?? "2") }
@@ -60,15 +70,33 @@ public struct Style: OptionSet, Sendable, Hashable {
     if contains(.faint) { codes.append(tones?.faint ?? "2") }
     if contains(.field) { codes.append("4") }
     if contains(.focused) { codes.append("7") }
-    if contains(.selected) {
-      if let tones {
-        codes.append(tones.surface)
-      } else {
-        // The bar is the whole row in reverse, in the accent where there is colour.
-        codes.append("7")
-        if palette.colors { codes.append(palette.code(for: palette.accent)) }
-        return codes
+    if contains(.selected), tones == nil {
+      // The bar is the whole row in reverse, in the accent where there is colour.
+      codes.append("7")
+      if palette.colors { codes.append(palette.code(for: palette.accent)) }
+      return codes
+    }
+    if let tones {
+      // One background, the most specific role winning.
+      var background: String?
+      if contains(.raised) { background = tones.raised }
+      if contains(.prodBar) { background = tones.dangerSoft }
+      if contains(.scrim) { background = tones.scrim }
+      if contains(.input) { background = tones.input }
+      if contains(.chip) {
+        background =
+          contains(.accent)
+          ? tones.accentSoft
+          : contains(.warn) ? tones.warnSoft : contains(.bad) ? tones.dangerSoft : tones.input
       }
+      if contains(.selected) { background = tones.surface }
+      if contains(.hovered), !contains(.selected), !contains(.focused) {
+        background = tones.hover
+      }
+      if contains(.shadow) { background = tones.shadow }
+      if let background { codes.append(background) }
+    } else if contains(.input) {
+      codes.append("4")
     }
     guard palette.colors else { return codes }
     if contains(.accent) { codes.append(palette.code(for: palette.accent)) }
