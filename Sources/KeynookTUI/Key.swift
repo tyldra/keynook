@@ -34,6 +34,8 @@ public struct Mouse: Equatable, Sendable {
   public enum Action: Equatable, Sendable {
     case press
     case release
+    /// The pointer moved, with or without a button held.
+    case move
     case wheelUp
     case wheelDown
   }
@@ -211,8 +213,7 @@ public struct KeyDecoder: Sendable {
       } else if released {
         .release
       } else if code & 32 != 0 {
-        // Movement with a button held: not used.
-        .release
+        .move
       } else {
         .press
       }

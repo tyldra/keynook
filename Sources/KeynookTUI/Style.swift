@@ -1,8 +1,10 @@
+import KeynookCore
+
 /// Text attributes by role. The colours are the terminal's own palette entries, so the screen
 /// follows the person's theme instead of imposing one.
 public struct Style: OptionSet, Sendable, Hashable {
-  public let rawValue: UInt16
-  public init(rawValue: UInt16) { self.rawValue = rawValue }
+  public let rawValue: UInt32
+  public init(rawValue: UInt32) { self.rawValue = rawValue }
 
   /// Names and the thing in focus.
   public static let strong = Style(rawValue: 1 << 0)
@@ -24,10 +26,34 @@ public struct Style: OptionSet, Sendable, Hashable {
   public static let line = Style(rawValue: 1 << 9)
   /// What sits behind an open dialog.
   public static let faint = Style(rawValue: 1 << 10)
+  /// Under the pointer: a soft surface, or an underline where there's no room for one.
+  public static let hovered = Style(rawValue: 1 << 11)
+  /// Drawn in one accent colour whatever the chosen one is, for the colour choices themselves.
+  public static let swatchTerminal = Style(rawValue: 1 << 12)
+  public static let swatchBlue = Style(rawValue: 1 << 13)
+  public static let swatchViolet = Style(rawValue: 1 << 14)
+  public static let swatchPink = Style(rawValue: 1 << 15)
+
+  static func swatch(_ accent: Accent) -> Style {
+    switch accent {
+    case .terminal: .swatchTerminal
+    case .blue: .swatchBlue
+    case .violet: .swatchViolet
+    case .pink: .swatchPink
+    }
+  }
 
   func codes(_ palette: Palette) -> [String] {
     let tones = palette.tones
     var codes: [String] = []
+    if contains(.hovered) {
+      // A surface where it shows; on a bar or a button that already has one, an underline.
+      if let tones, !contains(.selected), !contains(.focused) {
+        codes.append(tones.hover)
+      } else {
+        codes.append("4")
+      }
+    }
     if contains(.strong) { codes.append("1") }
     if contains(.quiet) { codes.append(tones?.quiet ?? "2") }
     if contains(.line) { codes.append(tones?.line ?? "2") }
@@ -40,12 +66,15 @@ public struct Style: OptionSet, Sendable, Hashable {
       } else {
         // The bar is the whole row in reverse, in the accent where there is colour.
         codes.append("7")
-        if palette.colors { codes.append("36") }
+        if palette.colors { codes.append(palette.code(for: palette.accent)) }
         return codes
       }
     }
     guard palette.colors else { return codes }
-    if contains(.accent) { codes.append("36") }
+    if contains(.accent) { codes.append(palette.code(for: palette.accent)) }
+    for accent in Accent.allCases where contains(.swatch(accent)) {
+      codes.append(palette.code(for: accent))
+    }
     if contains(.good) { codes.append("32") }
     if contains(.warn) { codes.append("33") }
     if contains(.bad) { codes.append("31") }

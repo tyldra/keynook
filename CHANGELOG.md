@@ -24,6 +24,12 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- **The full-screen view answers the mouse as it moves.** The key, button, option or hint under the pointer lights up, and terminals that let a program set the pointer show a hand over what can be clicked and a text cursor over the search box. The scroll wheel moves through the choices in Settings and other dialogs.
+- **An actions menu for each key.** Press space, or right-click a key, for copy, show values, a new value, where it goes, rename and delete, each listed with the key that does it.
+- **An accent colour in Settings:** your terminal's own, blue, violet or pink. Each choice shows its colour, the selection and highlights take its tint, and it is made readable on your terminal's background, dark or light.
+
 ## [0.5.0] - 2026-11-29
 
 **Projects and dev/prod profiles, a README section on what Keynook is for, and Check for updates in Settings with a dialog when a new version is out.**

@@ -12,6 +12,18 @@ import Testing
     #expect(keys == [.up, .down, .character("x"), .enter, .backspace, .character("é")])
   }
 
+  @Test func readsThePointersMovement() {
+    var decoder = KeyDecoder()
+    // Movement with no button (35) and with the main one held (32); a right click (2).
+    let keys = decoder.decode(Array("\u{1B}[<35;8;4M\u{1B}[<32;9;4M\u{1B}[<2;9;4M".utf8))
+    #expect(
+      keys == [
+        .mouse(Mouse(.move, button: 3, column: 7, row: 3)),
+        .mouse(Mouse(.move, button: 0, column: 8, row: 3)),
+        .mouse(Mouse(.press, button: 2, column: 8, row: 3)),
+      ])
+  }
+
   @Test func aLoneEscapeIsEscape() {
     var decoder = KeyDecoder()
     #expect(decoder.decode([0x1B]) == [.escape])
@@ -326,6 +338,7 @@ final class TestClock: Sendable {
               case .automaticUpdates(let on):
                 if on { throw KeynookError("Updates are off for this test.") }
               case .clipboardSeconds(let seconds): state.clipboardSeconds = seconds
+              case .accent(let accent): state.accent = accent
               case .setupOffered, .updateOffered: break
               }
             }
@@ -399,6 +412,85 @@ final class TestClock: Sendable {
     let stillOpen = screen.handle(.enter)
     #expect(!stillOpen)
     #expect(screen.exit == .update("0.4.0"))
+  }
+
+  @Test func whatThePointerIsOverLightsUpAndTakesTheHand() throws {
+    try addKeys("A_KEY", "B_KEY")
+    var screen = screen()
+    var shown = frame(&screen)
+    let row = try #require(line("B_KEY", in: shown))
+    _ = screen.respond(to: .mouse(Mouse(.move, column: 10, row: row)), on: shown)
+    shown = frame(&screen)
+    #expect(shown.pointer == .pointer)
+    #expect(
+      shown.lines[row].spans.contains { $0.text.contains("B_KEY") && $0.style.contains(.hovered) })
+    #expect(
+      !shown.lines.enumerated().contains {
+        $0.offset != row && $0.element.spans.contains { $0.style.contains(.hovered) }
+      })
+    // The search box takes a text cursor; empty space, the plain pointer.
+    let search = try #require(line("Search keys", in: shown))
+    _ = screen.respond(to: .mouse(Mouse(.move, column: 6, row: search)), on: shown)
+    #expect(frame(&screen).pointer == .text)
+    _ = screen.respond(to: .mouse(Mouse(.move, column: 0, row: 0)), on: shown)
+    shown = frame(&screen)
+    #expect(shown.pointer == .default)
+    #expect(!shown.lines.contains { $0.spans.contains { $0.style.contains(.hovered) } })
+    // Moving never selects or copies.
+    #expect(screen.selected?.name.rawValue == "A_KEY")
+    #expect(copied.names.withLock { $0.isEmpty })
+  }
+
+  @Test func spaceOrARightClickOpensTheActionsOfAKey() throws {
+    try addKeys("A_KEY", "B_KEY")
+    var screen = screen()
+    press(&screen, .character(" "))
+    var shown = text(&screen)
+    #expect(shown.contains("Copy the value") && shown.contains("Choose where it goes"))
+    press(&screen, .down, .down, .enter)
+    #expect(text(&screen).contains("A new value for A_KEY"))
+    press(&screen, .escape)
+    // A right click on B_KEY selects it and opens its actions; r renames.
+    let drawn = frame(&screen)
+    let row = try #require(line("B_KEY", in: drawn))
+    _ = screen.respond(to: .mouse(Mouse(.press, button: 2, column: 10, row: row)), on: drawn)
+    shown = text(&screen)
+    #expect(shown.contains("╭─ B_KEY") && shown.contains("Rename it"))
+    press(&screen, .character("r"))
+    #expect(text(&screen).contains("New name for B_KEY"))
+    press(&screen, .escape)
+    // Clicking an action runs it.
+    press(&screen, .character(" "))
+    let menu = frame(&screen)
+    let copy = try #require(line("Copy the value", in: menu))
+    _ = screen.respond(to: .mouse(Mouse(.press, column: 40, row: copy)), on: menu)
+    #expect(copied.names.withLock { Array($0) } == ["B_KEY"])
+  }
+
+  @Test func theWheelMovesThroughSettings() {
+    let saved = SavedSettings()
+    var screen = screen(settings: saved)
+    press(&screen, .character(","))
+    let shown = frame(&screen, height: 50)
+    _ = screen.respond(to: .mouse(Mouse(.wheelDown, column: 40, row: 10)), on: shown)
+    _ = screen.respond(to: .mouse(Mouse(.wheelDown, column: 40, row: 10)), on: shown)
+    press(&screen, .left)
+    #expect(saved.state.withLock { $0.automaticUpdates } == false)
+    #expect(text(&screen, height: 50).contains("Updates are off for this test."))
+  }
+
+  @Test func theAccentColourChangesAtOnceAndShowsItsChoices() throws {
+    let saved = SavedSettings()
+    var screen = screen(settings: saved)
+    // Up from Terminals: Uninstall, Check for updates, Accent colour.
+    press(&screen, .character(","), .up, .up, .up)
+    let shown = frame(&screen, height: 50)
+    let options = try #require(line("terminal", in: shown))
+    #expect(shown.lines[options].spans.contains { $0.style.contains(.swatchViolet) })
+    press(&screen, .right)
+    #expect(saved.state.withLock { $0.accent } == .blue)
+    #expect(screen.accent == .blue)
+    #expect(text(&screen, height: 50).contains("Accent colour: blue."))
   }
 
   @Test func aNewVersionOpensItsDialogOnceWhenTheScreenOpens() {
@@ -614,7 +706,7 @@ final class TestClock: Sendable {
     try addKeys("A_KEY")
     var screen = screen()
     // Wide enough that the footer keeps the scope hint.
-    var shown = frame(&screen, width: 120)
+    var shown = frame(&screen, width: 140)
     // The hints sit inside the bottom of the box, one row above its border.
     let hintRow = try #require(line("s scope", in: shown))
     #expect(hintRow == 28)
@@ -626,7 +718,7 @@ final class TestClock: Sendable {
     let scope = try #require(footer.range(of: "s scope"))
     let column = footer.distance(from: footer.startIndex, to: scope.lowerBound)
     _ = screen.respond(to: .mouse(Mouse(.press, column: column, row: hintRow)), on: shown)
-    shown = frame(&screen, width: 120)
+    shown = frame(&screen, width: 140)
     let option = try #require(line("on demand", in: shown))
     let optionColumn = try #require(shown.lines[option].plain.range(of: "on demand")).lowerBound
     _ = screen.respond(
@@ -636,7 +728,7 @@ final class TestClock: Sendable {
           column: shown.lines[option].plain.distance(
             from: shown.lines[option].plain.startIndex, to: optionColumn), row: option)),
       on: shown)
-    shown = frame(&screen, width: 120)
+    shown = frame(&screen, width: 140)
     let save = try #require(line(" Save ", in: shown))
     let saveColumn = try #require(shown.lines[save].plain.range(of: " Save ")).lowerBound
     _ = screen.respond(
@@ -648,7 +740,7 @@ final class TestClock: Sendable {
       on: shown)
     #expect(try vault.scope(of: name("A_KEY")) == .onDemand)
     press(&screen, .character("s"))
-    shown = frame(&screen, width: 120)
+    shown = frame(&screen, width: 140)
     _ = screen.respond(to: .mouse(Mouse(.press, column: 0, row: 0)), on: shown)
     #expect(!text(&screen).contains("Where should"))
   }

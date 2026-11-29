@@ -226,6 +226,19 @@ extension Line {
     return result
   }
 
+  /// This line with `style` added to the cells in `range`.
+  func adding(_ style: Style, in range: Range<Int>) -> Line {
+    let end = max(width, range.upperBound)
+    var padded = self
+    padded.pad(to: end)
+    var result = padded.slice(0..<range.lowerBound)
+    for span in padded.slice(range).spans {
+      result.add(span.text, span.style.union(style))
+    }
+    result.spans += padded.slice(range.upperBound..<end).spans
+    return result
+  }
+
   /// The line as it looks behind a dialog: faint, flat and without colour.
   var dimmed: Line {
     var result = Line()

@@ -1,5 +1,11 @@
 public import Foundation
 
+/// The colour the full-screen view uses for the selection, focus and its one accent. `terminal`
+/// uses the terminal's own cyan, so the view follows its theme.
+public enum Accent: String, Codable, CaseIterable, Sendable {
+  case terminal, blue, violet, pink
+}
+
 /// Choices people make in Settings that aren't kept elsewhere, in `preferences.json` next to
 /// the registry. The login agent and automatic updates have their own homes.
 public struct Preferences: Codable, Equatable, Sendable {
@@ -10,10 +16,12 @@ public struct Preferences: Codable, Equatable, Sendable {
   public var clipboardSeconds: Int
   /// The full-screen view offered to connect terminals and apps, once.
   public var setupOffered: Bool
+  public var accent: Accent
 
-  public init(clipboardSeconds: Int = 45, setupOffered: Bool = false) {
+  public init(clipboardSeconds: Int = 45, setupOffered: Bool = false, accent: Accent = .terminal) {
     self.clipboardSeconds = clipboardSeconds
     self.setupOffered = setupOffered
+    self.accent = accent
   }
 
   public init(from decoder: any Decoder) throws {
@@ -22,6 +30,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     // A hand-edited file can't turn the timer off or make it absurd.
     clipboardSeconds = min(max(seconds, 5), 600)
     setupOffered = try values.decodeIfPresent(Bool.self, forKey: .setupOffered) ?? false
+    // An unknown colour, from a newer version or a hand edit, falls back to the terminal's.
+    accent = (try? values.decodeIfPresent(Accent.self, forKey: .accent)) ?? .terminal
   }
 }
 
