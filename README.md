@@ -50,6 +50,8 @@ brew install tyldra/tools/keynook
 
 Then run `keynook`. The first time, it offers to connect your terminals (one marked line in `~/.zshrc` that loads Keynook's own shell file) and the apps you open after login, then to bring your keys in: from a startup file that sets them in plain text, a `.env`, `.json` or `.csv` file, or one at a time. `keynook setup` does the connecting without the full-screen view.
 
+Would you rather Keynook left `~/.zshrc` alone? Untick Terminals (or run `keynook setup --no-terminals`). Terminal apps you open after login still get the keys that go everywhere, through the login item, like any other app. A changed key reaches them only after you quit and reopen the terminal app, and keys for shells only need the line.
+
 To remove Keynook and everything it added or changed, your keys included, run `keynook uninstall` (or Settings › Uninstall Keynook… in the full-screen view) rather than `brew uninstall`. `keynook export keys.env` saves your keys first.
 
 Each release is built by GitHub Actions from its tag, never on a laptop, and comes with a SHA-256 checksum and a build provenance attestation; the release notes show how to check both. The Homebrew formula pins the checksum, and installs shell completions for zsh, bash and fish.
@@ -127,7 +129,7 @@ The search box sits above the list: press `/` and type to filter. Move with the 
 | `keynook env` | Write the keys as shell exports, `--format dotenv` or `--format json` |
 | `keynook publish` | Give apps you open next exactly the keys whose scope includes apps |
 | `keynook doctor` | Check the registry, Keychain, apps, login agent, shell and plain-text copies, with a fix for each problem |
-| `keynook update` | Install the newest Keynook: `brew upgrade` for a Homebrew install, a checked download otherwise. `--check` only says whether one is out; `--auto on` installs new versions at each login |
+| `keynook update` | Install the newest Keynook: `brew upgrade` for a Homebrew install, a checked download otherwise. `--check` only says whether one is out. New versions install at each login unless you turn that off with `--auto off` or in Settings |
 | `keynook news` | Messages from the maintainers that apply to this Mac, such as steps after a change. Keynook reads them from a signed file in this repository with its update check and shows a new one after a command, at most once a day |
 | `keynook setup` | Connect new terminals (one marked line in `~/.zshrc` or `~/.bash_profile` that loads `~/.config/keynook/shell.zsh`) and install the login agent. `--no-terminals` or `--no-apps` for one |
 | `keynook uninstall` | Remove everything Keynook added or changed, your keys included, then Keynook itself (with `brew uninstall` for a Homebrew install). Asks first; `--yes` doesn't |
@@ -162,7 +164,7 @@ Every program that has a key in its environment can read it, and passes it on to
   ```
 
   The shell file runs `keynook env` before the first command, and again after a `keynook` command that changes keys, because a separate program can't change the shell that started it. Keynook rewrites the file when a new version changes it, so `~/.zshrc` is written once. The block does nothing when the file is gone.
-- **Updates.** Keynook asks GitHub for its newest release at most once an hour, in the background, and at each login through the login agent. After a command you type in a terminal it says, once a day, when a newer version is out; never in a pipe, a script or shell startup. A copy installed by hand is replaced only after the download matches its published checksum, its code signature (`com.tyldra.keynook`) and its version. `KEYNOOK_NO_UPDATE_CHECK=1` turns all of it off; it never runs when `CI` is set.
+- **Updates.** Keynook asks GitHub for its newest release at most once an hour, in the background, and at each login through the login agent. When the login item is on, it installs a newer version at login, unless you turn automatic updates off in Settings or with `keynook update --auto off`. After a command you type in a terminal it says, once a day, when a newer version is out; never in a pipe, a script or shell startup. A copy installed by hand is replaced only after the download matches its published checksum, its code signature (`com.tyldra.keynook`) and its version. `KEYNOOK_NO_UPDATE_CHECK=1` turns all of it off; it never runs when `CI` is set.
 
 ## Everything Keynook adds
 

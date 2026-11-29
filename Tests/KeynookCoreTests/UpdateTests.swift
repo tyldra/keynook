@@ -84,4 +84,16 @@ import Testing
     try Data(#"{"latest": "0.4.0"}"#.utf8).write(to: store.file)
     #expect(store.load() == UpdateState(latest: "0.4.0"))
   }
+
+  /// Automatic updates are on unless someone chose off; files from before 0.4.1 saved off
+  /// without anyone choosing it.
+  @Test func automaticUpdatesAreOnUnlessChosenOff() throws {
+    let directory = try TemporaryDirectory()
+    let store = UpdateStore(directory: directory.url)
+    #expect(store.load().automatic)
+    try Data(#"{"automatic": false}"#.utf8).write(to: store.file)
+    #expect(store.load().automatic)
+    try store.save(UpdateState(automatic: false, automaticChosen: true))
+    #expect(!store.load().automatic)
+  }
 }

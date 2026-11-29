@@ -339,9 +339,12 @@ final class TestClock: Sendable {
   @Test func settingsChangeAtOnceWithTheArrowsAndClicks() throws {
     let saved = SavedSettings()
     var screen = screen(settings: saved)
+    saved.state.withLock { $0.openAtLogin = true }
     press(&screen, .character(","))
     var shown = text(&screen, height: 44)
     #expect(shown.contains("Terminals") && shown.contains("Clear clipboard after"))
+    #expect(shown.contains("~/.zshrc is untouched."))
+    saved.state.withLock { $0.openAtLogin = false }
     #expect(shown.contains("0.3.3 is out: keynook update"))
     #expect(shown.contains("Uninstall Keynook…"))
     press(&screen, .left)
@@ -381,6 +384,14 @@ final class TestClock: Sendable {
     press(&screen, .down, .down, .character(" "), .down, .down, .enter)
     #expect(saved.changes.withLock { $0 } == [.setupOffered, .terminals(true)])
     #expect(text(&screen).contains("New terminals get your keys."))
+
+    // Unticking Terminals says what terminals still get through Apps.
+    var unticked = self.screen(settings: SavedSettings())
+    unticked.offerSetup()
+    press(&unticked, .up, .up, .up, .character(" "))
+    let explained = text(&unticked, height: 44)
+    #expect(explained.contains("[ ] Terminals") && explained.contains("Leaves ~/.zshrc alone."))
+    #expect(explained.contains("Terminal apps you open"))
 
     let later = SavedSettings()
     var declined = self.screen(settings: later)

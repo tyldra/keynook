@@ -110,9 +110,14 @@ enum SettingsRow: Int, CaseIterable {
   func meaning(in state: SettingsState) -> String {
     switch self {
     case .terminals:
-      state.terminals
-        ? "New terminals get your keys, from a marked line Keynook keeps in \(state.shellFile)."
-        : "Terminals don't get your keys. On adds one marked line to \(state.shellFile)."
+      switch (state.terminals, state.openAtLogin) {
+      case (true, _):
+        "New terminals get your keys, from a marked line Keynook keeps in \(state.shellFile)."
+      case (false, true):
+        "\(state.shellFile) is untouched. Terminal apps you open after login still get keys that go everywhere, through Open at login; reopen one after a change. Keys for shells only need this on."
+      case (false, false):
+        "Terminals don't get your keys. On adds one marked line to \(state.shellFile)."
+      }
     case .openAtLogin:
       state.openAtLogin
         ? "At each login, Keynook gives your keys to the apps you open. It runs once and exits."

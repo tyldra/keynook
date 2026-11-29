@@ -88,19 +88,23 @@ public struct UpdateState: Codable, Sendable, Equatable {
   public var latest: String?
   /// When a person was last told about a new version, so it shows at most once a day.
   public var told: Date?
-  /// Install new versions at login, through the login agent.
+  /// Install new versions at login, through the login agent. On unless someone turned it off.
   public var automatic: Bool
+  /// Whether someone chose `automatic` themselves. Before 0.4.1 the file saved "off" without
+  /// anyone choosing it, so a value nobody chose reads as on.
+  public var automaticChosen: Bool
   /// When each remote message was last shown, by id.
   public var shown: [String: Date]
 
   public init(
-    checked: Date? = nil, latest: String? = nil, told: Date? = nil, automatic: Bool = false,
-    shown: [String: Date] = [:]
+    checked: Date? = nil, latest: String? = nil, told: Date? = nil, automatic: Bool = true,
+    automaticChosen: Bool = false, shown: [String: Date] = [:]
   ) {
     self.checked = checked
     self.latest = latest
     self.told = told
     self.automatic = automatic
+    self.automaticChosen = automaticChosen
     self.shown = shown
   }
 
@@ -109,7 +113,9 @@ public struct UpdateState: Codable, Sendable, Equatable {
     checked = try values.decodeIfPresent(Date.self, forKey: .checked)
     latest = try values.decodeIfPresent(String.self, forKey: .latest)
     told = try values.decodeIfPresent(Date.self, forKey: .told)
-    automatic = try values.decodeIfPresent(Bool.self, forKey: .automatic) ?? false
+    automaticChosen = try values.decodeIfPresent(Bool.self, forKey: .automaticChosen) ?? false
+    automatic =
+      automaticChosen ? try values.decodeIfPresent(Bool.self, forKey: .automatic) ?? true : true
     shown = try values.decodeIfPresent([String: Date].self, forKey: .shown) ?? [:]
   }
 
