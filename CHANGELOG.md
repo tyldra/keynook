@@ -24,17 +24,22 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-29
+
+**Switch the plain names between dev and prod values for one terminal or everywhere, apps included, and a full-screen view that answers the mouse, with an actions menu and an accent colour.**
+
 ### Added
 
-- **A profile everywhere, apps included.** `keynook profile prod --global`, or Profile everywhere in Settings, fills each name from its `_PROD` key in every terminal and in the apps you open from the Dock or Finder, until you switch back with `--global --reset`. A project or a terminal that chose its own profile keeps it.
-- **Settings fits a 24-line window,** one line a setting with its choices beside it and an explanation under the focused one.
-- **Every open terminal keeps up.** A change to keys or profiles in one terminal, in the full-screen view or in Settings reaches every other open terminal at its next command.
-
 - **Dev and prod side by side.** `keynook profile prod --here` switches only the terminal you type it in, so two terminals in one project can run different profiles; `keynook profile --here --reset` hands it back to the folder's. `keynook project` says whether the profile comes from the terminal or the folder. ([#42](https://github.com/tyldra/keynook/pull/42))
-
+- **A profile everywhere, apps included.** `keynook profile prod --global`, or Profile everywhere in Settings, fills each name from its `_PROD` key in every terminal and in the apps you open from the Dock or Finder, until you switch back with `--global --reset`. A project or a terminal that chose its own profile keeps it. ([#42](https://github.com/tyldra/keynook/pull/42))
+- **Every open terminal keeps up.** A change to keys or profiles in one terminal, in the full-screen view or in Settings reaches every other open terminal at its next command. ([#42](https://github.com/tyldra/keynook/pull/42))
 - **The full-screen view answers the mouse as it moves.** The key, button, option or hint under the pointer lights up, and terminals that let a program set the pointer show a hand over what can be clicked and a text cursor over the search box. The scroll wheel moves through the choices in Settings and other dialogs. ([#41](https://github.com/tyldra/keynook/pull/41))
 - **An actions menu for each key.** Press space, or right-click a key, for copy, show values, a new value, where it goes, rename and delete, each listed with the key that does it. ([#41](https://github.com/tyldra/keynook/pull/41))
 - **An accent colour in Settings:** your terminal's own, blue, violet or pink. Each choice shows its colour, the selection and highlights take its tint, and it is made readable on your terminal's background, dark or light. ([#41](https://github.com/tyldra/keynook/pull/41))
+
+### Changed
+
+- **Settings fits a 24-line window,** one line a setting with its choices beside it and an explanation under the focused one. ([#42](https://github.com/tyldra/keynook/pull/42))
 
 ## [0.5.0] - 2026-11-29
 
@@ -159,7 +164,8 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/tyldra/keynook/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/tyldra/keynook/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/tyldra/keynook/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/tyldra/keynook/compare/v0.4.0...v0.4.1
