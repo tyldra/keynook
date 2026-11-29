@@ -26,7 +26,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Added
 
-- **Check for updates in Settings, and a dialog when a new version is out.** Settings gains a Check for updates button that asks GitHub at once, and the full-screen view opens on an Update available dialog the first time it sees each new version. Update now installs it, with `brew upgrade` for a Homebrew install, and opens Keynook again; Later leaves it to the status line, Settings and `keynook update`.
+- **Check for updates in Settings, and a dialog when a new version is out.** Settings gains a Check for updates button that asks GitHub at once, and the full-screen view opens on an Update available dialog the first time it sees each new version. Update now installs it, with `brew upgrade` for a Homebrew install, and opens Keynook again; Later leaves it to the status line, Settings and `keynook update`. ([#39](https://github.com/tyldra/keynook/pull/39))
 
 ### Added
 
