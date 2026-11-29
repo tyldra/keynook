@@ -60,12 +60,6 @@ struct List: ParsableCommand {
         "\(Terminal.styled(name, .bold))  \(Terminal.styled(valueText, value.style))  "
           + Terminal.styled(session.text, session.style))
     }
-    if show, Terminal.isTerminal(STDOUT_FILENO) {
-      Terminal.say(
-        Terminal.styled(
-          "These values are now in this terminal's scrollback; ⌘K clears it in most Mac terminals.",
-          .dim, for: STDERR_FILENO))
-    }
     if statuses.contains(where: \.needsPublish) {
       Terminal.say(
         Terminal.styled(

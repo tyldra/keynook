@@ -494,6 +494,26 @@ final class TestClock: Sendable {
     #expect(try vault.value(of: name("A_KEY")) == secret("new-value"))
   }
 
+  @Test func tabShowsValuesUntilPressedAgainAndAReopenedScreenHidesThem() throws {
+    try addKeys("A_KEY", "B_KEY")
+    var screen = screen()
+    #expect(!text(&screen).contains("value-of"))
+    press(&screen, .tab)
+    let shown = text(&screen)
+    #expect(shown.contains("value-of-A_KEY") && shown.contains("value-of-B_KEY"))
+    #expect(shown.contains("tab hide values"))
+    // A new value shows as soon as it's saved.
+    press(&screen, .character("e"), .paste("changed"), .enter)
+    #expect(text(&screen).contains("changed"))
+    press(&screen, .tab)
+    let hidden = text(&screen)
+    #expect(!hidden.contains("value-of") && !hidden.contains("changed"))
+    #expect(hidden.contains("tab show values"))
+    press(&screen, .tab)
+    var reopened = self.screen()
+    #expect(!text(&reopened).contains("value-of"))
+  }
+
   @Test func choosesTheScopeAndMarksTheCurrentOne() throws {
     try addKeys("A_KEY")
     var screen = screen()
@@ -553,7 +573,8 @@ final class TestClock: Sendable {
   @Test func hintsAndButtonsCanBeClickedAndAClickOutsideClosesADialog() throws {
     try addKeys("A_KEY")
     var screen = screen()
-    var shown = frame(&screen)
+    // Wide enough that the footer keeps the scope hint.
+    var shown = frame(&screen, width: 120)
     // The hints sit inside the bottom of the box, one row above its border.
     let hintRow = try #require(line("s scope", in: shown))
     #expect(hintRow == 28)
@@ -565,7 +586,7 @@ final class TestClock: Sendable {
     let scope = try #require(footer.range(of: "s scope"))
     let column = footer.distance(from: footer.startIndex, to: scope.lowerBound)
     _ = screen.respond(to: .mouse(Mouse(.press, column: column, row: hintRow)), on: shown)
-    shown = frame(&screen)
+    shown = frame(&screen, width: 120)
     let option = try #require(line("on demand", in: shown))
     let optionColumn = try #require(shown.lines[option].plain.range(of: "on demand")).lowerBound
     _ = screen.respond(
@@ -575,7 +596,7 @@ final class TestClock: Sendable {
           column: shown.lines[option].plain.distance(
             from: shown.lines[option].plain.startIndex, to: optionColumn), row: option)),
       on: shown)
-    shown = frame(&screen)
+    shown = frame(&screen, width: 120)
     let save = try #require(line(" Save ", in: shown))
     let saveColumn = try #require(shown.lines[save].plain.range(of: " Save ")).lowerBound
     _ = screen.respond(
@@ -587,7 +608,7 @@ final class TestClock: Sendable {
       on: shown)
     #expect(try vault.scope(of: name("A_KEY")) == .onDemand)
     press(&screen, .character("s"))
-    shown = frame(&screen)
+    shown = frame(&screen, width: 120)
     _ = screen.respond(to: .mouse(Mouse(.press, column: 0, row: 0)), on: shown)
     #expect(!text(&screen).contains("Where should"))
   }

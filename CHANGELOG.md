@@ -24,6 +24,14 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- **Tab shows every value in the full-screen view,** and tab again hides them. They are read from the Keychain when you press it and are never saved, so `keynook` always opens with them hidden.
+
+### Changed
+
+- **`keynook list --show` no longer adds a line about the terminal's scrollback** after the values.
+
 ## [0.4.1] - 2026-11-29
 
 **Automatic updates are on by default, and setup explains what terminals get without the `~/.zshrc` line.**

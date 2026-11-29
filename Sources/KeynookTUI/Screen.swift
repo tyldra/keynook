@@ -80,7 +80,8 @@ public struct Frame: Sendable {
 }
 
 /// The full-screen key manager: its state, what each key and click does, and what it draws.
-/// It never draws a value, and holds one only between reading it and saving it.
+/// It draws values only while tab has them shown, holds them only that long, and always opens
+/// with them hidden.
 ///
 /// The keys sit in one panel with the search box above them. Anything that asks for input
 /// or confirmation opens as a dialog in the middle of the screen, over the dimmed list, and
@@ -143,6 +144,9 @@ public struct KeynookScreen {
   var mode = Mode.browse
   var notice: Notice?
   var lastClick: (index: Int, at: Date)?
+  /// The values tab shows, read when it's pressed and dropped when it's pressed again; nil while
+  /// they're hidden. Never saved, so the screen always opens with them hidden.
+  var shownValues: [KeyName: SecretValue]?
   /// Why the screen closed, once it has.
   public private(set) var exit = UIExit.quit
 
@@ -186,6 +190,7 @@ public struct KeynookScreen {
     do {
       rows = try services.vault.status().map(KeyRow.init)
       loadError = nil
+      if shownValues != nil { readValues() }
     } catch {
       rows = []
       loadError = KeynookError.wrapping(error).message
@@ -345,6 +350,7 @@ public struct KeynookScreen {
     case .pageUp: cursor -= pageSize
     case .pageDown: cursor += pageSize
     case .enter: activate()
+    case .tab: toggleValues()
     case .character("a"), .character("n"): mode = .add(AddForm())
     case .character("e"):
       if let row = selected { mode = .newValue(row.name, Field()) }
@@ -392,6 +398,25 @@ public struct KeynookScreen {
     } else {
       copySelected()
     }
+  }
+
+  /// Tab shows every value in the list; tab again hides them and lets them go.
+  private mutating func toggleValues() {
+    if shownValues == nil {
+      readValues()
+      say("Values show until you press tab again or quit.")
+    } else {
+      shownValues = nil
+      say("Values hidden.")
+    }
+  }
+
+  private mutating func readValues() {
+    var values: [KeyName: SecretValue] = [:]
+    for lookup in services.vault.lookUp(rows.filter { $0.length != nil }.map(\.name)) {
+      if case .found(let value) = lookup.result { values[lookup.name] = value }
+    }
+    shownValues = values
   }
 
   private mutating func search(_ key: Key) {
@@ -1055,7 +1080,9 @@ public struct KeynookScreen {
       return panel
     }
     let showValue = inner >= 60
-    let valueWidth = showValue ? 14 : 0
+    // Shown values get up to half the room the name and value share.
+    let longestValue = shownValues?.values.map(\.exposed.count).max() ?? 0
+    let valueWidth = showValue ? max(14, min(longestValue + 2, (inner - 2 - 3 - 18) / 2)) : 0
     let longest = rows.map(\.name.rawValue.count).max() ?? 0
     let nameWidth = max(8, min(longest, inner - 2 - 3 - valueWidth - 18))
     let valueColumn = 2 + nameWidth + 3
@@ -1082,7 +1109,15 @@ public struct KeynookScreen {
       line.spans += name.spans
       line.pad(to: valueColumn)
       if showValue {
-        if row.length != nil {
+        if let value = shownValues?[row.name] {
+          // A control character in a value would reach the terminal as a command.
+          let printable = String(
+            String.UnicodeScalarView(
+              value.exposed.unicodeScalars.map {
+                $0.properties.generalCategory == .control ? "?" : $0
+              }))
+          line.add(fit(printable, valueWidth - 2), .strong)
+        } else if row.length != nil {
           // Dots for the hidden part, then the last four characters of a long value.
           line.add("••••", .line)
           if let ending = row.ending { line.add(String(ending.dropFirst()), .quiet) }
@@ -1166,7 +1201,9 @@ public struct KeynookScreen {
           ("q", "quit", .character("q")),
         ]
         : [
-          ("⏎", "copy", .enter), ("/", "search", .character("/")), ("a", "add", .character("a")),
+          ("⏎", "copy", .enter), ("/", "search", .character("/")),
+          ("tab", shownValues == nil ? "show values" : "hide values", .tab),
+          ("a", "add", .character("a")),
           ("e", "edit", .character("e")), ("s", "scope", .character("s")),
           ("r", "rename", .character("r")), ("d", "delete", .character("d")),
           (",", "settings", .character(",")), ("?", "help", .character("?")),
@@ -1220,7 +1257,8 @@ public struct KeynookScreen {
       2 + hints.map { $0.key.count + 1 + $0.action.count }.reduce(0, +) + 3 * (hints.count - 1)
     }
     for dropped in [
-      "rename", "scope", "edit", "settings", "add", "delete", "search", "next field",
+      "rename", "scope", "edit", "add", "settings", "delete", "show values", "hide values",
+      "search", "next field",
     ]
     where measure(hints) > width {
       hints.removeAll { $0.action == dropped }
@@ -1586,7 +1624,8 @@ public struct KeynookScreen {
     let everything: Group = (
       "Everything",
       [
-        ("↑ ↓  j k", "move"), ("/", "search"), ("a", "add a key"),
+        ("↑ ↓  j k", "move"), ("/", "search"), ("tab", "show or hide every value"),
+        ("a", "add a key"),
         ("i", "import .env, .json or .csv"), ("x", "export to a file"),
         ("p", "publish to apps"), ("c", "run the checks"),
         (",", "settings"),
