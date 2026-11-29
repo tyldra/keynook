@@ -24,14 +24,15 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
-### Added
+## [0.5.0] - 2026-11-29
 
-- **Check for updates in Settings, and a dialog when a new version is out.** Settings gains a Check for updates button that asks GitHub at once, and the full-screen view opens on an Update available dialog the first time it sees each new version. Update now installs it, with `brew upgrade` for a Homebrew install, and opens Keynook again; Later leaves it to the status line, Settings and `keynook update`. ([#39](https://github.com/tyldra/keynook/pull/39))
+**Projects and dev/prod profiles, a README section on what Keynook is for, and Check for updates in Settings with a dialog when a new version is out.**
 
 ### Added
 
 - **Projects and profiles.** A `.keynook` file at a project's root lists the names its programs read, never their values, so you commit it. After `keynook allow`, terminals load those names when you `cd` into the folder and drop them when you leave, and `keynook run` passes them too. Profiles such as dev and prod fill each name from `NAME_DEV` or `NAME_PROD` when you have one, else from `NAME`, so code reads the same name everywhere; `keynook profile prod` switches, `keynook add NAME --profile prod` stores `NAME_PROD` for commands only, and `keynook project` shows which key fills each name. Keynook asks again whenever the file changes, so a cloned repository can't ask for your keys by itself. ([#38](https://github.com/tyldra/keynook/pull/38))
 - **The README says what Keynook is for,** with MCP servers, command-line tools, editors, projects and AI agents as examples. ([#38](https://github.com/tyldra/keynook/pull/38))
+- **Check for updates in Settings, and a dialog when a new version is out.** Settings gains a Check for updates button that asks GitHub at once, and the full-screen view opens on an Update available dialog the first time it sees each new version. Update now installs it, with `brew upgrade` for a Homebrew install, and opens Keynook again; Later leaves it to the status line, Settings and `keynook update`. ([#39](https://github.com/tyldra/keynook/pull/39))
 
 ## [0.4.2] - 2026-11-29
 
@@ -146,7 +147,8 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v0.4.2...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/tyldra/keynook/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/tyldra/keynook/compare/v0.4.1...v0.4.2
 [0.4.1]: https://github.com/tyldra/keynook/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/tyldra/keynook/compare/v0.3.4...v0.4.0
