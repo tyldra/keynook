@@ -10,10 +10,12 @@ public enum KeynookUI {
 
   /// `announcement` shows in the status line until the first key, such as a newer version
   /// being out.
-  /// With `offerSetup`, the setup dialog opens first. Returns why the screen closed.
+  /// With `offerSetup`, the setup dialog opens first; else, with `offerUpdate`, the dialog
+  /// that offers that newer version. Returns why the screen closed.
   @discardableResult
   public static func run(
-    services: ScreenServices, announcement: String? = nil, offerSetup: Bool = false
+    services: ScreenServices, announcement: String? = nil, offerSetup: Bool = false,
+    offerUpdate: String? = nil
   ) throws -> UIExit {
     let terminal = try TerminalSession()
     defer { terminal.close() }
@@ -29,7 +31,11 @@ public enum KeynookUI {
     screen.drawsSurfaces = palette.tones != nil
     screen.reload()
     if let announcement { screen.announce(announcement) }
-    if offerSetup { screen.offerSetup() }
+    if offerSetup {
+      screen.offerSetup()
+    } else if let offerUpdate {
+      screen.offerUpdate(offerUpdate)
+    }
     var decoder = KeyDecoder()
     var shown = ""
     while true {
