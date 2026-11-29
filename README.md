@@ -13,7 +13,9 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#commands">Commands</a> ·
+  <a href="#what-its-for">Uses</a> ·
   <a href="#choose-where-each-key-goes">Scopes</a> ·
+  <a href="#projects-and-profiles">Projects</a> ·
   <a href="#how-it-works">How it works</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
@@ -39,6 +41,29 @@ ANTHROPIC_API_KEY  …x9Qa, 108 characters  shells and apps
 OPENAI_API_KEY     …T3bk, 164 characters  shells and apps
 STRIPE_SECRET      …0dLe, 107 characters  on demand
 ```
+
+## What it's for
+
+- **MCP servers without keys in their config.** An MCP config usually wants the key written into its `env`, in a file that ends up in dotfiles, backups or a repository. Start the server through Keynook instead, and the config holds only the name:
+
+  ```json
+  {
+    "mcpServers": {
+      "github": {
+        "command": "/opt/homebrew/bin/keynook",
+        "args": ["run", "--only", "GITHUB_TOKEN", "--", "npx", "-y", "@modelcontextprotocol/server-github"]
+      }
+    }
+  }
+  ```
+
+  Give the full path to `keynook`, since apps don't search your shell's `PATH`. In Claude Code, a project's `.mcp.json` can also say `"env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}`, which Claude Code fills from the terminal it started in.
+- **CLIs and SDKs that look for a key in the environment.** `gh` reads `GH_TOKEN`, the OpenAI and Anthropic SDKs read `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`, and the AWS, Stripe and Vercel CLIs read theirs. Every new terminal has them, with no login step and no value in `~/.zshrc`.
+- **Editors and apps.** Keys that go everywhere reach VS Code, Cursor, Zed and the other apps you open after login, so extensions that read environment variables find them. The `shells` scope keeps a key out of apps.
+- **One safe place for keys, even if you use nothing else.** Move them out of plain-text `export` lines and `.env` files into the Keychain. Copy one to a clipboard that clears itself, press tab in the full-screen view to read them, and export a backup to bring them to a new Mac.
+- **Projects with dev and prod values.** A project's `.keynook` file lists the names its programs read. Your code reads `STRIPE_SECRET_KEY` and `keynook profile prod` decides which value it gets. See [Projects and profiles](#projects-and-profiles).
+- **AI coding agents and chats: share names, not values.** Tell an agent to use `OPENAI_API_KEY`, or to run a command with `keynook run --only OPENAI_API_KEY`, without pasting the key into the chat. An agent that runs commands in your shell can still read any key that shell has, or run `keynook get`. On-demand keys aren't in the shell, but Keynook doesn't stop an agent that sets out to read one.
+- **Change a key in one place.** `keynook set NAME`, or `e` in the full-screen view, changes it for every new terminal and app, instead of every file that had a copy.
 
 ## Install
 
@@ -114,8 +139,8 @@ The search box sits above the list: press `/` and type to filter. Move with the 
 
 | Command | What it does |
 | --- | --- |
-| `keynook add NAME` | Store a new key. Asks with your typing hidden; also takes a pipe (`pbpaste \| keynook add NAME`) or `--paste` |
-| `keynook set NAME` | Replace a key's value |
+| `keynook add NAME` | Store a new key. Asks with your typing hidden; also takes a pipe (`pbpaste \| keynook add NAME`) or `--paste`. `--profile prod` stores it as `NAME_PROD` |
+| `keynook set NAME` | Replace a key's value; `--profile prod` replaces `NAME_PROD` |
 | `keynook scope NAME [SCOPE]` | Show or change where a key goes: `everywhere`, `shells` or `on-demand` |
 | `keynook rename OLD NEW` | Rename a key and keep its value |
 | `keynook remove NAME` | Delete a key from the Keychain and from apps |
@@ -125,8 +150,11 @@ The search box sits above the list: press `/` and type to filter. Move with the 
 | `keynook list` | Each key, a hint to recognise its value, and where it goes. `--show` prints the full values instead; `--json` for scripts |
 | `keynook get NAME` | Print one value for a script: `$(keynook get NAME)` |
 | `keynook copy NAME` | Copy a value to the clipboard; it clears after 45 seconds, or the time chosen in Settings |
-| `keynook run -- CMD` | Run one command with your keys, read fresh from the Keychain. `--only NAME` passes just that key |
-| `keynook env` | Write the keys as shell exports, `--format dotenv` or `--format json` |
+| `keynook run -- CMD` | Run one command with your keys, read fresh from the Keychain, plus the allowed project's names. `--only NAME` reads just that key, on top of what the command inherits from your shell; `--profile prod` fills each `NAME` from `NAME_PROD` |
+| `keynook env` | Write the keys as shell exports, `--format dotenv` or `--format json`. `--project` adds the allowed project's names |
+| `keynook project` | Show the project here, its profile and the key that fills each name. `project init NAME…` starts a `.keynook` |
+| `keynook allow`, `keynook deny` | Let the project here load its names in this folder, or stop it |
+| `keynook profile [NAME]` | Show or switch the project's profile, like `dev` or `prod`; `--reset` goes back to its default |
 | `keynook publish` | Give apps you open next exactly the keys whose scope includes apps |
 | `keynook doctor` | Check the registry, Keychain, apps, login agent, shell and plain-text copies, with a fix for each problem |
 | `keynook update` | Install the newest Keynook: `brew upgrade` for a Homebrew install, a checked download otherwise. `--check` only says whether one is out. New versions install at each login unless you turn that off with `--auto off` or in Settings |
@@ -150,6 +178,35 @@ Every program that has a key in its environment can read it, and passes it on to
 
 `keynook add NAME --scope shells` sets it for a new key, and `keynook scope NAME on-demand` changes it later. Narrowing a scope takes the key out of the login session and out of the shell you ran it in; apps that are already running keep the copy they started with until you restart them.
 
+## Projects and profiles
+
+A project lists the names its programs read in a `.keynook` file at its root. The file holds names only, so you commit it, and everyone with Keynook and keys of those names gets them.
+
+```sh
+cd ~/code/shop
+keynook project init STRIPE_SECRET_KEY DATABASE_URL OPENAI_API_KEY --profile dev --profile prod
+keynook add STRIPE_SECRET_KEY --profile dev     # stored as STRIPE_SECRET_KEY_DEV
+keynook add STRIPE_SECRET_KEY --profile prod    # stored as STRIPE_SECRET_KEY_PROD
+```
+
+```ini
+# .keynook
+STRIPE_SECRET_KEY
+DATABASE_URL
+OPENAI_API_KEY
+
+[dev]
+[prod]
+DATABASE_URL = NEON_PROD_URL
+```
+
+Your code reads `STRIPE_SECRET_KEY` whichever profile is on. With `prod` on, `STRIPE_SECRET_KEY_PROD` fills it, and a name with no `_PROD` key, like `OPENAI_API_KEY`, gets the plain key. A `NAME = KEY` line under a profile fills a name from a key named any other way. The first profile is the default; a file without profiles uses `dev`.
+
+- **Terminals load the project when you `cd` in**, after you allow it once with `keynook allow`. Leaving the folder drops its names and keeps your other keys. Keynook asks again after the file changes, so a repository you clone can't ask for your keys by itself: read the file, then allow it. `keynook deny` stops it.
+- **`keynook profile prod`** switches the profile for that folder, and terminals in it switch at their next command. `keynook profile` on its own shows each name and the key that fills it, with the command that adds a missing one.
+- **`keynook run`** passes the project's names too, so a `package.json` script such as `"dev": "keynook run -- next dev"` also works from an editor's task runner or any script, with no shell set up. `keynook run --profile prod -- …` picks a profile for one command, in a project or not.
+- **Profile values are ordinary keys** named `NAME_PROFILE`. `keynook add NAME --profile prod` stores `NAME_PROD` and keeps it to commands that name it, so a production key never sits in every shell. You can see, copy and change it like any other key.
+
 ## How it works
 
 - **Values** live in the login Keychain as generic passwords named `keynook.NAME`. Keynook reads and writes them through `/usr/bin/security`. Items are trusted by that program, so reading never prompts, even though a self-built `keynook` gets a new code signature on every build. Values reach `security` on stdin, not in its arguments.
@@ -163,7 +220,7 @@ Every program that has a key in its environment can read it, and passes it on to
   # <<< keynook <<<
   ```
 
-  The shell file runs `keynook env` before the first command, and again after a `keynook` command that changes keys, because a separate program can't change the shell that started it. Keynook rewrites the file when a new version changes it, so `~/.zshrc` is written once. The block does nothing when the file is gone.
+  The shell file runs `keynook env` before the first command, again after a `keynook` command that changes keys, because a separate program can't change the shell that started it, and when you enter or leave an allowed project. Keynook rewrites the file when a new version changes it, so `~/.zshrc` is written once. The block does nothing when the file is gone.
 - **Updates.** Keynook asks GitHub for its newest release at most once an hour, in the background, and at each login through the login agent. When the login item is on, it installs a newer version at login, unless you turn automatic updates off in Settings or with `keynook update --auto off`. After a command you type in a terminal it says, once a day, when a newer version is out; never in a pipe, a script or shell startup. A copy installed by hand is replaced only after the download matches its published checksum, its code signature (`com.tyldra.keynook`) and its version. `KEYNOOK_NO_UPDATE_CHECK=1` turns all of it off; it never runs when `CI` is set.
 
 ## Everything Keynook adds
@@ -173,10 +230,12 @@ Every program that has a key in its environment can read it, and passes it on to
 | What | Where |
 | --- | --- |
 | Your keys | Login Keychain items named `keynook.NAME`, and their values in the launchd session for apps |
-| The key list, settings, update state, cached messages and shell files | `~/.config/keynook/` |
+| The key list, settings, update state, cached messages, allowed projects and shell files | `~/.config/keynook/` |
 | The line that connects terminals | A `# >>> keynook >>>` block in `~/.zshrc` or `~/.bash_profile` |
 | The login item | `~/Library/LaunchAgents/keynook.publish.plist`, and its log `~/Library/Logs/keynook.log` |
 | The program | `brew uninstall keynook` for a Homebrew install, or the `keynook` file you installed |
+
+`.keynook` files in your projects stay: they hold names only, and belong to the project.
 
 Programs already running keep the keys they started with until you restart them.
 

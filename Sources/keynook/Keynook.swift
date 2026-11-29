@@ -15,6 +15,8 @@ struct Keynook: ParsableCommand {
         Shells    keynook setup connects new terminals (one marked line in ~/.zshrc).
         Apps      keynook setup also adds a login item that gives them to the apps you open.
         Commands  keynook run -- <command> starts one command with them.
+        Projects  a .keynook file lists the names a project reads; keynook allow loads them in
+                  its folder, and keynook profile prod fills NAME from NAME_PROD.
 
       A key's scope narrows that: keynook scope NAME shells keeps it out of apps, and \
       keynook scope NAME on-demand gives it only to commands that name it.
@@ -31,6 +33,9 @@ struct Keynook: ParsableCommand {
           List.self, Add.self, SetValue.self, Scope.self, Rename.self, Remove.self, Import.self,
         ]),
       CommandGroup(name: "Use", subcommands: [Get.self, Copy.self, Run.self, Env.self]),
+      CommandGroup(
+        name: "Projects",
+        subcommands: [ProjectCommand.self, Allow.self, Deny.self, ProfileCommand.self]),
       CommandGroup(
         name: "Setup",
         subcommands: [
