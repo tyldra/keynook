@@ -1,3 +1,4 @@
+import KeynookCore
 import Testing
 
 @testable import KeynookTUI
@@ -43,5 +44,33 @@ import Testing
       text: RGB(red: 1, green: 1, blue: 1), background: RGB(red: 0, green: 0, blue: 0),
       trueColor: true)
     #expect(line.ansi(toned) == "\u{1B}[1;48;2;28;28;28mNAME\u{1B}[0m\u{1B}[32m●\u{1B}[0m")
+  }
+
+  @Test func everyAccentReadsOnDarkAndLightBackgrounds() {
+    let backgrounds = [
+      (RGB(hex: 0x1E1E2E), RGB(hex: 0xCDD6F4)), (RGB(hex: 0xFFFFFF), RGB(hex: 0x222222)),
+      (RGB(hex: 0x3A3A3A), RGB(hex: 0xE0E0E0)), (RGB(hex: 0xF5F0E6), RGB(hex: 0x3B3B3B)),
+    ]
+    for (background, text) in backgrounds {
+      let onDark = background.luminance < text.luminance
+      for accent in Accent.allCases {
+        guard let colour = accent.rgb(onDark: onDark) else { continue }
+        #expect(colour.readable(on: background, towards: text).contrast(with: background) >= 4.5)
+      }
+    }
+  }
+
+  @Test func aChosenAccentTintsTheSelectionAndColoursTheAccent() {
+    let palette = Palette(
+      colors: true,
+      tones: Tones(text: RGB(hex: 0xD4D4D4), background: RGB(hex: 0x17181B), trueColor: true))
+    let blue = palette.with(accent: .blue)
+    #expect(blue.code(for: .blue).hasPrefix("38;2;"))
+    #expect(blue.tones?.surface != palette.tones?.surface)
+    #expect(Style.accent.codes(blue) == [blue.code(for: .blue)])
+    // The terminal's own accent stays its palette entry.
+    #expect(Style.accent.codes(palette) == ["36"])
+    // Without reported colours, each accent is the nearest palette entry.
+    #expect(Style.accent.codes(Palette.basic.with(accent: .violet)) == ["35"])
   }
 }

@@ -69,8 +69,14 @@ public struct Frame: Sendable {
     let click: Click
   }
 
+  /// The mouse pointer's shape over what's under it, for terminals that can change it.
+  public enum Pointer: String, Sendable {
+    case `default`, pointer, text
+  }
+
   public var lines: [Line] = []
   public var caret: Caret?
+  public var pointer = Pointer.default
   var targets: [Target] = []
 
   /// What a click at a cell, counted from 0, means.
@@ -108,6 +114,8 @@ public struct KeynookScreen {
     /// A newer version is out: Later or Update now. Escape goes back to settings when it came
     /// from there.
     case update(String, installFocused: Bool, fromSettings: Bool)
+    /// Everything that can be done with one key, from space or a right click.
+    case actions(KeyName, focus: Int)
     case help
   }
 
@@ -150,6 +158,10 @@ public struct KeynookScreen {
   /// The values tab shows, read when it's pressed and dropped when it's pressed again; nil while
   /// they're hidden. Never saved, so the screen always opens with them hidden.
   var shownValues: [KeyName: SecretValue]?
+  /// Where the mouse pointer is, from the last movement the terminal reported.
+  var pointer: (row: Int, column: Int)?
+  /// The accent chosen in Settings, which the palette follows.
+  public var accent = Accent.terminal
   /// Why the screen closed, once it has.
   public private(set) var exit = UIExit.quit
 
@@ -241,10 +253,25 @@ public struct KeynookScreen {
   public mutating func respond(to key: Key, on frame: Frame) -> Bool {
     guard case .mouse(let mouse) = key else { return handle(key) }
     switch mouse.action {
+    case .move:
+      pointer = (mouse.row, mouse.column)
+      return true
     case .press where mouse.button == 0:
+      pointer = (mouse.row, mouse.column)
       return click(frame.click(row: mouse.row, column: mouse.column))
-    case .wheelUp: return isDialogOpen ? true : handle(.up)
-    case .wheelDown: return isDialogOpen ? true : handle(.down)
+    case .press where mouse.button == 2:
+      // A right click on a key opens its actions, as a context menu would.
+      guard case .row(let index) = frame.click(row: mouse.row, column: mouse.column),
+        !isDialogOpen
+      else { return true }
+      mode = .browse
+      cursor = index
+      clampCursor()
+      openActions()
+      return true
+    case .wheelUp, .wheelDown:
+      let key: Key = mouse.action == .wheelUp ? .up : .down
+      return !isDialogOpen || scrollsWithWheel ? handle(key) : true
     default: return true
     }
   }
@@ -282,6 +309,7 @@ public struct KeynookScreen {
       return confirmUninstall(focus, key)
     case .update(let version, let installFocused, let fromSettings):
       return confirmUpdate(version, installFocused, fromSettings, key)
+    case .actions(let name, let focus): return chooseAction(name, focus, key)
     case .starter(let parts, let focus): starter(parts, focus, key)
     case .exportFile(var field, let fromUninstall):
       if edit(&field, key) {
@@ -339,6 +367,10 @@ public struct KeynookScreen {
           terminals: part == .terminals ? !terminals : terminals,
           apps: part == .apps ? !apps : apps, focus: part)
       }
+    case (.part(let part), .actions(let name, _)):
+      if KeyAction.allCases.indices.contains(part) {
+        return run(KeyAction.allCases[part], on: name)
+      }
     case (.part(let part), .starter(let parts, _)):
       if parts.indices.contains(part) { choose(parts[part]) }
     case (.part(let part), .uninstall):
@@ -363,6 +395,7 @@ public struct KeynookScreen {
     case .pageDown: cursor += pageSize
     case .enter: activate()
     case .tab: toggleValues()
+    case .character(" "): openActions()
     case .character("a"), .character("n"): mode = .add(AddForm())
     case .character("e"):
       if let row = selected { mode = .newValue(row.name, Field()) }
@@ -421,6 +454,46 @@ public struct KeynookScreen {
       shownValues = nil
       say("Values hidden.")
     }
+  }
+
+  /// Dialogs whose choices the scroll wheel moves through.
+  private var scrollsWithWheel: Bool {
+    switch mode {
+    case .settings, .scope, .starter, .setup, .actions: true
+    default: false
+    }
+  }
+
+  private mutating func openActions() {
+    guard let row = selected else { return }
+    mode = .actions(row.name, focus: 0)
+  }
+
+  /// Up and down choose, enter runs, and each action's own key works here too.
+  private mutating func chooseAction(_ name: KeyName, _ focus: Int, _ key: Key) -> Bool {
+    let actions = KeyAction.allCases
+    switch key {
+    case .escape, .control("c"), .character("q"), .character(" "):
+      mode = .browse
+    case .up, .backTab, .character("k"):
+      mode = .actions(name, focus: (focus + actions.count - 1) % actions.count)
+    case .down, .tab, .character("j"):
+      mode = .actions(name, focus: (focus + 1) % actions.count)
+    case .enter:
+      return run(actions[focus], on: name)
+    default:
+      if let action = actions.first(where: { $0.shortcut == key && key != .enter }) {
+        return run(action, on: name)
+      }
+    }
+    return true
+  }
+
+  /// Runs an action as its key in the list would, on the key it was opened for.
+  private mutating func run(_ action: KeyAction, on name: KeyName) -> Bool {
+    mode = .browse
+    if let index = visibleRows.firstIndex(where: { $0.name == name }) { cursor = index }
+    return browse(action.shortcut)
   }
 
   private mutating func readValues() {
@@ -894,6 +967,7 @@ public struct KeynookScreen {
     do {
       try settings.apply(change)
       let updated = settings.load()
+      accent = updated.accent
       mode = .settings(updated, row: row)
       say(row.done(in: updated))
     } catch {
@@ -1098,11 +1172,33 @@ public struct KeynookScreen {
     }
     frame.lines = Array(frame.lines.prefix(height)).map { $0.truncated(to: width) }
     frame.targets.removeAll { $0.row < 0 || $0.row >= height }
+    showHover(in: &frame)
     if let caret = frame.caret {
       frame.caret =
         caret.row < height && caret.column < width ? caret : nil
     }
     return frame
+  }
+
+  /// Marks what the pointer is over, if a click there does something, and picks the pointer's
+  /// shape: a hand over things that act, a text cursor over the search box.
+  private func showHover(in frame: inout Frame) {
+    guard let pointer,
+      let target = frame.targets.last(where: {
+        $0.row == pointer.row && $0.columns.contains(pointer.column)
+      })
+    else { return }
+    switch target.click {
+    case .nothing, .inside: return
+    case .row where isDialogOpen: return
+    case .search:
+      frame.pointer = .text
+    default:
+      frame.pointer = .pointer
+    }
+    // The selected row already stands out; it only takes the hand.
+    if case .row(let index) = target.click, index == cursor { return }
+    frame.lines[target.row] = frame.lines[target.row].adding(.hovered, in: target.columns)
   }
 
   /// The main panel: the search box, then the keys.
@@ -1270,6 +1366,7 @@ public struct KeynookScreen {
         : [
           ("⏎", "copy", .enter), ("/", "search", .character("/")),
           ("tab", shownValues == nil ? "show values" : "hide values", .tab),
+          ("space", "actions", .character(" ")),
           ("a", "add", .character("a")),
           ("e", "edit", .character("e")), ("s", "scope", .character("s")),
           ("r", "rename", .character("r")), ("d", "delete", .character("d")),
@@ -1323,6 +1420,8 @@ public struct KeynookScreen {
       hints = [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "keep", .escape)]
     case .update:
       hints = [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "later", .escape)]
+    case .actions:
+      hints = [("↑ ↓", "move", nil), ("⏎", "choose", .enter), ("esc", "close", .escape)]
     case .exportFile: hints = [("⏎", "export", .enter), ("esc", "cancel", .escape)]
     case .starter:
       hints = [("↑ ↓", "move", nil), ("⏎", "choose", .enter), ("esc", "later", .escape)]
@@ -1333,7 +1432,8 @@ public struct KeynookScreen {
       2 + hints.map { $0.key.count + 1 + $0.action.count }.reduce(0, +) + 3 * (hints.count - 1)
     }
     for dropped in [
-      "rename", "scope", "edit", "add", "settings", "delete", "show values", "hide values",
+      "rename", "scope", "edit", "add", "actions", "settings", "delete", "show values",
+      "hide values",
       "search", "next field",
     ]
     where measure(hints) > width {
@@ -1498,10 +1598,13 @@ public struct KeynookScreen {
         for (index, choice) in row.choices.enumerated() {
           if index > 0 { options.add("    ") }
           let start = options.width
+          // The colour choices show their own colour.
+          let swatch: Style? = row == .accent ? .swatch(Accent.allCases[index]) : nil
           if index == chosen {
-            options.add("● " + choice, row == focused ? [.accent, .strong] : .strong)
+            options.add("● ", swatch ?? (row == focused ? [.accent, .strong] : .strong))
+            options.add(choice, row == focused ? [.accent, .strong] : .strong)
           } else {
-            options.add("○ ", .quiet)
+            options.add("○ ", swatch ?? .quiet)
             options.add(choice)
           }
           panel.mark(start..<options.width, .option(row.rawValue * 10 + index))
@@ -1657,6 +1760,23 @@ public struct KeynookScreen {
         ("Update now", installFocused ? primary : [.accent, .strong], .key(.character("y"))),
       ])
       return panel
+    case .actions(let name, let focus):
+      var panel = Panel(title: name.rawValue, border: .quiet, width: min(dialogWidth, 48))
+      panel.add(Line())
+      for (index, action) in KeyAction.allCases.enumerated() {
+        var line = Line()
+        let isFocused = index == focus
+        line.add(isFocused ? "› " : "  ", .accent)
+        let title = action.title(valuesShown: shownValues != nil)
+        let style: Style =
+          action == .delete
+          ? (isFocused ? [.bad, .strong] : .bad) : (isFocused ? [.accent, .strong] : [])
+        line.add(title, style)
+        line.pad(to: panel.inner - action.label.count)
+        line.add(action.label, .quiet)
+        panel.add(line, click: .part(index))
+      }
+      return panel
     case .exportFile(let field, _):
       var panel = Panel(title: "Export keys", border: .quiet, width: dialogWidth)
       panel.add(Line())
@@ -1726,6 +1846,7 @@ public struct KeynookScreen {
       [
         ("⏎", "copy it; the clipboard clears itself"), ("e", "give it a new value"),
         ("s", "choose where it goes"), ("r", "rename it"), ("d", "delete it"),
+        ("space", "every action; or right-click it"),
       ]
     )
     let everything: Group = (
@@ -1793,4 +1914,43 @@ extension String {
   }
 
   fileprivate var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+}
+
+/// What can be done with one key, in the order the actions menu lists them.
+enum KeyAction: CaseIterable {
+  case copy, values, newValue, scope, rename, delete
+
+  /// The key that does the same in the list.
+  var shortcut: Key {
+    switch self {
+    case .copy: .enter
+    case .values: .tab
+    case .newValue: .character("e")
+    case .scope: .character("s")
+    case .rename: .character("r")
+    case .delete: .character("d")
+    }
+  }
+
+  var label: String {
+    switch self {
+    case .copy: "⏎"
+    case .values: "tab"
+    case .newValue: "e"
+    case .scope: "s"
+    case .rename: "r"
+    case .delete: "d"
+    }
+  }
+
+  func title(valuesShown: Bool) -> String {
+    switch self {
+    case .copy: "Copy the value"
+    case .values: valuesShown ? "Hide values" : "Show every value"
+    case .newValue: "Give it a new value"
+    case .scope: "Choose where it goes"
+    case .rename: "Rename it"
+    case .delete: "Delete it"
+    }
+  }
 }

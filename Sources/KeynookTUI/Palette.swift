@@ -1,16 +1,61 @@
 import Foundation
+import KeynookCore
 
 /// How the screen turns styles into terminal codes. The colours stay the terminal's own: the
-/// accent and status colours are its palette entries, and the quieter tones are mixed from
-/// the text and background colours it reports, so they suit any theme, dark or light.
+/// status colours are its palette entries, the quieter tones are mixed from the text and
+/// background colours it reports, so they suit any theme, dark or light, and the accent is
+/// its cyan unless the person picked another in Settings.
 struct Palette: Sendable, Equatable {
   /// Whether to use colour at all; off for NO_COLOR and dumb terminals.
   var colors: Bool
   /// Tones mixed from the terminal's colours, when it said what they are.
   var tones: Tones?
+  var accent: Accent = .terminal
 
   static let plain = Palette(colors: false)
   static let basic = Palette(colors: true)
+
+  /// The foreground code for an accent: a colour checked against the background when the
+  /// terminal reported it, else the nearest of its own palette entries.
+  func code(for accent: Accent) -> String {
+    tones?.accents[accent] ?? accent.ansi
+  }
+
+  /// This palette with another accent, its selection and hover tinted to match.
+  func with(accent: Accent) -> Palette {
+    var palette = self
+    palette.accent = accent
+    if let tones {
+      palette.tones = Tones(
+        text: tones.text, background: tones.background, trueColor: tones.trueColor, accent: accent)
+    }
+    return palette
+  }
+}
+
+extension Accent {
+  /// The terminal palette entry that comes closest.
+  var ansi: String {
+    switch self {
+    case .terminal: "36"
+    case .blue: "34"
+    case .violet: "35"
+    case .pink: "95"
+    }
+  }
+
+  /// The colour on a dark background and on a light one; nil for the terminal's own.
+  func rgb(onDark: Bool) -> RGB? {
+    switch (self, onDark) {
+    case (.terminal, _): nil
+    case (.blue, true): RGB(hex: 0x7AA2F7)
+    case (.blue, false): RGB(hex: 0x2E5BBA)
+    case (.violet, true): RGB(hex: 0xBB9AF7)
+    case (.violet, false): RGB(hex: 0x7341C9)
+    case (.pink, true): RGB(hex: 0xF38BC2)
+    case (.pink, false): RGB(hex: 0xB8326F)
+    }
+  }
 }
 
 /// The quiet tones, as SGR parameters.
@@ -23,15 +68,41 @@ struct Tones: Sendable, Equatable {
   var faint: String
   /// The background of the selected row.
   var surface: String
+  /// The background under the pointer: half way to the selection's.
+  var hover: String
+  /// Each chosen accent's foreground, readable on this background. The terminal's own isn't
+  /// here: its palette entry is used as it is.
+  var accents: [Accent: String]
+  let text: RGB
+  let background: RGB
+  let trueColor: Bool
 
-  init(text: RGB, background: RGB, trueColor: Bool) {
+  init(text: RGB, background: RGB, trueColor: Bool, accent: Accent = .terminal) {
+    self.text = text
+    self.background = background
+    self.trueColor = trueColor
     func foreground(_ amount: Double) -> String {
       background.mixed(with: text, amount).sgr(background: false, trueColor: trueColor)
     }
     quiet = foreground(0.6)
     line = foreground(0.3)
     faint = foreground(0.34)
-    surface = background.mixed(with: text, 0.11).sgr(background: true, trueColor: trueColor)
+    let onDark = background.luminance < text.luminance
+    var accents: [Accent: String] = [:]
+    var readable: [Accent: RGB] = [:]
+    for choice in Accent.allCases {
+      guard let colour = choice.rgb(onDark: onDark) else { continue }
+      let fixed = colour.readable(on: background, towards: text)
+      readable[choice] = fixed
+      accents[choice] = fixed.sgr(background: false, trueColor: trueColor)
+    }
+    self.accents = accents
+    // The selection and hover lean towards the chosen accent; with the terminal's own, towards
+    // the text, since its exact colour isn't known.
+    let tint = readable[accent] ?? text
+    let amount = readable[accent] == nil ? 0.11 : 0.2
+    surface = background.mixed(with: tint, amount).sgr(background: true, trueColor: trueColor)
+    hover = background.mixed(with: tint, amount / 2).sgr(background: true, trueColor: trueColor)
   }
 }
 
@@ -40,6 +111,43 @@ struct RGB: Sendable, Equatable {
   var red: Double
   var green: Double
   var blue: Double
+
+  init(red: Double, green: Double, blue: Double) {
+    self.red = red
+    self.green = green
+    self.blue = blue
+  }
+
+  init(hex: Int) {
+    self.init(
+      red: Double((hex >> 16) & 0xFF) / 255, green: Double((hex >> 8) & 0xFF) / 255,
+      blue: Double(hex & 0xFF) / 255)
+  }
+
+  /// Relative luminance, as WCAG defines it.
+  var luminance: Double {
+    func linear(_ channel: Double) -> Double {
+      channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
+    }
+    return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
+  }
+
+  /// The WCAG contrast ratio between this colour and `other`, from 1 to 21.
+  func contrast(with other: RGB) -> Double {
+    let (light, dark) = (max(luminance, other.luminance), min(luminance, other.luminance))
+    return (light + 0.05) / (dark + 0.05)
+  }
+
+  /// This colour, moved towards `text` until it reads at 4.5:1 on `background`.
+  func readable(on background: RGB, towards text: RGB) -> RGB {
+    var colour = self
+    var step = 0
+    while colour.contrast(with: background) < 4.5 && step < 10 {
+      step += 1
+      colour = mixed(with: text, Double(step) / 10)
+    }
+    return colour
+  }
 
   /// This colour moved `amount` of the way to `other`.
   func mixed(with other: RGB, _ amount: Double) -> RGB {

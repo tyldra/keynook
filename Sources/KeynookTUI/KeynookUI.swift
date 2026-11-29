@@ -29,6 +29,7 @@ public enum KeynookUI {
     }
     var screen = KeynookScreen(services: services)
     screen.drawsSurfaces = palette.tones != nil
+    screen.accent = services.settings?.load().accent ?? .terminal
     screen.reload()
     if let announcement { screen.announce(announcement) }
     if offerSetup {
@@ -38,14 +39,21 @@ public enum KeynookUI {
     }
     var decoder = KeyDecoder()
     var shown = ""
+    var pointer = Frame.Pointer.default
     while true {
       let (width, height) = terminal.size
       screen.prepare(height: height)
+      if colors, palette.accent != screen.accent { palette = palette.with(accent: screen.accent) }
       let frame = screen.frame(width: width, height: height)
       let text = render(frame, palette: palette)
       if text != shown {
         terminal.write(text)
         shown = text
+      }
+      // A hand over what can be clicked, in terminals that let a program choose (OSC 22).
+      if frame.pointer != pointer {
+        pointer = frame.pointer
+        terminal.write("\u{1B}]22;\(pointer.rawValue)\u{1B}\\")
       }
       // A short wait, so a resize or an expiring notice redraws without a key press.
       guard let bytes = terminal.read(waiting: 250) else { continue }
