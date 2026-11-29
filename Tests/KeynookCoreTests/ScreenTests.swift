@@ -163,6 +163,11 @@ final class TestClock: Sendable {
     frame(&screen, width: width, height: height).lines.map(\.plain).joined(separator: "\n")
   }
 
+  /// The line that shows the key at `index` in the list.
+  func rowLine(_ index: Int, in frame: Frame) -> Int? {
+    frame.targets.first { $0.click == .row(index) }?.row
+  }
+
   /// The line that shows `text`.
   func line(_ text: String, in frame: Frame) -> Int? {
     frame.lines.firstIndex { $0.plain.contains(text) }
@@ -198,9 +203,10 @@ final class TestClock: Sendable {
     type(&screen, "tok")
     let found = frame(&screen)
     let search = try #require(line("/ tok", in: found))
-    let header = try #require(line("NAME", in: found))
+    let header = try #require(line("Goes to", in: found))
     #expect(search < header)
-    #expect(found.caret == Frame.Caret(row: search, column: 1 + 2 + 2 + 3, isVisible: true))
+    // The panel's border and padding, "/ " and what's typed.
+    #expect(found.caret == Frame.Caret(row: search, column: 2 + 2 + 3, isVisible: true))
     let shown = found.lines.map(\.plain).joined(separator: "\n")
     #expect(shown.contains("1 of 3 keys") && shown.contains("GH_TOKEN"))
     #expect(!shown.contains("STRIPE_SECRET"))
@@ -216,12 +222,15 @@ final class TestClock: Sendable {
     var screen = screen()
     press(&screen, .down)
     let shown = frame(&screen)
-    let row = try #require(line("B_KEY", in: shown))
+    let row = try #require(rowLine(1, in: shown))
     // Everything inside the panel's border is part of the bar, which draws as reverse video
     // when the terminal's colours are unknown.
-    let inside = shown.lines[row].spans.filter { $0.text.contains(where: \.isLetter) }
-    #expect(!inside.isEmpty && inside.allSatisfy { $0.style.contains(.selected) })
-    let other = try #require(line("A_KEY", in: shown))
+    let inside = shown.lines[row].spans.filter { $0.style.contains(.selected) }
+    #expect(inside.map(\.text).joined().contains("B_KEY"))
+    #expect(
+      shown.lines[row].spans.filter { $0.text.contains("KEY") || $0.text.contains("everywhere") }
+        .allSatisfy { $0.style.contains(.selected) })
+    let other = try #require(rowLine(0, in: shown))
     #expect(!shown.lines[other].spans.contains { $0.style.contains(.selected) })
     let bar = Line(spans: inside).ansi(.plain)
     #expect(bar.contains("\u{1B}[7m") || bar.contains(";7m") || bar.contains("[7;"))
@@ -234,9 +243,9 @@ final class TestClock: Sendable {
     screen.drawsSurfaces = true
     press(&screen, .down)
     let shown = frame(&screen)
-    let row = try #require(line("B_KEY", in: shown))
+    let row = try #require(rowLine(1, in: shown))
     let spans = shown.lines[row].spans.filter { $0.style.contains(.selected) }
-    #expect(spans.first?.text == "▎ " && spans.first?.style.contains(.accent) == true)
+    #expect(spans.first?.text == "▎" && spans.first?.style.contains(.accent) == true)
     #expect(spans.contains { $0.text == "B_KEY" && $0.style.contains(.strong) })
     // The status keeps its colour on the selected row.
     #expect(spans.contains { $0.text == "●" && $0.style.contains(.warn) })
@@ -263,8 +272,8 @@ final class TestClock: Sendable {
     let typing = text(&screen)
     #expect(typing.contains("24 characters"))
     #expect(!typing.contains("secret"))
-    press(&screen, .enter, .right, .enter)
-    // Enter on the options moves to Add key; only the button adds.
+    press(&screen, .enter, .right, .enter, .enter)
+    // Enter on the options moves on, to Add key after the profile; only the button adds.
     #expect(try vault.names() == [name("FIRST_KEY")])
     #expect(isFocused("Add key", in: frame(&screen)))
     press(&screen, .enter)
@@ -290,7 +299,7 @@ final class TestClock: Sendable {
     var screen = screen()
     press(&screen, .character("a"))
     type(&screen, "ARROW_KEY")
-    press(&screen, .down, .paste("value"), .down, .right, .right, .down)
+    press(&screen, .down, .paste("value"), .down, .right, .right, .down, .down)
     // On Add key; left moves to Cancel and enter there cancels.
     #expect(isFocused("Add key", in: frame(&screen)))
     press(&screen, .left)
@@ -298,15 +307,15 @@ final class TestClock: Sendable {
     #expect(isFocused("Cancel", in: shown) && !isFocused("Add key", in: shown))
     press(&screen, .enter)
     #expect(try vault.names().isEmpty)
-    #expect(!text(&screen).contains("Add a key"))
+    #expect(!text(&screen).contains("─ Add a key "))
     // Up from the buttons goes back to the options without adding.
     press(&screen, .character("a"))
     type(&screen, "ARROW_KEY")
-    press(&screen, .tab, .paste("value"), .tab, .tab, .up, .left)
+    press(&screen, .tab, .paste("value"), .tab, .tab, .tab, .up, .up, .left)
     #expect(try vault.names().isEmpty)
     #expect(!isFocused("Add key", in: frame(&screen)))
     // Left on the options chose the one before "everywhere": "on demand".
-    press(&screen, .tab, .enter)
+    press(&screen, .tab, .tab, .enter)
     #expect(try vault.scope(of: name("ARROW_KEY")) == .onDemand)
   }
 
@@ -369,11 +378,12 @@ final class TestClock: Sendable {
     #expect(text(&screen, height: 44).contains("Terminals on."))
     press(&screen, .down, .left)
     #expect(saved.state.withLock { $0.openAtLogin })
-    press(&screen, .down, .left)
+    // Profile everywhere, the clipboard and the accent sit between it and automatic updates.
+    press(&screen, .down, .down, .down, .down, .left)
     shown = text(&screen, height: 44)
     #expect(shown.contains("Updates are off for this test."))
     #expect(shown.contains("Settings"))
-    press(&screen, .down, .right)
+    press(&screen, .up, .up, .right)
     #expect(saved.state.withLock { $0.clipboardSeconds } == 90)
     let drawn = frame(&screen, height: 44)
     let row = try #require(line("15 s", in: drawn))
@@ -396,7 +406,7 @@ final class TestClock: Sendable {
     var screen = screen(settings: saved)
     // Up from the first row wraps to Uninstall; once more is Check for updates.
     press(&screen, .character(","), .up, .up)
-    #expect(text(&screen, height: 44).contains("Asks GitHub whether a version newer than 0.3.2"))
+    #expect(text(&screen, height: 44).contains("Asks GitHub whether"))
     press(&screen, .enter)
     #expect(text(&screen, height: 44).contains("Keynook 0.3.2 is the newest version."))
     saved.available.withLock { $0 = "0.4.0" }
@@ -473,8 +483,10 @@ final class TestClock: Sendable {
     var screen = screen(settings: saved)
     press(&screen, .character(","))
     let shown = frame(&screen, height: 50)
-    _ = screen.respond(to: .mouse(Mouse(.wheelDown, column: 40, row: 10)), on: shown)
-    _ = screen.respond(to: .mouse(Mouse(.wheelDown, column: 40, row: 10)), on: shown)
+    // Five rows down from Terminals is Automatic updates.
+    for _ in 0..<5 {
+      _ = screen.respond(to: .mouse(Mouse(.wheelDown, column: 40, row: 10)), on: shown)
+    }
     press(&screen, .left)
     #expect(saved.state.withLock { $0.automaticUpdates } == false)
     #expect(text(&screen, height: 50).contains("Updates are off for this test."))
@@ -483,8 +495,8 @@ final class TestClock: Sendable {
   @Test func theAccentColourChangesAtOnceAndShowsItsChoices() throws {
     let saved = SavedSettings()
     var screen = screen(settings: saved)
-    // Up from Terminals: Uninstall, Check for updates, Accent colour.
-    press(&screen, .character(","), .up, .up, .up)
+    // Up from Terminals: Uninstall, Check for updates, Automatic updates, Accent colour.
+    press(&screen, .character(","), .up, .up, .up, .up)
     let shown = frame(&screen, height: 50)
     let options = try #require(line("terminal", in: shown))
     #expect(shown.lines[options].spans.contains { $0.style.contains(.swatchViolet) })
@@ -504,7 +516,7 @@ final class TestClock: Sendable {
     }
     #expect(shown.contains("Check for updates") || shown.contains("Update to"))
     #expect(shown.contains("Uninstall Keynook…"))
-    press(&screen, .down, .down, .down, .down, .right, .right)
+    press(&screen, .down, .down, .right, .right)
     #expect(saved.state.withLock { $0.profile } == "prod")
     let after = text(&screen, height: 44)
     #expect(after.contains("Profile prod on everywhere.") && after.contains("NAME_PROD"))
@@ -565,10 +577,11 @@ final class TestClock: Sendable {
     screen.reload()
     screen.offerSetup()
     press(&screen, .enter)
+    // With no keys, the list itself offers the ways in, the keys found first.
     let shown = text(&screen, height: 40)
-    #expect(shown.contains("Bring in your keys"))
+    #expect(shown.contains("No keys yet"))
     #expect(shown.contains("› Import the key in ~/.zshrc"))
-    #expect(shown.contains("Import a .env, .json or .csv file") && shown.contains("Later"))
+    #expect(shown.contains("Import a .env, .json or .csv file") && shown.contains("Add a key"))
     press(&screen, .enter)
     #expect(try vault.names() == [name("OPENAI_API_KEY")])
     #expect(text(&screen).contains("Imported 1 key"))
@@ -670,7 +683,7 @@ final class TestClock: Sendable {
     var screen = screen()
     press(&screen, .character("s"))
     let shown = text(&screen)
-    #expect(shown.contains("Where should A_KEY go?") && shown.contains("everywhere  current"))
+    #expect(shown.contains("Where should A_KEY go?") && shown.contains("everywhere  now"))
     press(&screen, .character("3"), .enter)
     #expect(try vault.scope(of: name("A_KEY")) == .onDemand)
     #expect(text(&screen).contains("on demand"))
@@ -724,17 +737,15 @@ final class TestClock: Sendable {
   @Test func hintsAndButtonsCanBeClickedAndAClickOutsideClosesADialog() throws {
     try addKeys("A_KEY")
     var screen = screen()
-    // Wide enough that the footer keeps the scope hint.
+    // Wide enough that the footer keeps the where-it-goes hint.
     var shown = frame(&screen, width: 140)
-    // The hints sit inside the bottom of the box, one row above its border.
-    let hintRow = try #require(line("s scope", in: shown))
-    #expect(hintRow == 28)
-    #expect(
-      shown.lines[hintRow - 1].plain.trimmingCharacters(in: CharacterSet(charactersIn: " │"))
-        .isEmpty)
-    #expect(shown.lines[hintRow].plain.hasPrefix(" │"))
+    // The hints run along the bottom, under the panels' border.
+    let hintRow = try #require(line("s where", in: shown))
+    #expect(hintRow == 29)
+    #expect(shown.lines[hintRow - 1].plain.hasPrefix("╰"))
+    #expect(shown.lines[hintRow].plain.hasPrefix(" ⏎ copy"))
     let footer = shown.lines[hintRow].plain
-    let scope = try #require(footer.range(of: "s scope"))
+    let scope = try #require(footer.range(of: "s where"))
     let column = footer.distance(from: footer.startIndex, to: scope.lowerBound)
     _ = screen.respond(to: .mouse(Mouse(.press, column: column, row: hintRow)), on: shown)
     shown = frame(&screen, width: 140)
@@ -832,6 +843,155 @@ final class TestClock: Sendable {
     let shown = frame(&screen, width: size.0, height: size.1)
     // The selection, on the last key, stays on screen.
     #expect(shown.lines.contains { $0.spans.contains { $0.style.contains(.selected) } })
+  }
+
+  /// A screen in a project with dev and prod, the profile chosen for its folder, recording the
+  /// switches the profile dialog asks for.
+  final class Switches: Sendable {
+    let made = Mutex<[String]>([])
+  }
+
+  func screen(profile: ProfileView, switches: Switches = Switches()) -> KeynookScreen {
+    var screen = KeynookScreen(
+      services: ScreenServices(
+        vault: vault, copy: { name, _ in self.copied.names.withLock { $0.append(name.rawValue) } },
+        checks: { [] }, readFile: { _ in "" },
+        profile: { profile },
+        switchProfile: { chosen, reach in
+          switches.made.withLock { $0.append("\(chosen?.name ?? "none") \(reach)") }
+          return "Switched."
+        },
+        importSuggestions: { typed in [".env", ".env.local"].filter { $0.hasPrefix(typed) } }))
+    screen.reload()
+    return screen
+  }
+
+  let demoShop = ProfileView(
+    profile: .dev, source: .folder, project: "demo-shop", profiles: [.dev, .prod],
+    uses: [name("DATABASE_URL")])
+
+  @Test func profileKeysSitUnderTheirNameWithTheOneInUseMarked() throws {
+    try addKeys(
+      "STRIPE_KEY", "STRIPE_KEY_DEV", "STRIPE_KEY_PROD", "DATABASE_URL_DEV", "DATABASE_URL_PROD")
+    var screen = screen(profile: demoShop)
+    let shown = text(&screen)
+    let lines = shown.split(separator: "\n").map(String.init)
+    let stripe = try #require(lines.firstIndex { $0.contains("▾STRIPE_KEY ") })
+    #expect(lines[stripe + 1].contains("├─  dev  _DEV") && lines[stripe + 1].contains("◆ in use"))
+    #expect(lines[stripe + 2].contains("└─  prod  _PROD") && !lines[stripe + 2].contains("in use"))
+    // A name with only profile keys still heads them.
+    #expect(lines.contains { $0.contains("▾DATABASE_URL ") && $0.contains("2 profiles") })
+    // Left folds a name's profile keys away; right brings them back. (80 columns: no detail.)
+    func devLines() -> Int {
+      text(&screen, width: 80).split(separator: "\n").filter { $0.contains("dev  _DEV") }.count
+    }
+    press(&screen, .left)
+    #expect(devLines() == 1)
+    #expect(text(&screen, width: 80).contains("▸STRIPE_KEY"))
+    press(&screen, .right)
+    #expect(devLines() == 2)
+    // On a name without a key of its own, enter folds too.
+    press(&screen, .down, .down, .down, .enter)
+    #expect(text(&screen, width: 80).contains("▸DATABASE_URL") && devLines() == 1)
+  }
+
+  @Test func theHeaderNamesTheProfileAndProdTintsIt() throws {
+    try addKeys("A_KEY")
+    var screen = screen(profile: demoShop)
+    var header = frame(&screen).lines[0]
+    #expect(header.plain.contains("keynook") && header.plain.contains("◆ dev"))
+    #expect(header.plain.contains("this folder") && header.plain.contains("in demo-shop"))
+    #expect(!header.spans.contains { $0.style.contains(.prodBar) })
+    screen = self.screen(
+      profile: ProfileView(profile: .prod, source: .everywhere, profiles: [.dev, .prod]))
+    header = frame(&screen).lines[0]
+    #expect(header.plain.contains("◆ PROD") && header.plain.contains("everywhere"))
+    #expect(header.spans.contains { $0.style.contains(.prodBar) })
+  }
+
+  @Test func theProfileDialogSwitchesTheFolderOrEverywhere() throws {
+    try addKeys("STRIPE_KEY_DEV", "STRIPE_KEY_PROD")
+    let switches = Switches()
+    var screen = screen(profile: demoShop, switches: switches)
+    press(&screen, .character("P"))
+    var shown = text(&screen)
+    #expect(
+      shown.contains("Profile") && shown.contains("this folder") && shown.contains("everywhere"))
+    // On dev now; right picks prod, and the dialog says which names change.
+    press(&screen, .right)
+    shown = text(&screen)
+    #expect(shown.contains("STRIPE_KEY") && shown.contains("_DEV → _PROD"))
+    #expect(shown.contains("Switch to prod"))
+    press(&screen, .enter)
+    #expect(switches.made.withLock { $0 } == ["prod folder"])
+    #expect(text(&screen).contains("Switched."))
+    // Down to Where, right to everywhere, left on the profile to none.
+    press(&screen, .character("P"), .down, .right, .up, .left, .enter)
+    #expect(switches.made.withLock { $0 } == ["prod folder", "none everywhere"])
+  }
+
+  @Test func commandsFindActionsAndKeysByName() throws {
+    try addKeys("OPENAI_API_KEY", "GH_TOKEN")
+    var screen = screen(profile: ProfileView())
+    press(&screen, .control("k"))
+    #expect(text(&screen).contains("Commands") && text(&screen).contains("Add a key"))
+    type(&screen, "gh_t")
+    let shown = text(&screen)
+    #expect(shown.contains("Copy GH_TOKEN") && !shown.contains("Add a key"))
+    press(&screen, .enter)
+    #expect(copied.names.withLock { Array($0) } == ["GH_TOKEN"])
+    press(&screen, .control("k"))
+    type(&screen, "import")
+    press(&screen, .enter)
+    #expect(text(&screen).contains("Import keys"))
+  }
+
+  @Test func addingForAProfileSavesItsKey() throws {
+    var screen = screen(profile: demoShop)
+    press(&screen, .character("a"))
+    type(&screen, "api-key")
+    press(&screen, .tab, .paste("value"), .tab, .tab)
+    #expect(text(&screen).contains("Saved as API_KEY."))
+    press(&screen, .right, .right)
+    #expect(text(&screen).contains("Saved as API_KEY_PROD: fills API_KEY when prod is on."))
+    press(&screen, .control("s"))
+    #expect(try vault.names() == [name("API_KEY_PROD")])
+  }
+
+  @Test func aWideScreenShowsTheKeyBesideTheListUnlessValuesShow() throws {
+    try addKeys("DATABASE_URL_DEV", "DATABASE_URL_PROD")
+    var screen = screen(profile: demoShop)
+    var shown = text(&screen, width: 160)
+    #expect(shown.contains("╭─ DATABASE_URL ") && shown.contains("Profiles"))
+    #expect(shown.contains("DATABASE_URL gets the dev value in this folder."))
+    #expect(shown.contains("Used by") && shown.contains("demo-shop"))
+    // Narrow, the panel goes; values shown, the list takes the width.
+    #expect(!text(&screen, width: 90).contains("Used by"))
+    press(&screen, .tab)
+    shown = text(&screen, width: 120)
+    #expect(!shown.contains("Used by") && shown.contains("values shown"))
+  }
+
+  @Test func aDialogDimsTheScreenAndCastsAShadow() throws {
+    try addKeys("A_KEY")
+    var screen = screen()
+    press(&screen, .character("d"))
+    let shown = frame(&screen)
+    let title = try #require(line("Delete A_KEY?", in: shown))
+    #expect(shown.lines[title].spans.contains { $0.style.contains(.raised) })
+    #expect(shown.lines[0].spans.allSatisfy { $0.style.contains(.scrim) })
+    #expect(shown.lines.contains { $0.spans.contains { $0.style.contains(.shadow) } })
+    // The hints still work and aren't dimmed.
+    #expect(!shown.lines[29].spans.contains { $0.style.contains(.scrim) })
+  }
+
+  @Test func tabCompletesTheFileToImport() {
+    var screen = screen(profile: ProfileView())
+    press(&screen, .character("i"))
+    type(&screen, ".env.")
+    #expect(text(&screen).contains(".env.local"))
+    press(&screen, .tab)
+    #expect(text(&screen).contains(" .env.local "))
   }
 
   @Test func theAddDialogKeepsItsButtonsInAShortWindow() {

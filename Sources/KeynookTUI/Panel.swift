@@ -1,9 +1,14 @@
 /// A box with a rounded border and a title, holding lines with their clickable parts and a
-/// caret. The main list is one; every dialog is one, drawn over the dimmed screen.
+/// caret. The keys and the detail beside them are each one; every dialog is one, drawn over
+/// the dimmed screen.
 struct Panel {
   var title: String
-  /// The border's style: a hairline for the main list, the accent for a dialog, bad for delete.
+  /// The border's style: the accent for the keys, a hairline for the detail and dialogs, bad
+  /// for delete and uninstall.
   var border: Style
+  var titleStyle: Style = .strong
+  /// Added to every cell, border included: `.raised` for a dialog.
+  var surface: Style = []
   /// The width with the border.
   var width: Int
   /// Shown at the right end of the top border, such as the number of keys.
@@ -15,6 +20,8 @@ struct Panel {
   private(set) var pinned: [Line] = []
   private var pinnedTargets: [Frame.Target] = []
   private var rules: Set<Int> = []
+  /// Lines with the focus bar beside them, in the column after the left border.
+  private var bars: Set<Int> = []
   private(set) var targets: [Frame.Target] = []
   private(set) var caret: Frame.Caret?
 
@@ -29,8 +36,10 @@ struct Panel {
 
   var next: Int { lines.count }
 
-  mutating func add(_ line: Line, click: Click? = nil) {
+  /// Adds a line; with `bar`, the focus bar sits beside it, as beside a focused field.
+  mutating func add(_ line: Line, click: Click? = nil, bar: Bool = false) {
     if let click { mark(0..<inner, click) }
+    if bar { bars.insert(next) }
     lines.append(line)
   }
 
@@ -59,13 +68,12 @@ struct Panel {
     caret = Frame.Caret(row: next, column: column, isVisible: visible)
   }
 
-  /// A text field in its own small box, three lines tall. A hidden value shows as dots and
-  /// a count. The focused field has the accent border and the caret.
+  /// A text field: one flat tinted line across the box. A hidden value shows as dots and a
+  /// count. The focused field has the focus bar beside it and the caret.
   mutating func addField(
     _ input: TextInput, isSecret: Bool, placeholder: String, isFocused: Bool, click: Click? = nil
   ) {
-    let style: Style = isFocused ? .accent : .quiet
-    let room = inner - 4
+    let room = inner - 2
     var content = Line()
     var caretColumn = 0
     if input.isEmpty {
@@ -81,17 +89,11 @@ struct Panel {
       content.add(shown.text)
       caretColumn = shown.caret
     }
-    content.pad(to: room)
-    let top = Line("╭" + String(repeating: "─", count: inner - 2) + "╮", style)
-    var middle = Line("│ ", style)
-    middle.spans += content.spans
-    middle.add(" │", style)
-    let bottom = Line("╰" + String(repeating: "─", count: inner - 2) + "╯", style)
-    for line in [top, middle, bottom] {
-      if let click { mark(0..<inner, click) }
-      if line == middle, isFocused { caret(at: 2 + caretColumn) }
-      lines.append(line)
-    }
+    var field = Line(" ", .input)
+    for span in content.spans { field.add(span.text, span.style.union(.input)) }
+    if field.width < inner { field.add(String(repeating: " ", count: inner - field.width), .input) }
+    if isFocused { caret(at: 1 + caretColumn) }
+    add(field, click: click, bar: isFocused)
   }
 
   /// Buttons at the right end of a line; the default one is drawn in reverse.
@@ -125,7 +127,7 @@ struct Panel {
       }
     var drawn: [Line] = []
     var top = Line("╭─ ", border)
-    top.add(title, [.strong])
+    top.add(title, titleStyle)
     top.add(" ", border)
     let cornerWidth = corner.map { $0.width + 2 } ?? 0
     top.add(String(repeating: "─", count: max(0, width - top.width - 1 - cornerWidth - 1)), border)
@@ -142,7 +144,8 @@ struct Panel {
         drawn.append(Line("├" + String(repeating: "─", count: width - 2) + "┤", border))
         continue
       }
-      var row = Line("│ ", border)
+      var row = Line("│", border)
+      row.add(bars.contains(index) ? "┃" : " ", bars.contains(index) ? .accent : [])
       var content = line.truncated(to: inner)
       content.pad(to: inner)
       row.spans += content.spans
@@ -160,6 +163,11 @@ struct Panel {
     bottom.pad(to: width - 2)
     bottom.add("─╯", border)
     drawn.append(bottom.truncated(to: width))
+    if !surface.isEmpty {
+      drawn = drawn.map { line in
+        Line(spans: line.spans.map { Span(text: $0.text, style: $0.style.union(surface)) })
+      }
+    }
     let rows = drawn.count - 2
     return (
       drawn,
@@ -239,10 +247,10 @@ extension Line {
     return result
   }
 
-  /// The line as it looks behind a dialog: faint, flat and without colour.
+  /// The line as it looks behind a dialog: faint and flat on a darker surface.
   var dimmed: Line {
     var result = Line()
-    for span in spans { result.add(span.text, .faint) }
+    for span in spans { result.add(span.text, [.faint, .scrim]) }
     return result
   }
 }

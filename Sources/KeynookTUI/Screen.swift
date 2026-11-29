@@ -16,14 +16,27 @@ public struct ScreenServices {
   /// Shell startup files that set keys in plain text, for the starter to offer to import.
   public let plainTextKeys: () -> [FoundKeys]
   public let now: () -> Date
+  /// The profile on where the screen opened, and the project there.
+  public let profile: () -> ProfileView
+  /// Switches the profile for the project's folder or everywhere; returns what to tell the
+  /// person. Nil where switching isn't available.
+  public let switchProfile: ((Profile?, ProfileReach) throws -> String)?
+  /// Files near the typed path that import could read, for the import dialog to suggest.
+  public let importSuggestions: (String) -> [String]
 
   public init(
     vault: Vault, copy: @escaping (KeyName, SecretValue) throws -> Void,
     checks: @escaping () -> [DoctorCheck], readFile: @escaping (String) throws -> String,
     settings: SettingsAccess? = nil,
     export: ((String) throws -> Int)? = nil,
-    plainTextKeys: @escaping () -> [FoundKeys] = { [] }, now: @escaping () -> Date = Date.init
+    plainTextKeys: @escaping () -> [FoundKeys] = { [] }, now: @escaping () -> Date = Date.init,
+    profile: @escaping () -> ProfileView = { ProfileView() },
+    switchProfile: ((Profile?, ProfileReach) throws -> String)? = nil,
+    importSuggestions: @escaping (String) -> [String] = { _ in [] }
   ) {
+    self.profile = profile
+    self.switchProfile = switchProfile
+    self.importSuggestions = importSuggestions
     self.export = export
     self.plainTextKeys = plainTextKeys
     self.vault = vault
@@ -89,9 +102,11 @@ public struct Frame: Sendable {
 /// It draws values only while tab has them shown, holds them only that long, and always opens
 /// with them hidden.
 ///
-/// The keys sit in one panel with the search box above them. Anything that asks for input
-/// or confirmation opens as a dialog in the middle of the screen, over the dimmed list, and
-/// closes with escape.
+/// A header line names the profile on and the project. The keys sit in one panel with the
+/// search box above them, and on a wide screen the selected key's detail sits beside them;
+/// the hints for the keys that work now run along the bottom. Settings take the panels' place.
+/// Anything that asks for input or confirmation opens as a dialog in the middle of the
+/// screen, over the dimmed screen, and closes with escape.
 public struct KeynookScreen {
   enum Mode {
     case browse
@@ -103,12 +118,11 @@ public struct KeynookScreen {
     case delete(KeyName, deleteFocused: Bool)
     case importFile(Field)
     case checks([DoctorCheck])
+    /// Settings, drawn in place of the panels rather than as a dialog.
     case settings(SettingsState, row: SettingsRow)
     /// Connect terminals and apps, offered the first time the screen opens.
     case setup(terminals: Bool, apps: Bool, focus: SetupPart)
     case uninstall(focus: UninstallPart)
-    /// The starter's second step, when Keynook has no keys yet: ways to bring them in.
-    case starter([StarterPart], focus: Int)
     /// The export dialog; `then` is where escape goes back to.
     case exportFile(Field, fromUninstall: Bool)
     /// A newer version is out: Later or Update now. Escape goes back to settings when it came
@@ -116,6 +130,10 @@ public struct KeynookScreen {
     case update(String, installFocused: Bool, fromSettings: Bool)
     /// Everything that can be done with one key, from space or a right click.
     case actions(KeyName, focus: Int)
+    /// Every action and every key, found by typing part of its name: ⌃K.
+    case palette(Field, focus: Int)
+    /// Which profile fills the names, and how far the switch reaches: P.
+    case profile(ProfileForm)
     case help
   }
 
@@ -127,11 +145,22 @@ public struct KeynookScreen {
   /// The add dialog: a name, a value, where the key goes and its two buttons, one part focused
   /// at a time. Enter on a field or the options moves on; only a button acts.
   struct AddForm {
-    enum Part: Int, CaseIterable { case name, value, scope, cancel, add }
+    enum Part: Int, CaseIterable { case name, value, scope, profile, cancel, add }
     var name = Field()
     var value = Field()
     var scope = 0
+    /// 0 for the name itself, else one more than the profile's place in the choices.
+    var profile = 0
     var focus = Part.name
+  }
+
+  /// The profile dialog: a profile, or none, and where the switch applies.
+  struct ProfileForm {
+    enum Part: Int, CaseIterable { case pick, reach, cancel, apply }
+    /// 0 for none, else one more than the profile's place in the choices.
+    var pick: Int
+    var reach: Int
+    var focus = Part.pick
   }
 
   struct Notice {
@@ -162,6 +191,15 @@ public struct KeynookScreen {
   var pointer: (row: Int, column: Int)?
   /// The accent chosen in Settings, which the palette follows.
   public var accent = Accent.terminal
+  /// The profile on and the project here, read with the keys.
+  var profileView = ProfileView()
+  /// This version, and a newer one when the last check found it, for the header.
+  var version: String?
+  var newerVersion: String?
+  /// Names whose profile keys are folded away under them.
+  var folded: Set<KeyName> = []
+  /// Startup files with keys in plain text, offered while there are no keys.
+  var found: [FoundKeys] = []
   /// Why the screen closed, once it has.
   public private(set) var exit = UIExit.quit
 
@@ -188,27 +226,63 @@ public struct KeynookScreen {
 
   // MARK: - State
 
-  var visibleRows: [KeyRow] {
-    let text = filter.text
-    guard !text.isEmpty else { return rows }
-    return rows.filter { $0.name.rawValue.localizedCaseInsensitiveContains(text) }
+  /// The suffixes that put a key under another: the project's profiles, dev and prod, and the
+  /// one on.
+  var groupingProfiles: [Profile] {
+    var profiles = profileView.choices
+    for profile in [Profile.dev, .prod] + [profileView.profile].compactMap(\.self)
+    where !profiles.contains(profile) {
+      profiles.append(profile)
+    }
+    return profiles
   }
 
-  var selected: KeyRow? {
-    let visible = visibleRows
-    return visible.indices.contains(cursor) ? visible[cursor] : nil
+  /// The lines of the list: every key matching the search, profile keys under their names.
+  var visibleItems: [ListItem] {
+    listItems(rows, profiles: groupingProfiles, folded: folded, matching: filter.text)
+  }
+
+  var selectedItem: ListItem? {
+    let items = visibleItems
+    return items.indices.contains(cursor) ? items[cursor] : nil
+  }
+
+  /// The selected key; nil on a name with only profile keys.
+  var selected: KeyRow? { selectedItem?.row }
+
+  /// Where a key, or a name over profile keys, is in the list.
+  func index(of name: KeyName) -> Int? {
+    visibleItems.firstIndex { $0.name == name }
+  }
+
+  /// The ways to bring keys in, offered in the list while there are none.
+  var starterParts: [StarterPart] {
+    found.map(StarterPart.importFound) + [.addKey, .importFile]
+  }
+
+  /// The profile that fills `base` now, when one of its profile keys does.
+  func profileInUse(for base: KeyName) -> Profile? {
+    guard let profile = profileView.profile, let variant = profile.variant(of: base),
+      rows.contains(where: { $0.name == variant })
+    else { return nil }
+    return profile
   }
 
   var isDialogOpen: Bool {
     switch mode {
-    case .browse, .search: false
+    case .browse, .search, .settings: false
     default: true
     }
   }
 
   /// Reads every key again, keeping the selection on the same name when it still exists.
   public mutating func reload(selecting name: KeyName? = nil) {
-    let keep = name ?? selected?.name
+    let keep = name ?? selectedItem?.name
+    profileView = services.profile()
+    if let state = services.settings?.load() {
+      version = state.version
+      newerVersion = state.newerVersion
+    }
     do {
       rows = try services.vault.status().map(KeyRow.init)
       loadError = nil
@@ -217,23 +291,26 @@ public struct KeynookScreen {
       rows = []
       loadError = KeynookError.wrapping(error).message
     }
-    if let keep, let index = visibleRows.firstIndex(where: { $0.name == keep }) {
+    found = rows.isEmpty && loadError == nil ? services.plainTextKeys() : []
+    if let keep, let index = index(of: keep) {
       cursor = index
     }
     clampCursor()
   }
 
-  /// Scrolls so the selection is on screen in a window `height` lines tall.
-  public mutating func prepare(height: Int) {
-    pageSize = Self.listHeight(for: height)
+  /// Scrolls so the selection is on screen in a window `height` lines tall and `width` wide;
+  /// without a width, as if the detail panel were off.
+  public mutating func prepare(height: Int, width: Int = 0) {
+    pageSize = Self.listHeight(for: height, withStatus: !showsDetail(width: width))
     clampCursor()
     if cursor < scroll { scroll = cursor }
     if cursor >= scroll + pageSize { scroll = cursor - pageSize + 1 }
-    scroll = max(0, min(scroll, visibleRows.count - pageSize))
+    scroll = max(0, min(scroll, visibleItems.count - pageSize))
   }
 
   private mutating func clampCursor() {
-    cursor = max(0, min(cursor, visibleRows.count - 1))
+    let count = rows.isEmpty && loadError == nil ? starterParts.count : visibleItems.count
+    cursor = max(0, min(cursor, count - 1))
   }
 
   private mutating func say(_ text: String, _ tone: Notice.Tone = .done) {
@@ -262,7 +339,7 @@ public struct KeynookScreen {
     case .press where mouse.button == 2:
       // A right click on a key opens its actions, as a context menu would.
       guard case .row(let index) = frame.click(row: mouse.row, column: mouse.column),
-        !isDialogOpen
+        !isDialogOpen, !rows.isEmpty
       else { return true }
       mode = .browse
       cursor = index
@@ -296,7 +373,11 @@ public struct KeynookScreen {
         saveValue(name, field)
       }
     case .importFile(var field):
-      if edit(&field, key) {
+      if key == .tab, let suggestion = services.importSuggestions(field.input.text).first {
+        // Tab completes the path to the first file suggested.
+        field.input = TextInput(suggestion)
+        mode = .importFile(field)
+      } else if edit(&field, key) {
         mode = .importFile(field)
       } else if key == .enter {
         importFile(field)
@@ -310,7 +391,8 @@ public struct KeynookScreen {
     case .update(let version, let installFocused, let fromSettings):
       return confirmUpdate(version, installFocused, fromSettings, key)
     case .actions(let name, let focus): return chooseAction(name, focus, key)
-    case .starter(let parts, let focus): starter(parts, focus, key)
+    case .palette(let field, let focus): return choosePaletteCommand(field, focus, key)
+    case .profile(let form): chooseProfile(form, key)
     case .exportFile(var field, let fromUninstall):
       if edit(&field, key) {
         mode = .exportFile(field, fromUninstall: fromUninstall)
@@ -351,8 +433,14 @@ public struct KeynookScreen {
     case (.part(let part), .add(var form)):
       if let part = AddForm.Part(rawValue: part) { move(&form, to: part) }
     case (.option(let index), .add(var form)):
-      form.focus = .scope
-      form.scope = index
+      // The where-it-goes choices are 0 to 2, the profile choices 10 and on.
+      if index >= 10 {
+        form.focus = .profile
+        form.profile = index - 10
+      } else {
+        form.focus = .scope
+        form.scope = index
+      }
       mode = .add(form)
     case (.option(let index), .scope(let name, _)):
       mode = .scope(name, choice: index)
@@ -371,8 +459,31 @@ public struct KeynookScreen {
       if KeyAction.allCases.indices.contains(part) {
         return run(KeyAction.allCases[part], on: name)
       }
-    case (.part(let part), .starter(let parts, _)):
-      if parts.indices.contains(part) { choose(parts[part]) }
+    case (.part(let part), .browse) where rows.isEmpty:
+      // The ways in, listed while there are no keys.
+      if starterParts.indices.contains(part) {
+        cursor = part
+        choose(starterParts[part])
+      }
+    case (.part(let part), .palette(let field, _)):
+      return choosePaletteCommand(field, part, .enter)
+    case (.option(let index), .profile(var form)):
+      // Options are numbered: 10 × part + choice.
+      if index / 10 == ProfileForm.Part.pick.rawValue {
+        form.pick = index % 10
+        form.focus = .pick
+      } else {
+        form.reach = index % 10
+        form.focus = .reach
+      }
+      mode = .profile(form)
+    case (.part(let part), .profile(var form)):
+      if part == ProfileForm.Part.apply.rawValue {
+        applyProfile(form)
+      } else {
+        form.focus = ProfileForm.Part(rawValue: part) ?? .pick
+        if form.focus == .cancel { mode = .browse } else { mode = .profile(form) }
+      }
     case (.part(let part), .uninstall):
       if part == UninstallPart.export.rawValue {
         mode = .exportFile(Field(), fromUninstall: true)
@@ -386,11 +497,37 @@ public struct KeynookScreen {
   }
 
   private mutating func browse(_ key: Key) -> Bool {
+    if rows.isEmpty, loadError == nil {
+      // With no keys, the list offers the ways to bring them in.
+      switch key {
+      case .up, .character("k"):
+        cursor -= 1
+        clampCursor()
+        return true
+      case .down, .character("j"):
+        cursor += 1
+        clampCursor()
+        return true
+      case .enter, .character(" "):
+        let parts = starterParts
+        if parts.indices.contains(cursor) { choose(parts[cursor]) }
+        return true
+      default: break
+      }
+    }
     switch key {
     case .up, .character("k"): cursor -= 1
     case .down, .character("j"): cursor += 1
     case .home, .character("g"): cursor = 0
-    case .end, .character("G"): cursor = visibleRows.count - 1
+    case .end, .character("G"): cursor = visibleItems.count - 1
+    case .left: fold(true)
+    case .right: fold(false)
+    case .character("P"): openProfile()
+    case .character("U"):
+      if let newer = newerVersion {
+        mode = .update(newer, installFocused: true, fromSettings: false)
+      }
+    case .control("k"): mode = .palette(Field(), focus: 0)
     case .pageUp: cursor -= pageSize
     case .pageDown: cursor += pageSize
     case .enter: activate()
@@ -435,8 +572,21 @@ public struct KeynookScreen {
     return true
   }
 
+  /// Folds a name's profile keys away under it, or opens them; on a profile key, folding goes
+  /// to its name.
+  private mutating func fold(_ shut: Bool) {
+    guard let item = selectedItem, let base = item.base else { return }
+    if shut { folded.insert(base) } else { folded.remove(base) }
+    if let index = index(of: base), shut { cursor = index }
+  }
+
   /// Enter, or a second click: copies the selected key, or asks for a value when it has none.
+  /// On a name with only profile keys, it folds them or opens them.
   private mutating func activate() {
+    if case .group(let name) = selectedItem {
+      fold(!folded.contains(name))
+      return
+    }
     guard let row = selected else { return }
     if row.place == .noValue {
       mode = .newValue(row.name, Field())
@@ -459,7 +609,7 @@ public struct KeynookScreen {
   /// Dialogs whose choices the scroll wheel moves through.
   private var scrollsWithWheel: Bool {
     switch mode {
-    case .settings, .scope, .starter, .setup, .actions: true
+    case .scope, .setup, .actions, .palette: true
     default: false
     }
   }
@@ -492,7 +642,7 @@ public struct KeynookScreen {
   /// Runs an action as its key in the list would, on the key it was opened for.
   private mutating func run(_ action: KeyAction, on name: KeyName) -> Bool {
     mode = .browse
-    if let index = visibleRows.firstIndex(where: { $0.name == name }) { cursor = index }
+    if let index = index(of: name) { cursor = index }
     return browse(action.shortcut)
   }
 
@@ -562,15 +712,17 @@ public struct KeynookScreen {
     case (.control("s"), _), (.enter, .add), (.character(" "), .add):
       save(form)
       return
-    // Down, tab and enter go to the next part; from the options, to Add key.
+    // Down, tab and enter go to the next part; from the profile, to Add key.
     case (.down, .name), (.tab, .name), (.enter, .name): move(&form, to: .value)
     case (.down, .value), (.tab, .value), (.enter, .value): move(&form, to: .scope)
-    case (.down, .scope), (.tab, .scope), (.enter, .scope): move(&form, to: .add)
+    case (.down, .scope), (.tab, .scope), (.enter, .scope): move(&form, to: .profile)
+    case (.down, .profile), (.tab, .profile), (.enter, .profile): move(&form, to: .add)
     case (.tab, .add): form.focus = .cancel
     case (.tab, .cancel): form.focus = .name
     case (.up, .value), (.backTab, .value): form.focus = .name
     case (.up, .scope), (.backTab, .scope): form.focus = .value
-    case (.up, .add), (.up, .cancel), (.backTab, .add): form.focus = .scope
+    case (.up, .profile), (.backTab, .profile): form.focus = .scope
+    case (.up, .add), (.up, .cancel), (.backTab, .add): form.focus = .profile
     case (.backTab, .cancel): form.focus = .add
     case (.backTab, .name): form.focus = .cancel
     // The buttons sit side by side: left and right move between them.
@@ -585,6 +737,11 @@ public struct KeynookScreen {
     case (.character("1"), .scope): form.scope = 0
     case (.character("2"), .scope): form.scope = 1
     case (.character("3"), .scope): form.scope = 2
+    case (.left, .profile), (.character("h"), .profile):
+      let count = profileView.choices.count + 1
+      form.profile = (form.profile + count - 1) % count
+    case (.right, .profile), (.character("l"), .profile), (.character(" "), .profile):
+      form.profile = (form.profile + 1) % (profileView.choices.count + 1)
     case (_, .name):
       _ = edit(&form.name, key, isName: true)
     case (_, .value):
@@ -614,9 +771,24 @@ public struct KeynookScreen {
     mode = .add(form)
   }
 
+  /// The profile the add dialog saves for, if one is chosen.
+  func profile(in form: AddForm) -> Profile? {
+    let choices = profileView.choices
+    return choices.indices.contains(form.profile - 1) ? choices[form.profile - 1] : nil
+  }
+
+  /// The name the add dialog saves under: NAME, or NAME_DEV for the dev profile.
   private func checkName(_ form: inout AddForm) -> KeyName? {
     do {
-      let name = try KeyName(form.name.input.text)
+      var name = try KeyName(form.name.input.text)
+      if let profile = profile(in: form) {
+        guard let variant = profile.variant(of: name) else {
+          form.name.error = "\(name)\(profile.suffix) is too long for a key name."
+          form.focus = .name
+          return nil
+        }
+        name = variant
+      }
       if try services.vault.isRegistered(name) {
         form.name.error = "\(name) is already in Keynook."
         return nil
@@ -808,7 +980,6 @@ public struct KeynookScreen {
 
   private mutating func finishSetup(terminals: Bool, apps: Bool) {
     mode = .browse
-    defer { offerKeys() }
     guard let settings = services.settings else { return }
     do {
       // First, so a step that fails doesn't bring the dialog back each time.
@@ -831,27 +1002,7 @@ public struct KeynookScreen {
     }
   }
 
-  /// The starter's second step, when there are no keys yet: import the ones found in a startup
-  /// file first, when there are some.
-  private mutating func offerKeys() {
-    guard rows.isEmpty, case .browse = mode else { return }
-    let parts =
-      services.plainTextKeys().map(StarterPart.importFound) + [.importFile, .addKey, .later]
-    mode = .starter(parts, focus: 0)
-  }
-
-  private mutating func starter(_ parts: [StarterPart], _ focus: Int, _ key: Key) {
-    switch key {
-    case .escape, .control("c"), .character("q"): choose(.later)
-    case .up, .backTab, .character("k"):
-      mode = .starter(parts, focus: (focus + parts.count - 1) % parts.count)
-    case .down, .tab, .character("j"):
-      mode = .starter(parts, focus: (focus + 1) % parts.count)
-    case .enter, .character(" "): choose(parts[focus])
-    default: break
-    }
-  }
-
+  /// One of the ways in that the list offers while there are no keys.
   private mutating func choose(_ part: StarterPart) {
     switch part {
     case .importFound(let found):
@@ -859,10 +1010,136 @@ public struct KeynookScreen {
       importFile(Field(input: TextInput(found.path)))
     case .importFile: mode = .importFile(Field())
     case .addKey: mode = .add(AddForm())
-    case .later:
-      mode = .browse
-      say("Press a to add a key or i to import a file whenever you like.", .info)
     }
+  }
+
+  // MARK: - Profile and commands
+
+  /// The profile dialog, on the profile that's on now, for the folder when there's a project.
+  private mutating func openProfile() {
+    let current = profileView.profile.flatMap { profileView.choices.firstIndex(of: $0) }
+    mode = .profile(ProfileForm(pick: current.map { $0 + 1 } ?? 0, reach: 0))
+  }
+
+  /// Where a switch made here can reach: the folder when the screen opened in a project.
+  var profileReaches: [ProfileReach] {
+    profileView.project == nil ? [.everywhere] : [.folder, .everywhere]
+  }
+
+  /// Left and right change the focused choice; up, down and tab move; enter switches.
+  private mutating func chooseProfile(_ form: ProfileForm, _ key: Key) {
+    var form = form
+    let parts = ProfileForm.Part.allCases.count
+    switch key {
+    case .escape, .control("c"), .character("q"):
+      mode = .browse
+      return
+    case .up, .backTab, .character("k"):
+      form.focus = ProfileForm.Part(rawValue: (form.focus.rawValue + parts - 1) % parts) ?? .pick
+    case .down, .tab, .character("j"):
+      form.focus = ProfileForm.Part(rawValue: (form.focus.rawValue + 1) % parts) ?? .pick
+    case .left, .right, .character("h"), .character("l"):
+      let step = key == .left || key == .character("h") ? -1 : 1
+      switch form.focus {
+      case .pick:
+        let count = profileView.choices.count + 1
+        form.pick = (form.pick + step + count) % count
+      case .reach:
+        let count = profileReaches.count
+        form.reach = (form.reach + step + count) % count
+      case .cancel, .apply:
+        form.focus = form.focus == .cancel ? .apply : .cancel
+      }
+    case .enter, .character(" "):
+      if form.focus == .cancel {
+        mode = .browse
+      } else {
+        applyProfile(form)
+      }
+      return
+    default: break
+    }
+    mode = .profile(form)
+  }
+
+  private mutating func applyProfile(_ form: ProfileForm) {
+    guard let switchProfile = services.switchProfile else {
+      mode = .browse
+      say("Switching profiles isn't available here.", .problem)
+      return
+    }
+    let choices = profileView.choices
+    let profile = choices.indices.contains(form.pick - 1) ? choices[form.pick - 1] : nil
+    let reaches = profileReaches
+    let reach = reaches.indices.contains(form.reach) ? reaches[form.reach] : .everywhere
+    mode = .browse
+    do {
+      let message = try switchProfile(profile, reach)
+      reload()
+      say(message)
+    } catch {
+      fail(error)
+    }
+  }
+
+  /// A command the palette finds: an action, or copying a key.
+  struct PaletteCommand {
+    enum Run {
+      case key(Key)
+      case copy(KeyName)
+    }
+    let title: String
+    let label: String
+    let run: Run
+  }
+
+  /// Every action, then every key, whose title contains `text`.
+  func paletteCommands(matching text: String) -> [PaletteCommand] {
+    var commands: [PaletteCommand] = [
+      .init(title: "Add a key", label: "a", run: .key(.character("a"))),
+      .init(title: "Switch profile", label: "P", run: .key(.character("P"))),
+      .init(
+        title: shownValues == nil ? "Show every value" : "Hide values", label: "tab",
+        run: .key(.tab)),
+      .init(title: "Import keys from a file", label: "i", run: .key(.character("i"))),
+      .init(title: "Export keys to a file", label: "x", run: .key(.character("x"))),
+      .init(title: "Publish keys to apps", label: "p", run: .key(.character("p"))),
+      .init(title: "Run the checks", label: "c", run: .key(.character("c"))),
+      .init(title: "Settings", label: ",", run: .key(.character(","))),
+      .init(title: "Keys and mouse", label: "?", run: .key(.character("?"))),
+    ]
+    commands += rows.filter { $0.length != nil }.map {
+      .init(title: "Copy \($0.name)", label: $0.scope.label, run: .copy($0.name))
+    }
+    guard !text.isEmpty else { return commands }
+    return commands.filter { $0.title.localizedCaseInsensitiveContains(text) }
+  }
+
+  /// Typing narrows the commands; up and down choose; enter runs one.
+  private mutating func choosePaletteCommand(_ field: Field, _ focus: Int, _ key: Key) -> Bool {
+    var field = field
+    var focus = focus
+    let commands = paletteCommands(matching: field.input.text)
+    switch key {
+    case .up, .backTab: focus = max(0, focus - 1)
+    case .down, .tab: focus = min(max(0, commands.count - 1), focus + 1)
+    case .enter:
+      mode = .browse
+      guard commands.indices.contains(focus) else { return true }
+      switch commands[focus].run {
+      case .key(let key): return browse(key)
+      case .copy(let name):
+        filter.clear()
+        if let index = index(of: name) { cursor = index }
+        copySelected()
+      }
+      return true
+    default:
+      guard edit(&field, key) else { return true }
+      focus = 0
+    }
+    mode = .palette(field, focus: focus)
+    return true
   }
 
   /// Asks for a newer version now, unless the last check already found one, and offers it.
@@ -1110,830 +1387,15 @@ public struct KeynookScreen {
     }
   }
 
-  static func count(_ number: Int) -> String { number == 1 ? "1 key" : "\(number) keys" }
-  // MARK: - Drawing
-
-  /// The rows the list gets in a window `height` lines tall: everything but the panel's
-  /// border, the search box, its rule, the column header, the status line and the footer.
-  /// What sits under the keys besides the hints: the status line and a blank line above the
-  /// hints, given up in that order when the window is too short to keep a key in view.
-  static func bottomRows(for height: Int) -> (status: Bool, gap: Bool) {
-    // The borders, the search box and its rule, the column heads and the hints.
-    let spare = height - 6
-    return (status: spare >= 2, gap: spare >= 3)
-  }
-
-  /// Rows for keys: what the box, the hints and the bottom rows leave.
-  static func listHeight(for height: Int) -> Int {
-    let bottom = bottomRows(for: height)
-    return max(1, height - 6 - (bottom.status ? 1 : 0) - (bottom.gap ? 1 : 0))
-  }
-
-  /// The lines of a frame, for tests and callers that don't click.
-  public func lines(width: Int, height: Int) -> [Line] {
-    frame(width: width, height: height).lines
-  }
-
-  /// Exactly `height` lines, none wider than `width`, with the clickable parts marked.
-  public func frame(width: Int, height: Int) -> Frame {
-    var frame = Frame()
-    frame.lines = Array(repeating: Line(), count: max(height, 3))
-    let rows = frame.lines.count
-    // The status line and the hints sit inside the bottom of the box, a blank line apart.
-    var list = listPanel(width: width - 2, height: rows)
-    let hints = footer(width: list.inner)
-    let bottom = Self.bottomRows(for: rows)
-    if bottom.status { list.pin(statusLine()) }
-    if bottom.gap { list.pin(Line()) }
-    list.pin(hints.line, marks: hints.marks)
-    frame.overlay(list.drawn(height: rows), top: 0, left: 1)
-    if isDialogOpen {
-      // Behind a dialog everything fades but the hints, which still work.
-      frame.lines = frame.lines.map(\.dimmed)
-      frame.targets = []
-      frame.caret = nil
-      frame.overlay(
-        (
-          [hints.line],
-          hints.marks.map { Frame.Target(row: 0, columns: $0.columns, click: $0.click) }, nil
-        ), top: rows - 2, left: 3)
-    }
-    if let dialog = dialogPanel(width: width, height: rows) {
-      let drawn = dialog.drawn()
-      let top = max(0, (rows - 1 - drawn.lines.count) / 2)
-      let left = max(0, (width - dialog.width) / 2)
-      frame.targets.append(
-        Frame.Target(row: -1, columns: 0..<0, click: .nothing))
-      for row in 0..<drawn.lines.count {
-        frame.targets.append(
-          Frame.Target(row: top + row, columns: left..<(left + dialog.width), click: .inside))
-      }
-      frame.overlay(drawn, top: top, left: left)
-    }
-    frame.lines = Array(frame.lines.prefix(height)).map { $0.truncated(to: width) }
-    frame.targets.removeAll { $0.row < 0 || $0.row >= height }
-    showHover(in: &frame)
-    if let caret = frame.caret {
-      frame.caret =
-        caret.row < height && caret.column < width ? caret : nil
-    }
-    return frame
-  }
-
-  /// Marks what the pointer is over, if a click there does something, and picks the pointer's
-  /// shape: a hand over things that act, a text cursor over the search box.
-  private func showHover(in frame: inout Frame) {
-    guard let pointer,
-      let target = frame.targets.last(where: {
-        $0.row == pointer.row && $0.columns.contains(pointer.column)
-      })
-    else { return }
-    switch target.click {
-    case .nothing, .inside: return
-    case .row where isDialogOpen: return
-    case .search:
-      frame.pointer = .text
-    default:
-      frame.pointer = .pointer
-    }
-    // The selected row already stands out; it only takes the hand.
-    if case .row(let index) = target.click, index == cursor { return }
-    frame.lines[target.row] = frame.lines[target.row].adding(.hovered, in: target.columns)
-  }
-
-  /// The main panel: the search box, then the keys.
-  private func listPanel(width: Int, height: Int) -> Panel {
-    var panel = Panel(title: "Keynook", width: width)
-    let visible = visibleRows
-    let inner = panel.inner
-    panel.corner = Line(
-      filter.isEmpty ? Self.count(rows.count) : "\(visible.count) of \(Self.count(rows.count))",
-      .quiet)
-
-    // The search box, right above the list it filters.
-    var search = Line()
-    if case .search = mode {
-      search.add("/ ", .accent)
-      let shown = filter.visible(in: inner - 20)
-      search.add(shown.text)
-      panel.caret(at: 2 + shown.caret)
-    } else if !filter.isEmpty {
-      search.add("/ ", .accent)
-      search.add(filter.text)
-      search.pad(to: inner - 17)
-      search.add("esc clears", .quiet)
-    } else {
-      search.add("/ ", .quiet)
-      search.add("Search keys", .quiet)
-    }
-    panel.add(search, click: .search)
-    panel.addRule()
-
-    if let loadError {
-      panel.add(Line("Couldn't read your keys.", .bad))
-      panel.add(Line(loadError, .quiet))
-      panel.add(Line())
-      panel.add(Line("Press c to run the checks.", .quiet))
-      return panel
-    }
-    if rows.isEmpty {
-      panel.add(Line())
-      panel.add(Line("  No keys yet."))
-      panel.add(Line("  Press a to add one, or i to import a .env, .json or .csv file.", .quiet))
-      return panel
-    }
-    let showValue = inner >= 60
-    // Shown values get up to half the room the name and value share.
-    let longestValue = shownValues?.values.map(\.exposed.count).max() ?? 0
-    let valueWidth = showValue ? max(14, min(longestValue + 2, (inner - 2 - 3 - 18) / 2)) : 0
-    let longest = rows.map(\.name.rawValue.count).max() ?? 0
-    let nameWidth = max(8, min(longest, inner - 2 - 3 - valueWidth - 18))
-    let valueColumn = 2 + nameWidth + 3
-    let goesColumn = valueColumn + valueWidth
-    var header = Line("  ")
-    header.add("NAME", .quiet)
-    header.pad(to: valueColumn)
-    if showValue {
-      header.add("VALUE", .quiet)
-      header.pad(to: goesColumn)
-    }
-    header.add("GOES TO", .quiet)
-    panel.add(header)
-
-    if visible.isEmpty {
-      panel.add(Line())
-      panel.add(Line("  Nothing matches “\(filter.text)”.", .quiet))
-      return panel
-    }
-    let height = Self.listHeight(for: height)
-    for (index, row) in visible.enumerated().dropFirst(scroll).prefix(height) {
-      var line = Line("  ")
-      let name = highlighted(fit(row.name.rawValue, nameWidth))
-      line.spans += name.spans
-      line.pad(to: valueColumn)
-      if showValue {
-        if let value = shownValues?[row.name] {
-          // A control character in a value would reach the terminal as a command.
-          let printable = String(
-            String.UnicodeScalarView(
-              value.exposed.unicodeScalars.map {
-                $0.properties.generalCategory == .control ? "?" : $0
-              }))
-          line.add(fit(printable, valueWidth - 2), .strong)
-        } else if row.length != nil {
-          // Dots for the hidden part, then the last four characters of a long value.
-          line.add("••••", .line)
-          if let ending = row.ending { line.add(String(ending.dropFirst()), .quiet) }
-        } else {
-          line.add("—", .quiet)
-        }
-        line.pad(to: goesColumn)
-      }
-      let status = row.status
-      line.add(status.symbol, status.style)
-      line.add(" ")
-      line.add(status.text, status.style == .good ? [] : status.style)
-      if index == cursor {
-        line.pad(to: inner)
-        if drawsSurfaces {
-          // A soft surface across the row, a marker in the accent at its edge and the name
-          // in bold; the status keeps its colour.
-          var spans = line.spans
-          spans[0] = Span(text: "▎ ", style: .accent)
-          line = Line(
-            spans: spans.enumerated().map { offset, span in
-              var style = span.style.union(.selected)
-              if (1...name.spans.count).contains(offset) { style.insert(.strong) }
-              return Span(text: span.text, style: style)
-            })
-        } else {
-          // A bar across the whole row in reverse, which reads as a bar with no colour at all.
-          line = Line(
-            spans: line.spans.map {
-              Span(text: $0.text, style: $0.style.intersection(.field).union(.selected))
-            })
-        }
-        panel.caret(at: 0, visible: false)
-      }
-      panel.add(line, click: .row(index))
-    }
-    if visible.count > height {
-      let last = min(scroll + height, visible.count)
-      panel.footnote = Line("\(scroll + 1)–\(last) of \(visible.count)", .quiet)
-    }
-    return panel
-  }
-
-  /// A key's name with the part that matches the search underlined.
-  private func highlighted(_ name: String) -> Line {
-    let text = filter.text
-    guard !text.isEmpty, let range = name.range(of: text, options: .caseInsensitive) else {
-      return Line(name)
-    }
-    var line = Line(String(name[..<range.lowerBound]))
-    line.add(String(name[range]), [.field, .strong])
-    line.add(String(name[range.upperBound...]))
-    return line
-  }
-
-  private func statusLine() -> Line {
-    var line = Line("  ")
-    if let notice, notice.until > services.now() {
-      switch notice.tone {
-      case .done: line.add("✓ ", .good)
-      case .problem: line.add("× ", .bad)
-      case .info: line.add("↑ ", .accent)
-      }
-      line.add(notice.text)
-    } else if !isDialogOpen, let row = selected, loadError == nil {
-      line.add(row.explanation, .quiet)
-    }
-    return line
-  }
-
-  /// The keys that work now, with the hints people need least dropped first in a narrow box.
-  private func footer(width: Int) -> (line: Line, marks: [(columns: Range<Int>, click: Click)]) {
-    var hints: [(key: String, action: String, press: Key?)]
-    switch mode {
-    case .browse:
-      hints =
-        rows.isEmpty
-        ? [
-          ("a", "add", .character("a")), ("i", "import", .character("i")),
-          (",", "settings", .character(",")), ("?", "help", .character("?")),
-          ("q", "quit", .character("q")),
-        ]
-        : [
-          ("⏎", "copy", .enter), ("/", "search", .character("/")),
-          ("tab", shownValues == nil ? "show values" : "hide values", .tab),
-          ("space", "actions", .character(" ")),
-          ("a", "add", .character("a")),
-          ("e", "edit", .character("e")), ("s", "scope", .character("s")),
-          ("r", "rename", .character("r")), ("d", "delete", .character("d")),
-          (",", "settings", .character(",")), ("?", "help", .character("?")),
-          ("q", "quit", .character("q")),
-        ]
-    case .search:
-      hints = [("↑ ↓", "move", nil), ("⏎", "done", .enter), ("esc", "clear", .escape)]
-    case .add(let form):
-      switch form.focus {
-      case .name, .value:
-        hints = [
-          ("⏎", "next", .enter), ("tab", "next field", .tab), ("⌃S", "add", .control("s")),
-          ("esc", "cancel", .escape),
-        ]
-      case .scope:
-        hints = [("← →", "choose", nil), ("⏎", "next", .enter), ("esc", "cancel", .escape)]
-      case .cancel, .add:
-        hints = [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "cancel", .escape)]
-      }
-    case .rename: hints = [("⏎", "rename", .enter), ("esc", "cancel", .escape)]
-    case .newValue: hints = [("⏎", "save", .enter), ("esc", "cancel", .escape)]
-    case .importFile: hints = [("⏎", "import", .enter), ("esc", "cancel", .escape)]
-    case .scope:
-      hints = [("↑ ↓", "choose", nil), ("⏎", "save", .enter), ("esc", "cancel", .escape)]
-    case .delete:
-      hints = [
-        ("← →", "choose", nil), ("y", "delete", .character("y")), ("esc", "cancel", .escape),
-      ]
-    case .settings(let state, let row):
-      switch row {
-      case .uninstall:
-        hints = [("↑ ↓", "move", nil), ("⏎", "uninstall…", .enter), ("esc", "close", .escape)]
-      case .checkUpdates:
-        hints = [
-          ("↑ ↓", "move", nil), ("⏎", state.newerVersion == nil ? "check" : "update…", .enter),
-          ("esc", "close", .escape),
-        ]
-      default:
-        hints = [("↑ ↓", "move", nil), ("← →", "change", nil), ("esc", "close", .escape)]
-      }
-    case .setup(_, _, let focus):
-      hints =
-        focus == .terminals || focus == .apps
-        ? [
-          ("↑ ↓", "move", nil), ("space", "tick", .character(" ")),
-          ("y", "set up", .character("y")),
-        ]
-        : [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "not now", .escape)]
-    case .uninstall:
-      hints = [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "keep", .escape)]
-    case .update:
-      hints = [("← →", "move", nil), ("⏎", "press", .enter), ("esc", "later", .escape)]
-    case .actions:
-      hints = [("↑ ↓", "move", nil), ("⏎", "choose", .enter), ("esc", "close", .escape)]
-    case .exportFile: hints = [("⏎", "export", .enter), ("esc", "cancel", .escape)]
-    case .starter:
-      hints = [("↑ ↓", "move", nil), ("⏎", "choose", .enter), ("esc", "later", .escape)]
-    case .checks, .help: hints = [("esc", "close", .escape)]
-    }
-    // In a narrow window, drop the hints people need least first; help lists every key.
-    func measure(_ hints: [(key: String, action: String, press: Key?)]) -> Int {
-      2 + hints.map { $0.key.count + 1 + $0.action.count }.reduce(0, +) + 3 * (hints.count - 1)
-    }
-    for dropped in [
-      "rename", "scope", "edit", "add", "actions", "settings", "delete", "show values",
-      "hide values",
-      "search", "next field",
-    ]
-    where measure(hints) > width {
-      hints.removeAll { $0.action == dropped }
-    }
-    var line = Line("  ")
-    var marks: [(columns: Range<Int>, click: Click)] = []
-    for (index, hint) in hints.enumerated() {
-      if index > 0 { line.add("   ") }
-      let start = line.width
-      line.add(hint.key, .strong)
-      line.add(" " + hint.action, .quiet)
-      if let press = hint.press { marks.append((start..<line.width, .key(press))) }
-    }
-    return (line, marks)
-  }
-
-  // MARK: - Dialogs
-
-  /// The open dialog. In a short window the add dialog drops its spacing so its buttons stay
-  /// on screen.
-  private func dialogPanel(width: Int, height: Int) -> Panel? {
-    let dialogWidth = min(width - 4, 64)
-    let roomy = height >= 26
-    let primary: Style = [.accent, .focused, .strong]
-    switch mode {
-    case .browse, .search:
-      return nil
-    case .add(let form):
-      var panel = Panel(title: "Add a key", border: .quiet, width: dialogWidth)
-      if roomy { panel.add(Line()) }
-      panel.add(Line("Name", form.focus == .name ? [.accent, .strong] : .strong), click: .part(0))
-      panel.addField(
-        form.name.input, isSecret: false, placeholder: "OPENAI_API_KEY",
-        isFocused: form.focus == .name, click: .part(0))
-      panel.add(
-        hintLine(form.name.error, "Letters, digits and _. Typing gpt-key gives GPT_KEY."))
-      if roomy { panel.add(Line()) }
-      panel.add(
-        Line("Value", form.focus == .value ? [.accent, .strong] : .strong), click: .part(1))
-      panel.addField(
-        form.value.input, isSecret: true, placeholder: "Paste or type it",
-        isFocused: form.focus == .value, click: .part(1))
-      panel.add(hintLine(form.value.error, "Hidden as you type: only its length shows."))
-      if roomy { panel.add(Line()) }
-      panel.add(
-        Line("Goes to", form.focus == .scope ? [.accent, .strong] : .strong), click: .part(2))
-      var options = Line()
-      for (index, scope) in KeyScope.allCases.enumerated() {
-        if index > 0 { options.add("    ") }
-        let start = options.width
-        if index == form.scope {
-          options.add("● " + scope.label, form.focus == .scope ? [.accent, .strong] : .strong)
-        } else {
-          options.add("○ ", .quiet)
-          options.add(scope.label)
-        }
-        panel.mark(start..<options.width, .option(index))
-      }
-      panel.add(options)
-      for piece in wrap(KeyScope.allCases[form.scope].meaning().capitalizedFirst + ".", panel.inner)
-      {
-        panel.add(Line(piece, .quiet))
-      }
-      panel.add(Line())
-      // The focused button shows reversed, so the arrows visibly move between them.
-      panel.addButtons([
-        ("Cancel", form.focus == .cancel ? [.focused, .strong] : [], .key(.escape)),
-        (
-          "Add key", form.focus == .add ? primary : [.accent, .strong],
-          .key(.control("s"))
-        ),
-      ])
-      return panel
-    case .rename(let name, let field):
-      var panel = Panel(title: "Rename", border: .quiet, width: dialogWidth)
-      panel.add(Line())
-      var label = Line("New name for ")
-      label.add(name.rawValue, .strong)
-      panel.add(label)
-      panel.addField(field.input, isSecret: false, placeholder: "", isFocused: true)
-      panel.add(hintLine(field.error, "Shells and apps get the key under its new name."))
-      panel.add(Line())
-      panel.addButtons([("Cancel", [], .key(.escape)), ("Rename", primary, .key(.enter))])
-      return panel
-    case .newValue(let name, let field):
-      var panel = Panel(title: "New value", border: .quiet, width: dialogWidth)
-      panel.add(Line())
-      var label = Line("A new value for ")
-      label.add(name.rawValue, .strong)
-      panel.add(label)
-      panel.addField(field.input, isSecret: true, placeholder: "Paste or type it", isFocused: true)
-      panel.add(hintLine(field.error, "Hidden as you type: only its length shows."))
-      panel.add(Line())
-      panel.addButtons([("Cancel", [], .key(.escape)), ("Save", primary, .key(.enter))])
-      return panel
-    case .importFile(let field):
-      var panel = Panel(title: "Import keys", border: .quiet, width: dialogWidth)
-      panel.add(Line())
-      panel.add(Line("Path of a .env, .json or .csv file, or a shell startup file"))
-      panel.addField(
-        field.input, isSecret: false, placeholder: ".env, keys.json or ~/.zshrc", isFocused: true)
-      panel.add(hintLine(field.error, "Keys already in Keynook keep their value."))
-      panel.add(Line())
-      panel.addButtons([("Cancel", [], .key(.escape)), ("Import", primary, .key(.enter))])
-      return panel
-    case .scope(let name, let choice):
-      var panel = Panel(title: "Where it goes", border: .quiet, width: dialogWidth)
-      panel.add(Line())
-      var label = Line("Where should ")
-      label.add(name.rawValue, .strong)
-      label.add(" go?")
-      panel.add(label)
-      panel.add(Line())
-      let current = rows.first { $0.name == name }?.scope
-      for (index, scope) in KeyScope.allCases.enumerated() {
-        var option = Line()
-        if index == choice {
-          option.add("● ", .accent)
-          option.add(scope.label, [.accent, .strong])
-        } else {
-          option.add("○ ", .quiet)
-          option.add(scope.label)
-        }
-        if scope == current { option.add("  current", .quiet) }
-        panel.add(option, click: .option(index))
-        for piece in wrap(scope.meaning(for: name.rawValue).capitalizedFirst + ".", panel.inner - 2)
-        {
-          panel.add(Line("  " + piece, .quiet), click: .option(index))
-        }
-      }
-      panel.add(Line())
-      panel.addButtons([("Cancel", [], .key(.escape)), ("Save", primary, .key(.enter))])
-      return panel
-    case .delete(let name, let deleteFocused):
-      var panel = Panel(title: "Delete", border: .bad, width: dialogWidth)
-      panel.add(Line())
-      var question = Line("Delete ")
-      question.add(name.rawValue, .strong)
-      question.add("?")
-      panel.add(question)
-      for piece in wrap(
-        "It's removed from the Keychain and from apps. This can't be undone.", panel.inner)
-      {
-        panel.add(Line(piece, .quiet))
-      }
-      panel.add(Line())
-      panel.addButtons([
-        ("Keep it", deleteFocused ? [] : [.focused, .strong], .key(.character("n"))),
-        ("Delete key", deleteFocused ? [.bad, .focused, .strong] : .bad, .key(.character("y"))),
-      ])
-      return panel
-    case .settings(let state, let focused):
-      var panel = Panel(title: "Settings", border: .quiet, width: dialogWidth)
-      panel.add(Line())
-      // One line a setting with its choices beside its name, and an explanation under the
-      // focused one, so every setting fits a 24-line window. A narrow dialog puts the
-      // choices under the name.
-      let column = (SettingsRow.allCases.filter { !$0.isButton }.map(\.title.count).max() ?? 0) + 4
-      let inline = panel.inner >= column + 40
-      for row in SettingsRow.allCases where !row.isButton {
-        let isFocused = row == focused
-        var title = Line()
-        title.add(isFocused ? "› " : "  ", .accent)
-        title.add(row.title, isFocused ? [.accent, .strong] : .strong)
-        var options = Line("    ")
-        if inline {
-          options = title
-          options.pad(to: column)
-          panel.mark(0..<column, .part(row.rawValue))
-        } else {
-          panel.add(title, click: .part(row.rawValue))
-        }
-        let chosen = row.choice(in: state)
-        for (index, choice) in row.choices.enumerated() {
-          if options.width > (inline ? column : 4) { options.add("   ") }
-          let start = options.width
-          // The colour choices show their own colour.
-          let swatch: Style? = row == .accent ? .swatch(Accent.allCases[index]) : nil
-          if index == chosen {
-            options.add("● ", swatch ?? (isFocused ? [.accent, .strong] : .strong))
-            options.add(choice, isFocused ? [.accent, .strong] : .strong)
-          } else {
-            options.add("○ ", swatch ?? .quiet)
-            options.add(choice)
-          }
-          panel.mark(start..<options.width, .option(row.rawValue * 10 + index))
-        }
-        panel.add(options)
-        if isFocused {
-          for piece in wrap(row.meaning(in: state), panel.inner - 4) {
-            panel.add(Line("    " + piece, .quiet))
-          }
-        }
-      }
-      panel.add(Line())
-      panel.addRule()
-      let shells =
-        switch (state.terminals, state.shellReady) {
-        case (_, true): "This terminal gets your keys."
-        case (true, false): "Open a new terminal to get your keys there."
-        case (false, false): "Not connected: turn Terminals on above."
-        }
-      var shellLine = Line("Shells", .strong)
-      shellLine.pad(to: 9)
-      shellLine.add(shells, state.shellReady ? [] : .quiet)
-      panel.add(shellLine)
-      var version = Line("Version", .strong)
-      version.pad(to: 9)
-      version.add(state.version)
-      if let newer = state.newerVersion {
-        version.add(" · \(newer) is out", .accent)
-      } else {
-        version.add(" · up to date as of the last check", .quiet)
-      }
-      panel.add(version)
-      panel.add(Line())
-      var check = Line()
-      check.add(
-        state.newerVersion.map { " Update to \($0)… " } ?? " \(SettingsRow.checkUpdates.title) ",
-        focused == .checkUpdates ? [.accent, .focused, .strong] : [.accent, .strong])
-      panel.add(check, click: .part(SettingsRow.checkUpdates.rawValue))
-      if focused == .checkUpdates {
-        for piece in wrap(SettingsRow.checkUpdates.meaning(in: state), panel.inner) {
-          panel.add(Line(piece, .quiet))
-        }
-      }
-      panel.add(Line())
-      var uninstall = Line()
-      uninstall.add(
-        " \(SettingsRow.uninstall.title) ",
-        focused == .uninstall ? [.bad, .focused, .strong] : .bad)
-      panel.add(uninstall, click: .part(SettingsRow.uninstall.rawValue))
-      return panel
-    case .setup(let terminals, let apps, let focus):
-      var panel = Panel(title: "Set up Keynook", border: .quiet, width: dialogWidth)
-      panel.add(Line())
-      for piece in wrap(
-        "Keynook keeps your API keys in the Keychain and hands them to your terminals and apps. Choose where they go:",
-        panel.inner)
-      {
-        panel.add(Line(piece))
-      }
-      panel.add(Line())
-      let settingsState = services.settings?.load()
-      let parts: [(SetupPart, Bool, String, String)] = [
-        (
-          .terminals, terminals, "Terminals",
-          terminals
-            ? "Adds one marked line to \(settingsState?.shellFile ?? "~/.zshrc"); new terminals get your keys, and changes reach new tabs at once."
-            : apps
-              ? "Leaves \(settingsState?.shellFile ?? "~/.zshrc") alone. Terminal apps you open after login still get keys that go everywhere, through Apps; after a change, reopen the terminal app. Keys for shells only need this."
-              : "Leaves \(settingsState?.shellFile ?? "~/.zshrc") alone; terminals won't get your keys."
-        ),
-        (
-          .apps, apps, "Apps",
-          "At each login, gives your keys to the apps you open, like your editor."
-        ),
-      ]
-      for (part, on, title, meaning) in parts {
-        var line = Line()
-        line.add(on ? "[x] " : "[ ] ", part == focus ? [.accent, .strong] : .strong)
-        line.add(title, part == focus ? [.accent, .strong] : .strong)
-        panel.add(line, click: .part(part.rawValue))
-        for piece in wrap(meaning, panel.inner - 4) {
-          panel.add(Line("    " + piece, .quiet), click: .part(part.rawValue))
-        }
-      }
-      panel.add(Line())
-      panel.add(Line("Change either one later in Settings (,).", .quiet))
-      panel.add(Line())
-      panel.addButtons([
-        ("Not now", focus == .notNow ? [.focused, .strong] : [], .part(SetupPart.notNow.rawValue)),
-        ("Set up", focus == .setUp ? primary : [.accent, .strong], .key(.character("y"))),
-      ])
-      return panel
-    case .starter(let parts, let focus):
-      var panel = Panel(title: "Bring in your keys", border: .quiet, width: dialogWidth)
-      panel.add(Line())
-      panel.add(Line("Keynook has no keys yet. How would you like to start?"))
-      for (index, part) in parts.enumerated() {
-        panel.add(Line())
-        var title = Line()
-        title.add(index == focus ? "› " : "  ", .accent)
-        title.add(part.title, index == focus ? [.accent, .strong] : .strong)
-        panel.add(title, click: .part(index))
-        for piece in wrap(part.meaning, panel.inner - 2) {
-          panel.add(Line("  " + piece, .quiet), click: .part(index))
-        }
-      }
-      return panel
-    case .uninstall(let focus):
-      var panel = Panel(title: "Uninstall Keynook", border: .bad, width: dialogWidth)
-      panel.add(Line())
-      let count = services.settings?.load().keyCount ?? rows.count
-      let keys = count == 1 ? "your key" : "your \(count) keys"
-      for piece in wrap(
-        "Removes everything Keynook added or changed: \(keys) in the Keychain and the values it gave apps, its line in your shell startup file, the login item, its settings and log, and the keynook program.",
-        panel.inner)
-      {
-        panel.add(Line(piece))
-      }
-      panel.add(Line())
-      for piece in wrap(
-        "Deleted keys can't be brought back. Export first saves them to a .env, .json or .csv file.",
-        panel.inner)
-      {
-        panel.add(Line(piece, .quiet))
-      }
-      panel.add(Line())
-      panel.addButtons([
-        ("Keep Keynook", focus == .keep ? [.focused, .strong] : [], .key(.escape)),
-        (
-          "Export first…", focus == .export ? [.focused, .strong] : [],
-          .part(UninstallPart.export.rawValue)
-        ),
-        (
-          "Uninstall", focus == .uninstall ? [.bad, .focused, .strong] : .bad, .key(.character("y"))
-        ),
-      ])
-      return panel
-    case .update(let version, let installFocused, _):
-      var panel = Panel(title: "Update available", border: .quiet, width: dialogWidth)
-      panel.add(Line())
-      let current = services.settings?.load().version
-      panel.add(Line("Keynook \(version) is out." + (current.map { " You have \($0)." } ?? "")))
-      panel.add(Line())
-      for piece in wrap(
-        "Update now closes this screen, installs it and opens Keynook again. Your keys and settings stay as they are.",
-        panel.inner)
-      {
-        panel.add(Line(piece, .quiet))
-      }
-      panel.add(Line())
-      panel.add(Line("What's new: github.com/tyldra/keynook/releases", .quiet))
-      panel.add(Line())
-      panel.addButtons([
-        ("Later", installFocused ? [] : [.focused, .strong], .key(.escape)),
-        ("Update now", installFocused ? primary : [.accent, .strong], .key(.character("y"))),
-      ])
-      return panel
-    case .actions(let name, let focus):
-      var panel = Panel(title: name.rawValue, border: .quiet, width: min(dialogWidth, 48))
-      panel.add(Line())
-      for (index, action) in KeyAction.allCases.enumerated() {
-        var line = Line()
-        let isFocused = index == focus
-        line.add(isFocused ? "› " : "  ", .accent)
-        let title = action.title(valuesShown: shownValues != nil)
-        let style: Style =
-          action == .delete
-          ? (isFocused ? [.bad, .strong] : .bad) : (isFocused ? [.accent, .strong] : [])
-        line.add(title, style)
-        line.pad(to: panel.inner - action.label.count)
-        line.add(action.label, .quiet)
-        panel.add(line, click: .part(index))
-      }
-      return panel
-    case .exportFile(let field, _):
-      var panel = Panel(title: "Export keys", border: .quiet, width: dialogWidth)
-      panel.add(Line())
-      panel.add(Line("Path of the file to write: .env, .json or .csv"))
-      panel.addField(
-        field.input, isSecret: false, placeholder: "~/Desktop/keys.env", isFocused: true)
-      panel.add(
-        hintLine(
-          field.error,
-          "Values are written in plain text, readable only by you. Delete the file when you're done."
-        ))
-      panel.add(Line())
-      panel.addButtons([("Cancel", [], .key(.escape)), ("Export", primary, .key(.enter))])
-      return panel
-    case .checks(let checks):
-      var panel = Panel(title: "Checks", border: .quiet, width: min(width - 8, 96))
-      panel.add(Line())
-      for line in checksBody(checks, width: panel.inner) { panel.add(line) }
-      return panel
-    case .help:
-      var panel = Panel(title: "Keys", border: .quiet, width: min(width - 8, 96))
-      panel.add(Line())
-      for line in helpBody(width: panel.inner) { panel.add(line) }
-      return panel
-    }
-  }
-
-  private func hintLine(_ error: String?, _ hint: String) -> Line {
-    if let error { return Line("× " + error, .bad) }
-    return Line(hint, .quiet)
-  }
-
-  private func checksBody(_ checks: [DoctorCheck], width: Int) -> [Line] {
-    var lines: [Line] = []
-    let titleWidth = checks.map(\.title.count).max() ?? 0
-    for check in checks {
-      var line = Line()
-      switch check.level {
-      case .ok: line.add("✓", .good)
-      case .warning: line.add("!", .warn)
-      case .failure: line.add("×", .bad)
-      }
-      line.add("  ")
-      line.add(check.title.padding(toLength: titleWidth, withPad: " ", startingAt: 0), .strong)
-      line.add("  ")
-      let indent = 3 + titleWidth + 2
-      let summary = wrap(check.summary, max(20, width - indent))
-      line.add(summary[0])
-      lines.append(line)
-      for more in summary.dropFirst() {
-        lines.append(Line(String(repeating: " ", count: indent) + more))
-      }
-      if let fix = check.fix {
-        for piece in wrap("fix: " + fix, max(20, width - indent)) {
-          lines.append(Line(String(repeating: " ", count: indent) + piece, .quiet))
-        }
-      }
-    }
-    return lines
-  }
-
-  /// Every key, in two columns when the dialog is wide enough.
-  private func helpBody(width: Int) -> [Line] {
-    typealias Group = (title: String, keys: [(key: String, meaning: String)])
-    let selected: Group = (
-      "The selected key",
-      [
-        ("⏎", "copy it; the clipboard clears itself"), ("e", "give it a new value"),
-        ("s", "choose where it goes"), ("r", "rename it"), ("d", "delete it"),
-        ("space", "every action; or right-click it"),
-      ]
-    )
-    let everything: Group = (
-      "Everything",
-      [
-        ("↑ ↓  j k", "move"), ("/", "search"), ("tab", "show or hide every value"),
-        ("a", "add a key"),
-        ("i", "import .env, .json or .csv"), ("x", "export to a file"),
-        ("p", "publish to apps"), ("c", "run the checks"),
-        (",", "settings"),
-        ("esc", "go back"), ("q", "quit"),
-      ]
-    )
-    let typing: Group = (
-      "In a dialog",
-      [
-        ("tab  ⏎", "next part"), ("← →", "choose an option or a button"),
-        ("⌃S", "add the key from any part"), ("⌥← ⌥→", "move by word"),
-        ("⌃A  ⌃E", "go to the start or end"), ("⌃W  ⌥⌫", "delete a word"),
-        ("⌃U", "delete to the start"),
-      ]
-    )
-    let mouse: Group = (
-      "Mouse",
-      [("click", "select, or press"), ("double-click", "copy"), ("scroll", "move")]
-    )
-    func lines(_ groups: [Group]) -> [Line] {
-      var lines: [Line] = []
-      for group in groups {
-        if !lines.isEmpty { lines.append(Line()) }
-        lines.append(Line(group.title, .strong))
-        for (key, meaning) in group.keys {
-          var line = Line()
-          line.add(key, .accent)
-          line.pad(to: 14)
-          line.add(meaning)
-          lines.append(line)
-        }
-      }
-      return lines
-    }
-    var body: [Line]
-    if width >= 84 {
-      let left = lines([selected, everything])
-      let right = lines([typing, mouse])
-      body = (0..<max(left.count, right.count)).map { index in
-        var line = Line()
-        if index < left.count { line.spans += left[index].spans }
-        line.pad(to: 50)
-        if index < right.count { line.spans += right[index].spans }
-        return line
-      }
-    } else {
-      body = lines([selected, everything, typing, mouse])
-    }
-    body.append(Line())
-    body.append(Line("Keynook never shows a value. Use keynook get NAME in a script.", .quiet))
-    return body
-  }
 }
 
 extension String {
-  fileprivate func leftPadded(to width: Int) -> String {
-    count >= width ? self : String(repeating: " ", count: width - count) + self
-  }
-
-  fileprivate var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
+  var capitalizedFirst: String { prefix(1).uppercased() + dropFirst() }
 }
 
 /// What can be done with one key, in the order the actions menu lists them.
 enum KeyAction: CaseIterable {
-  case copy, values, newValue, scope, rename, delete
+  case copy, values, newValue, scope, profile, rename, delete
 
   /// The key that does the same in the list.
   var shortcut: Key {
@@ -1942,6 +1404,7 @@ enum KeyAction: CaseIterable {
     case .values: .tab
     case .newValue: .character("e")
     case .scope: .character("s")
+    case .profile: .character("P")
     case .rename: .character("r")
     case .delete: .character("d")
     }
@@ -1953,6 +1416,7 @@ enum KeyAction: CaseIterable {
     case .values: "tab"
     case .newValue: "e"
     case .scope: "s"
+    case .profile: "P"
     case .rename: "r"
     case .delete: "d"
     }
@@ -1964,6 +1428,7 @@ enum KeyAction: CaseIterable {
     case .values: valuesShown ? "Hide values" : "Show every value"
     case .newValue: "Give it a new value"
     case .scope: "Choose where it goes"
+    case .profile: "Switch the profile"
     case .rename: "Rename it"
     case .delete: "Delete it"
     }

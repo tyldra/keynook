@@ -70,6 +70,15 @@ struct Tones: Sendable, Equatable {
   var surface: String
   /// The background under the pointer: half way to the selection's.
   var hover: String
+  /// A dialog's surface, a text field, the screen behind a dialog and the shadow it casts.
+  var raised: String
+  var input: String
+  var scrim: String
+  var shadow: String
+  /// Tinted blocks: a chosen option or the profile, a warning, and danger.
+  var accentSoft: String
+  var warnSoft: String
+  var dangerSoft: String
   /// Each chosen accent's foreground, readable on this background. The terminal's own isn't
   /// here: its palette entry is used as it is.
   var accents: [Accent: String]
@@ -103,6 +112,17 @@ struct Tones: Sendable, Equatable {
     let amount = readable[accent] == nil ? 0.11 : 0.2
     surface = background.mixed(with: tint, amount).sgr(background: true, trueColor: trueColor)
     hover = background.mixed(with: tint, amount / 2).sgr(background: true, trueColor: trueColor)
+    func back(_ colour: RGB, _ amount: Double) -> String {
+      background.mixed(with: colour, amount).sgr(background: true, trueColor: trueColor)
+    }
+    let black = RGB(hex: 0x000000)
+    raised = back(text, onDark ? 0.075 : 0.055)
+    input = back(text, onDark ? 0.12 : 0.085)
+    scrim = back(black, onDark ? 0.45 : 0.1)
+    shadow = back(black, onDark ? 0.7 : 0.2)
+    accentSoft = back(tint, onDark ? 0.22 : 0.12)
+    warnSoft = back(onDark ? RGB(hex: 0xE5B567) : RGB(hex: 0x8A5A00), onDark ? 0.16 : 0.12)
+    dangerSoft = back(onDark ? RGB(hex: 0xF7768E) : RGB(hex: 0xC0313F), onDark ? 0.18 : 0.1)
   }
 }
 

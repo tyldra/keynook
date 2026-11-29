@@ -48,18 +48,27 @@ public struct KeyRow: Equatable, Sendable {
       }
   }
 
-  /// The symbol, words and style for the "goes to" column.
-  var status: (symbol: String, text: String, style: Style) {
+  /// The symbol, words and styles for the "goes to" column: where the key goes, or what's
+  /// wrong, always in words beside the symbol.
+  var status: (symbol: String, text: String, style: Style, symbolStyle: Style) {
     switch place {
-    case .shellsAndApps: ("●", "shells and apps", .good)
-    case .appsOutOfDate: ("●", "apps have an old copy", .warn)
-    case .notInAppsYet: ("●", "not in apps yet", .warn)
-    case .shellsOnly: ("○", "shells only", .quiet)
-    case .onDemand: ("○", "on demand", .quiet)
-    case .stillInApps: ("●", "still in apps", .warn)
-    case .noValue: ("×", "no value", .bad)
-    case .unreadable: ("×", "unreadable", .bad)
-    case .appsUnknown: ("○", "apps unknown", .warn)
+    case .shellsAndApps: ("●", "everywhere", [], .accent)
+    case .appsOutOfDate: ("●", "old in apps", .warn, .warn)
+    case .notInAppsYet: ("●", "not in apps yet", .warn, .warn)
+    case .shellsOnly: ("◐", "shells", .quiet, .quiet)
+    case .onDemand: ("○", "on demand", .quiet, .quiet)
+    case .stillInApps: ("●", "still in apps", .warn, .warn)
+    case .noValue: ("×", "no value", .bad, .bad)
+    case .unreadable: ("×", "unreadable", .bad, .bad)
+    case .appsUnknown: ("○", "apps unknown", .warn, .warn)
+    }
+  }
+
+  /// Whether the key needs something done: a value, a publish or a check.
+  var isProblem: Bool {
+    switch place {
+    case .shellsAndApps, .shellsOnly, .onDemand: false
+    default: true
     }
   }
 
@@ -80,6 +89,15 @@ public struct KeyRow: Equatable, Sendable {
 }
 
 extension KeyScope {
+  /// ● everywhere, ◐ shells, ○ on demand: the shape says how far the key reaches.
+  var symbol: String {
+    switch self {
+    case .everywhere: "●"
+    case .shells: "◐"
+    case .onDemand: "○"
+    }
+  }
+
   var label: String {
     switch self {
     case .everywhere: "everywhere"

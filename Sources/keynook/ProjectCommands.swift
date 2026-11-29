@@ -1,6 +1,7 @@
 import ArgumentParser
 import Foundation
 import KeynookCore
+import KeynookTUI
 
 /// The profile on in this folder, and the project file that applies here, if it's allowed.
 struct ActiveProfile {
@@ -10,6 +11,8 @@ struct ActiveProfile {
   let profile: Profile?
   /// Why this profile is on, in words: "chosen with keynook profile", "the file's default".
   let reason: String
+  /// Where it was chosen, as the full-screen view shows it; nil for --profile or none.
+  var source: ProfileView.Source? = nil
 
   /// `chosen` is --profile. With `useProject`, the .keynook here counts once it's allowed; one
   /// that isn't is left out, with a warning when `warn` is set.
@@ -33,7 +36,8 @@ struct ActiveProfile {
     guard useProject, let project = Project.find(from: currentDirectory) else {
       return ActiveProfile(
         project: nil, file: nil, status: nil, profile: chosenProfile ?? global,
-        reason: chosenProfile != nil ? "chosen with --profile" : "on everywhere")
+        reason: chosenProfile != nil ? "chosen with --profile" : "on everywhere",
+        source: chosenProfile == nil && global != nil ? .everywhere : nil)
     }
     let shown = context.environment.display(project.file)
     let status = context.trust.status(of: project)
@@ -66,19 +70,24 @@ struct ActiveProfile {
     }
     let profile: Profile?
     let reason: String
+    let source: ProfileView.Source?
     if let chosenProfile {
-      (profile, reason) = (chosenProfile, "chosen with --profile")
+      (profile, reason, source) = (chosenProfile, "chosen with --profile", nil)
     } else if let fromTerminal {
-      (profile, reason) = (fromTerminal, "this terminal only, set with keynook profile --here")
+      (profile, reason, source) = (
+        fromTerminal, "this terminal only, set with keynook profile --here", .terminal
+      )
     } else if let name = record?.profile, let saved = try? Profile(name) {
-      (profile, reason) = (saved, "this folder, set with keynook profile")
+      (profile, reason, source) = (saved, "this folder, set with keynook profile", .folder)
     } else if let global, file.map({ $0.profiles.isEmpty || $0.profiles.contains(global) }) ?? true
     {
-      (profile, reason) = (global, "on everywhere, set with keynook profile --global")
+      (profile, reason, source) = (
+        global, "on everywhere, set with keynook profile --global", .everywhere
+      )
     } else if let file {
-      (profile, reason) = (file.defaultProfile, "the default")
+      (profile, reason, source) = (file.defaultProfile, "the default", .fileDefault)
     } else {
-      (profile, reason) = (nil, "")
+      (profile, reason, source) = (nil, "", nil)
     }
     if let file, let profile, !file.profiles.isEmpty, !file.profiles.contains(profile) {
       throw KeynookError(
@@ -86,7 +95,8 @@ struct ActiveProfile {
       )
     }
     return ActiveProfile(
-      project: project, file: file, status: status, profile: profile, reason: reason)
+      project: project, file: file, status: status, profile: profile, reason: reason,
+      source: source)
   }
 
   /// Which key fills each name, or nil when no profile is on.

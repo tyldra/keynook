@@ -41,7 +41,10 @@ struct UI: ParsableCommand {
       },
       settings: settingsAccess(context),
       export: { path in try Lifecycle.export(context, to: path) },
-      plainTextKeys: { plainTextKeys(context) })
+      plainTextKeys: { plainTextKeys(context) },
+      profile: { Self.profileView(context) },
+      switchProfile: { profile, reach in try Self.switchProfile(context, profile, reach) },
+      importSuggestions: { Self.importSuggestions($0) })
     Updates.checkInBackground(executable: context.executable)
     // The first time, offer to connect terminals and apps, unless something already is.
     let preferences = PreferenceStore(directory: context.environment.configDirectory).load()
@@ -74,6 +77,94 @@ struct UI: ParsableCommand {
       _ = unsafe execv(context.executable, argv)
       Terminal.say("Updated. Run keynook to open the new version.")
     }
+  }
+
+  /// The profile on where the screen opened, and the project there once it's allowed.
+  static func profileView(_ context: Context) -> ProfileView {
+    guard
+      let active = try? ActiveProfile.current(
+        context, chosen: nil, useProject: true, warn: false)
+    else { return ProfileView() }
+    var uses: Set<KeyName> = []
+    if let file = active.file {
+      uses.formUnion(file.names)
+      for lines in file.lines.values {
+        for line in lines {
+          uses.insert(line.variable)
+          if let key = line.key { uses.insert(key) }
+        }
+      }
+    }
+    let allowed = if case .allowed = active.status { true } else { false }
+    return ProfileView(
+      profile: active.profile, source: active.source,
+      project: allowed ? active.project?.directory.lastPathComponent : nil,
+      profiles: active.file?.profiles ?? [], uses: uses)
+  }
+
+  /// The profile dialog's switch: the same as keynook profile NAME in the project's folder, or
+  /// keynook profile NAME --global. Returns what to tell the person.
+  static func switchProfile(_ context: Context, _ profile: Profile?, _ reach: ProfileReach) throws
+    -> String
+  {
+    switch reach {
+    case .folder:
+      let project = try requireProject(context)
+      guard case .allowed = context.trust.status(of: project) else {
+        throw KeynookError(
+          "\(context.environment.display(project.file)) isn't allowed.",
+          hint: "Read it, then run: keynook allow")
+      }
+      let file = try project.parsed()
+      if let profile, !file.profiles.isEmpty, !file.profiles.contains(profile) {
+        throw KeynookError(
+          "This project has no profile \(profile); it has \(file.profiles.map(\.name).joined(separator: ", "))."
+        )
+      }
+      try context.trust.choose(profile, for: project)
+      context.keysChanged()
+      return
+        "Profile \(profile ?? file.defaultProfile) is on in this folder. Its terminals switch at their next command."
+    case .everywhere:
+      let store = PreferenceStore(directory: context.environment.configDirectory)
+      var preferences = store.load()
+      preferences.profile = profile?.name
+      try store.save(preferences)
+      _ = try context.vault.publishAll()
+      context.keysChanged()
+      var message =
+        profile.map { "Profile \($0) is on everywhere. Reopen apps to give them its values." }
+        ?? "No profile is on everywhere now. Reopen apps to give them the plain keys."
+      if let project = Project.find(from: ActiveProfile.currentDirectory),
+        let saved = context.trust.load()[
+          project.file.standardizedFileURL.path(percentEncoded: false)]?.profile
+      {
+        message += " This folder keeps its own profile, \(saved)."
+      }
+      return message
+    }
+  }
+
+  /// Files import could read whose names start with what's typed: in the typed folder, or
+  /// here. Names only; nothing is read.
+  static func importSuggestions(_ typed: String) -> [String] {
+    let slash = typed.lastIndex(of: "/")
+    let folderText = slash.map { String(typed[...$0]) } ?? ""
+    let prefix = slash.map { String(typed[typed.index(after: $0)...]) } ?? typed
+    let folder =
+      folderText.isEmpty
+      ? FileManager.default.currentDirectoryPath
+      : (folderText as NSString).expandingTildeInPath
+    let startupFiles: Set = [".zshrc", ".zprofile", ".bashrc", ".bash_profile", ".profile"]
+    let names = (try? FileManager.default.contentsOfDirectory(atPath: folder)) ?? []
+    return names.filter { name in
+      let lower = name.lowercased()
+      let importable =
+        lower.hasPrefix(".env") || lower.hasSuffix(".env") || lower.hasSuffix(".json")
+        || lower.hasSuffix(".csv") || startupFiles.contains(lower)
+      return importable && name.hasPrefix(prefix) && name != prefix
+    }
+    .sorted().prefix(8).map { folderText + $0 }
   }
 
   /// Startup files that set keys in plain text, counted by file; names only, never values.

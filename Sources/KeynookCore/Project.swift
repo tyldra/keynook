@@ -23,6 +23,8 @@ public struct Profile: Hashable, Sendable, CustomStringConvertible {
 
   /// The profile a project uses when its file names none and nobody chose one.
   public static let dev = Profile(trusted: "dev")
+  /// The other profile the screen offers when a project names none.
+  public static let prod = Profile(trusted: "prod")
 
   public var description: String { name }
 

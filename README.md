@@ -73,7 +73,7 @@ Keynook runs on macOS 15 or later, on Apple silicon and Intel.
 brew install tyldra/tools/keynook
 ```
 
-Then run `keynook`. The first time, it offers to connect your terminals (one marked line in `~/.zshrc` that loads Keynook's own shell file) and the apps you open after login, then to bring your keys in: from a startup file that sets them in plain text, a `.env`, `.json` or `.csv` file, or one at a time. `keynook setup` does the connecting without the full-screen view.
+Then run `keynook`. The first time, it offers to connect your terminals (one marked line in `~/.zshrc` that loads Keynook's own shell file) and the apps you open after login; with no keys yet, the list offers to bring them in: from a startup file that sets them in plain text, a `.env`, `.json` or `.csv` file, or one at a time. `keynook setup` does the connecting without the full-screen view.
 
 Would you rather Keynook left `~/.zshrc` alone? Untick Terminals (or run `keynook setup --no-terminals`). Terminal apps you open after login still get the keys that go everywhere, through the login item, like any other app. A changed key reaches them only after you quit and reopen the terminal app, and keys for shells only need the line.
 
@@ -115,25 +115,32 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
 `keynook` with no command opens a full-screen view of your keys in the terminal. It takes its colours from your terminal's theme, dark or light, and shows only the last four characters of a long value until you press tab. Tab shows every value in the list, tab again hides them, and the view always opens with them hidden.
 
 ```text
- ╭─ Keynook ───────────────────────────────────────────────────────────────────── 7 keys ─╮
- │ / Search keys                                                                          │
- ├────────────────────────────────────────────────────────────────────────────────────────┤
- │   NAME                         VALUE         GOES TO                                   │
- │   DEMO_OPENAI_API_KEY          ••••a0Vo      ● shells and apps                         │
- │ ▎ DEMO_ANTHROPIC_API_KEY       ••••x9Qa      ● shells and apps                         │
- │   DEMO_GEMINI_API_KEY          ••••0Lc4      ● shells and apps                         │
- │   DEMO_GITHUB_TOKEN            ••••T3bk      ○ shells only                             │
- │   DEMO_DATABASE_PASSWORD       ••••aple      ○ shells only                             │
- │   DEMO_STRIPE_SECRET_KEY       ••••0dLe      ○ on demand                               │
- │   DEMO_AWS_SECRET_ACCESS_KEY   ••••2Rq9      ○ on demand                               │
- │                                                                                        │
- │   Every new terminal, and every app you open from now on, gets it.                     │
- │                                                                                        │
- │   ⏎ copy   / search   tab show values   d delete   , settings   ? help   q quit        │
- ╰────────────────────────────────────────────────────────────────────────────────────────╯
+ keynook   ◆ dev  this folder  in demo-shop                                                  v0.6.0
+╭─ Keys ─────────────────────────────────────────── 12 keys ─╮╭─ DEMO_OPENAI_API_KEY ──────────────╮
+│ / Search keys                                              ││ everywhere                         │
+│                                                            ││                                    │
+│   Name                        Value      Goes to           ││ Value                              │
+│ ▎ DEMO_OPENAI_API_KEY         ••••a0Vo   ● everywhere      ││ ••••••••a0Vo  49 characters        │
+│   DEMO_ANTHROPIC_API_KEY      ••••x9Qa   ● everywhere      ││                                    │
+│   DEMO_GEMINI_API_KEY         ••••0Lc4   ● not in apps yet ││ Goes to                            │
+│   DEMO_GITHUB_TOKEN           ••••T3bk   ◐ shells          ││ ● everywhere                       │
+│   DEMO_DATABASE_PASSWORD      ••••aple   ◐ shells          ││ Every new terminal, and every app  │
+│  ▾DEMO_STRIPE_SECRET_KEY      ••••0dLe   ○ on demand       ││ you open from now on, like your    │
+│   ├─  dev  _DEV               ••••2dEv   ◆ in use          ││ editor.                            │
+│   └─  prod  _PROD             ••••5pRd   ○ on demand       ││                                    │
+│   DEMO_AWS_SECRET_ACCESS_KEY  ••••2Rq9   ○ on demand       ││ Used by                            │
+│  ▾DEMO_DATABASE_URL           2 profiles                   ││ demo-shop  .keynook                │
+│   ├─  dev  _DEV               ••••_dev   ◆ in use          ││                                    │
+│   └─  prod  _PROD             ••••shop   ○ on demand       ││                                    │
+│   DEMO_SENTRY_LIVE_DSN        ••••id/1   ○ on demand       ││                                    │
+│                                                            ││                                    │
+╰────────────────────────────────────────────────────────────╯╰────────────────────────────────────╯
+ ⏎ copy   / search   space actions   tab show values   P profile      ⌃K commands   ? help   q quit
 ```
 
-The search box sits above the list: press `/` and type to filter. Move with the arrow keys (or `j` and `k`) and press enter to copy a value, or tab to show or hide every value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes and on to its buttons, the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. `⌃S` adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. The mouse works too: what the pointer is over lights up, and terminals that let a program choose the pointer show a hand. Click a key to select it, double-click to copy, right-click it for its actions, scroll to move through the list or a dialog's choices, or click a button, an option or one of the hints at the bottom of the box. Space opens the same actions menu from the keyboard: copy, show values, a new value, where it goes, rename and delete, each with its key. `,` opens Settings: Terminals (the marked line in your shell startup file), Open at login (the login agent below), automatic updates, how long a copied value stays on the clipboard and the accent colour (your terminal's own, blue, violet or pink, each made readable on your terminal's background), each changed with the arrow keys as you go, then Check for updates and Uninstall Keynook… at the end. When a new version is out, the view opens on a dialog that offers it, once per version: Update now installs it and opens Keynook again. `x` exports your keys to a `.env`, `.json` or `.csv` file. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
+The header names the profile on (◆ dev), where it was chosen and the project you're in; while prod is on, the whole header turns red. The keys sit in one panel with the search box at its top: press `/` and type to filter. A key's profile values, like `NAME_DEV` and `NAME_PROD`, sit under its name with ◆ on the one in use here, and the left and right arrows fold them. In a window 96 columns or wider, a second panel shows the selected key: the end of its value and its length, where it goes, its profiles and which one fills it, and the project that reads it. The keys that work now run along the bottom.
+
+Move with the arrow keys (or `j` and `k`) and press enter to copy a value, or tab to show or hide every value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen, over the dimmed screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes, to its profile (none, dev or prod, which saves `NAME_DEV` or `NAME_PROD`) and on to its buttons; the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. `⌃S` adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. Import suggests the `.env`, `.json` and `.csv` files in the folder, and tab completes the first. `P`, or a click on the profile in the header, switches the profile for this folder or everywhere and lists the names that change before you do. `⌃K` opens every command and every key, found by typing part of its name. The mouse works too: what the pointer is over lights up, and terminals that let a program choose the pointer show a hand. Click a key to select it, double-click to copy, right-click it for its actions, scroll to move through the list or a dialog's choices, or click a button, an option or one of the hints at the bottom. Space opens the same actions menu from the keyboard: copy, show values, a new value, where it goes, the profile, rename and delete, each with its key. `,` opens Settings in place of the panels: Terminals (the marked line in your shell startup file), Open at login (the login agent below), the profile everywhere, how long a copied value stays on the clipboard, the accent colour (your terminal's own, blue, violet or pink, each made readable on your terminal's background) and automatic updates, each changed with the arrow keys as you go, then Check for updates and Uninstall Keynook…. When a new version is out, the view opens on a dialog that offers it, once per version: Update now installs it and opens Keynook again. `x` exports your keys to a `.env`, `.json` or `.csv` file. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
 
 ## Commands
 

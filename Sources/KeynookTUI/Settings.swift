@@ -81,9 +81,10 @@ public enum UIExit: Equatable, Sendable {
   case update(String)
 }
 
-/// A row of the settings dialog: a choice, or one of the two buttons at the end.
+/// A row of the settings page, in the order it shows them: a choice, or one of the two
+/// buttons.
 enum SettingsRow: Int, CaseIterable {
-  case terminals, openAtLogin, automaticUpdates, clipboard, profile, accent, checkUpdates,
+  case terminals, openAtLogin, profile, clipboard, accent, automaticUpdates, checkUpdates,
     uninstall
 
   /// The profiles Settings offers for everywhere; any other name is set with the command.
@@ -215,10 +216,10 @@ public struct FoundKeys: Equatable, Sendable {
   }
 }
 
-/// The choices of the starter's second step, bringing keys in, in focus order.
+/// The ways to bring keys in that the list offers while there are none, in order.
 enum StarterPart: Equatable {
   case importFound(FoundKeys)
-  case importFile, addKey, later
+  case addKey, importFile
 
   var title: String {
     switch self {
@@ -226,17 +227,15 @@ enum StarterPart: Equatable {
       "Import \(found.count == 1 ? "the key" : "the \(found.count) keys") in \(found.file)"
     case .importFile: "Import a .env, .json or .csv file"
     case .addKey: "Add a key"
-    case .later: "Later"
     }
   }
 
   var meaning: String {
     switch self {
     case .importFound(let found):
-      "\(found.file) sets \(found.count == 1 ? "a key" : "keys") in plain text. Importing copies them into the Keychain; then delete those lines."
+      "It sets \(found.count == 1 ? "it" : "them") in plain text; importing moves \(found.count == 1 ? "it" : "them") to the Keychain."
     case .importFile: "From a project, a password manager export or a backup."
-    case .addKey: "Type or paste a name and a value."
-    case .later: "Press a to add or i to import whenever you like."
+    case .addKey: "Type or paste a name and its value."
     }
   }
 }
