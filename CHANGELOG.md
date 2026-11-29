@@ -24,6 +24,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-29
+
+**A new look for the full-screen view: a header that names the profile, profile keys under their name, the selected key beside the list, and switching profiles or finding any command without leaving it.**
+
 ### Added
 
 - **A header that names the profile.** The full-screen view opens with the profile on (◆ dev), where it was chosen (this terminal, this folder, everywhere) and the project you're in. While prod is on, the whole header turns red. ([#44](https://github.com/tyldra/keynook/pull/44))
@@ -184,7 +188,8 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/tyldra/keynook/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/tyldra/keynook/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/tyldra/keynook/compare/v0.4.2...v0.5.0
 [0.4.2]: https://github.com/tyldra/keynook/compare/v0.4.1...v0.4.2
