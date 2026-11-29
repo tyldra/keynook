@@ -24,6 +24,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-29
+
+**Automatic updates are on by default, and setup explains what terminals get without the `~/.zshrc` line.**
+
 ### Changed
 
 - **Automatic updates are on by default.** With the login item on, Keynook installs a new version at login. Earlier versions saved "off" for everyone who never chose, so they turn on once; turn them off again in Settings or with `keynook update --auto off`, and that choice is kept. ([#34](https://github.com/tyldra/keynook/pull/34))
@@ -121,7 +125,8 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/tyldra/keynook/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/tyldra/keynook/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/tyldra/keynook/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/tyldra/keynook/compare/v0.3.2...v0.3.3
