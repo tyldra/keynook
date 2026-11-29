@@ -26,11 +26,11 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Added
 
-- **Tab shows every value in the full-screen view,** and tab again hides them. They are read from the Keychain when you press it and are never saved, so `keynook` always opens with them hidden.
+- **Tab shows every value in the full-screen view,** and tab again hides them. They are read from the Keychain when you press it and are never saved, so `keynook` always opens with them hidden. ([#36](https://github.com/tyldra/keynook/pull/36))
 
 ### Changed
 
-- **`keynook list --show` no longer adds a line about the terminal's scrollback** after the values.
+- **`keynook list --show` no longer adds a line about the terminal's scrollback** after the values. ([#36](https://github.com/tyldra/keynook/pull/36))
 
 ## [0.4.1] - 2026-11-29
 
