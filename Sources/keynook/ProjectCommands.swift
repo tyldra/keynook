@@ -29,10 +29,11 @@ struct ActiveProfile {
           "KEYNOOK_PROFILE=\(raw) isn't a profile name; this terminal follows the folder's.")
       }
     }
+    let global = context.globalProfile
     guard useProject, let project = Project.find(from: currentDirectory) else {
       return ActiveProfile(
-        project: nil, file: nil, status: nil, profile: chosenProfile,
-        reason: "chosen with --profile")
+        project: nil, file: nil, status: nil, profile: chosenProfile ?? global,
+        reason: chosenProfile != nil ? "chosen with --profile" : "on everywhere")
     }
     let shown = context.environment.display(project.file)
     let status = context.trust.status(of: project)
@@ -71,6 +72,9 @@ struct ActiveProfile {
       (profile, reason) = (fromTerminal, "this terminal only, set with keynook profile --here")
     } else if let name = record?.profile, let saved = try? Profile(name) {
       (profile, reason) = (saved, "this folder, set with keynook profile")
+    } else if let global, file.map({ $0.profiles.isEmpty || $0.profiles.contains(global) }) ?? true
+    {
+      (profile, reason) = (global, "on everywhere, set with keynook profile --global")
     } else if let file {
       (profile, reason) = (file.defaultProfile, "the default")
     } else {
@@ -319,9 +323,33 @@ struct ProfileCommand: ParsableCommand {
   @Flag(help: "Switch only this terminal, not every terminal in the folder.")
   var here = false
 
+  @Flag(
+    help:
+      "Switch everywhere: every terminal, and the apps you open, unless a project or terminal chose its own."
+  )
+  var global = false
+
+  func validate() throws {
+    if here && global { throw ValidationError("Choose --here or --global, not both.") }
+  }
+
   func run() throws {
     let context = Context.current()
-    let project = try requireProject(context)
+    if global {
+      try switchEverywhere(context)
+      return
+    }
+    guard let project = Project.find(from: ActiveProfile.currentDirectory) else {
+      guard name != nil || reset || here else {
+        try switchEverywhere(context)
+        return
+      }
+      throw KeynookError(
+        "There's no \(ProjectFile.fileName) in this folder or any folder above it.",
+        hint:
+          "Switch every terminal and app with: keynook profile \(name ?? "prod") --global, or start a project here: keynook project init NAME…"
+      )
+    }
     guard name != nil || reset else {
       try describeProject(context, profile: nil)
       return
@@ -353,6 +381,75 @@ struct ProfileCommand: ParsableCommand {
           .dim, for: STDERR_FILENO))
     }
     try describeProject(context, profile: nil)
+  }
+
+  /// Saves the profile for every terminal and app, gives apps its values now, and tells open
+  /// terminals to load their keys again.
+  private func switchEverywhere(_ context: Context) throws {
+    let store = PreferenceStore(directory: context.environment.configDirectory)
+    var preferences = store.load()
+    guard name != nil || reset else {
+      if let profile = preferences.globalProfile {
+        print("Profile \(profile) is on everywhere.")
+        _ = printOverrides(context, profile)
+      } else {
+        print("No profile is on everywhere: every key goes by its own name.")
+      }
+      return
+    }
+    let profile = reset ? nil : try name.map(Profile.init)
+    preferences.profile = profile?.name
+    try store.save(preferences)
+    let results = try context.vault.publishAll()
+    context.keysChanged()
+    if let profile {
+      Terminal.say(
+        "Profile \(profile) is on everywhere. Terminals switch at their next command; apps you open from now on get its values, so quit and reopen the ones that are open."
+      )
+      if !printOverrides(context, profile) {
+        Terminal.say(
+          Terminal.styled(
+            "No key ends in \(profile.suffix) yet. Add one with: keynook add NAME --profile \(profile)",
+            .dim, for: STDERR_FILENO))
+      }
+    } else {
+      Terminal.say(
+        "No profile is on everywhere now. Terminals switch at their next command; reopen apps to give them the plain keys."
+      )
+    }
+    for result in results {
+      if case .failed(let error) = result.outcome {
+        Terminal.warn("\(result.name): \(error.message)")
+      }
+    }
+    if let project = Project.find(from: ActiveProfile.currentDirectory),
+      let saved = context.trust.load()[
+        project.file.standardizedFileURL.path(percentEncoded: false)]?
+        .profile
+    {
+      Terminal.say(
+        Terminal.styled(
+          "This folder keeps its own profile, \(saved). To follow the global one: keynook profile --reset",
+          .dim, for: STDERR_FILENO))
+    }
+  }
+
+  /// Which names the global profile fills, from which key, and whether apps get them too.
+  /// Returns false when no key belongs to the profile.
+  private func printOverrides(_ context: Context, _ profile: Profile) -> Bool {
+    let entries = (try? context.vault.entries()) ?? []
+    let forApps = context.vault.appOverrides(entries)
+    let filled = entries.compactMap { entry in profile.base(of: entry.name).map { ($0, entry.name) }
+    }
+    let width = filled.map(\.0.rawValue.count).max() ?? 0
+    for (base, key) in filled.sorted(by: { $0.0 < $1.0 }) {
+      let shown = base.rawValue.padding(toLength: width, withPad: " ", startingAt: 0)
+      let reach =
+        forApps[base] == nil
+        ? Terminal.styled("  terminals only: \(base) is kept out of apps", .dim) : ""
+      print("  \(Terminal.styled(shown, .bold))  ← \(key)\(reach)")
+    }
+    return !filled.isEmpty
   }
 
   /// Only the shell function can change the terminal's own environment: it exports

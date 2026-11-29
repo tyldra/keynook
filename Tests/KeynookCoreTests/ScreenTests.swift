@@ -339,6 +339,7 @@ final class TestClock: Sendable {
                 if on { throw KeynookError("Updates are off for this test.") }
               case .clipboardSeconds(let seconds): state.clipboardSeconds = seconds
               case .accent(let accent): state.accent = accent
+              case .profile(let profile): state.profile = profile
               case .setupOffered, .updateOffered: break
               }
             }
@@ -491,6 +492,24 @@ final class TestClock: Sendable {
     #expect(saved.state.withLock { $0.accent } == .blue)
     #expect(screen.accent == .blue)
     #expect(text(&screen, height: 50).contains("Accent colour: blue."))
+  }
+
+  @Test func aProfileEverywhereIsOneSettingAndEverySettingFitsA24LineWindow() throws {
+    let saved = SavedSettings()
+    var screen = screen(settings: saved)
+    press(&screen, .character(","))
+    let shown = text(&screen, width: 80, height: 24)
+    for title in ["Terminals", "Clear clipboard after", "Profile everywhere", "Accent colour"] {
+      #expect(shown.contains(title))
+    }
+    #expect(shown.contains("Check for updates") || shown.contains("Update to"))
+    #expect(shown.contains("Uninstall Keynook…"))
+    press(&screen, .down, .down, .down, .down, .right, .right)
+    #expect(saved.state.withLock { $0.profile } == "prod")
+    let after = text(&screen, height: 44)
+    #expect(after.contains("Profile prod on everywhere.") && after.contains("NAME_PROD"))
+    press(&screen, .left, .left)
+    #expect(saved.state.withLock { $0.profile } == nil)
   }
 
   @Test func aNewVersionOpensItsDialogOnceWhenTheScreenOpens() {

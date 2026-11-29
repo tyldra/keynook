@@ -1588,21 +1588,34 @@ public struct KeynookScreen {
       return panel
     case .settings(let state, let focused):
       var panel = Panel(title: "Settings", border: .quiet, width: dialogWidth)
+      panel.add(Line())
+      // One line a setting with its choices beside its name, and an explanation under the
+      // focused one, so every setting fits a 24-line window. A narrow dialog puts the
+      // choices under the name.
+      let column = (SettingsRow.allCases.filter { !$0.isButton }.map(\.title.count).max() ?? 0) + 4
+      let inline = panel.inner >= column + 40
       for row in SettingsRow.allCases where !row.isButton {
-        if roomy || row == .terminals { panel.add(Line()) }
-        panel.add(
-          Line(row.title, row == focused ? [.accent, .strong] : .strong), click: .part(row.rawValue)
-        )
-        var options = Line()
+        let isFocused = row == focused
+        var title = Line()
+        title.add(isFocused ? "› " : "  ", .accent)
+        title.add(row.title, isFocused ? [.accent, .strong] : .strong)
+        var options = Line("    ")
+        if inline {
+          options = title
+          options.pad(to: column)
+          panel.mark(0..<column, .part(row.rawValue))
+        } else {
+          panel.add(title, click: .part(row.rawValue))
+        }
         let chosen = row.choice(in: state)
         for (index, choice) in row.choices.enumerated() {
-          if index > 0 { options.add("    ") }
+          if options.width > (inline ? column : 4) { options.add("   ") }
           let start = options.width
           // The colour choices show their own colour.
           let swatch: Style? = row == .accent ? .swatch(Accent.allCases[index]) : nil
           if index == chosen {
-            options.add("● ", swatch ?? (row == focused ? [.accent, .strong] : .strong))
-            options.add(choice, row == focused ? [.accent, .strong] : .strong)
+            options.add("● ", swatch ?? (isFocused ? [.accent, .strong] : .strong))
+            options.add(choice, isFocused ? [.accent, .strong] : .strong)
           } else {
             options.add("○ ", swatch ?? .quiet)
             options.add(choice)
@@ -1610,8 +1623,10 @@ public struct KeynookScreen {
           panel.mark(start..<options.width, .option(row.rawValue * 10 + index))
         }
         panel.add(options)
-        for piece in wrap(row.meaning(in: state), panel.inner) {
-          panel.add(Line(piece, .quiet))
+        if isFocused {
+          for piece in wrap(row.meaning(in: state), panel.inner - 4) {
+            panel.add(Line("    " + piece, .quiet))
+          }
         }
       }
       panel.add(Line())

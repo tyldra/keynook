@@ -212,6 +212,35 @@ import Testing
   }
 
   @Test(arguments: Shell.allCases)
+  func aChangeMadeElsewhereReloadsAtTheNextCommand(_ shell: Shell) throws {
+    let directory = try TemporaryDirectory()
+    let folder = directory.url.path(percentEncoded: false)
+    let path = directory.url.appending(path: "keynook").path(percentEncoded: false)
+    try """
+    #!/bin/sh
+    [ "$1" = env ] && cat '\(folder)/env'
+    exit 0
+    """.write(toFile: path, atomically: true, encoding: .utf8)
+    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: path)
+    // zsh loads before a command; bash before a prompt.
+    let next = shell == .bash ? "_keynook_prompt" : "_keynook_load"
+    let output = try runShell(
+      "/bin/\(shell.rawValue)",
+      "export KEYNOOK_CONFIG_DIR='\(folder)'\n" + shell.integration(executable: path) + """
+        echo "export SOME_KEY='dev'" > '\(folder)/env'
+        _keynook_loaded=0; _keynook_load
+        echo "a:$SOME_KEY"
+        echo "export SOME_KEY='prod'" > '\(folder)/env'
+        \(next)
+        echo "b:$SOME_KEY"
+        echo one > '\(folder)/changed'
+        \(next)
+        echo "c:$SOME_KEY"
+        """)
+    #expect(output == "a:dev\nb:dev\nc:prod\n")
+  }
+
+  @Test(arguments: Shell.allCases)
   func profileHereSwitchesOnlyThisTerminal(_ shell: Shell) throws {
     let directory = try TemporaryDirectory()
     let path = directory.url.appending(path: "keynook").path(percentEncoded: false)

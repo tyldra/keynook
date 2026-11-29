@@ -26,6 +26,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Added
 
+- **A profile everywhere, apps included.** `keynook profile prod --global`, or Profile everywhere in Settings, fills each name from its `_PROD` key in every terminal and in the apps you open from the Dock or Finder, until you switch back with `--global --reset`. A project or a terminal that chose its own profile keeps it.
+- **Settings fits a 24-line window,** one line a setting with its choices beside it and an explanation under the focused one.
+- **Every open terminal keeps up.** A change to keys or profiles in one terminal, in the full-screen view or in Settings reaches every other open terminal at its next command.
+
 - **Dev and prod side by side.** `keynook profile prod --here` switches only the terminal you type it in, so two terminals in one project can run different profiles; `keynook profile --here --reset` hands it back to the folder's. `keynook project` says whether the profile comes from the terminal or the folder. ([#42](https://github.com/tyldra/keynook/pull/42))
 
 - **The full-screen view answers the mouse as it moves.** The key, button, option or hint under the pointer lights up, and terminals that let a program set the pointer show a hand over what can be clicked and a text cursor over the search box. The scroll wheel moves through the choices in Settings and other dialogs. ([#41](https://github.com/tyldra/keynook/pull/41))

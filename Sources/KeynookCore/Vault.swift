@@ -5,11 +5,41 @@ public struct Vault: Sendable {
   public let registry: Registry
   public let store: any SecretStore
   public let session: any SessionEnvironment
+  /// The profile on everywhere, read each time so a change in Settings counts at once. With
+  /// prod on, apps get NAME from NAME_PROD.
+  public let profile: @Sendable () -> Profile?
+  /// Where the names a profile gave apps are remembered; nil keeps no record.
+  public let overrideLog: OverrideLog?
 
-  public init(registry: Registry, store: any SecretStore, session: any SessionEnvironment) {
+  public init(
+    registry: Registry, store: any SecretStore, session: any SessionEnvironment,
+    profile: @escaping @Sendable () -> Profile? = { nil }, overrideLog: OverrideLog? = nil
+  ) {
     self.registry = registry
     self.store = store
     self.session = session
+    self.profile = profile
+    self.overrideLog = overrideLog
+  }
+
+  /// The names apps get from the profile's keys, each with the key that fills it: every
+  /// `NAME_PROFILE` key fills `NAME`, unless `NAME` is a key of its own kept out of apps.
+  public func appOverrides(_ entries: [Registry.Entry]) -> [KeyName: KeyName] {
+    guard let profile = profile() else { return [:] }
+    let scopes = Dictionary(entries.map { ($0.name, $0.scope) }) { first, _ in first }
+    var overrides: [KeyName: KeyName] = [:]
+    for entry in entries {
+      guard let base = profile.base(of: entry.name) else { continue }
+      if let scope = scopes[base], !scope.reachesApps { continue }
+      overrides[base] = entry.name
+    }
+    return overrides
+  }
+
+  /// After a change, puts the profile's values back over the plain ones in the session.
+  private func republishProfile() {
+    guard profile() != nil else { return }
+    _ = try? publishAll()
   }
 
   public func entries() throws -> [Registry.Entry] { try registry.load().entries }
@@ -55,6 +85,7 @@ public struct Vault: Sendable {
         entries.append(Registry.Entry(name, scope: scope))
       }
     }
+    defer { republishProfile() }
     return reconcile(name, value: value, scope: scope)
   }
 
@@ -62,6 +93,7 @@ public struct Vault: Sendable {
   public func update(_ name: KeyName, value: SecretValue) throws -> Publication {
     let scope = try scope(of: name)
     try store.setValue(value, for: name)
+    defer { republishProfile() }
     return reconcile(name, value: value, scope: scope)
   }
 
@@ -73,6 +105,7 @@ public struct Vault: Sendable {
         entries[index].scope = scope
       }
     }
+    defer { republishProfile() }
     return reconcile(name, value: value, scope: scope)
   }
 
@@ -82,6 +115,7 @@ public struct Vault: Sendable {
     try requireRegistered(name)
     let hadValue = try store.removeValue(for: name)
     try registry.update { $0.removeAll { $0.name == name } }
+    defer { republishProfile() }
     return Removal(hadValue: hadValue, session: withdraw(name))
   }
 
@@ -99,6 +133,7 @@ public struct Vault: Sendable {
       }
     }
     _ = try store.removeValue(for: old)
+    defer { republishProfile() }
     if case .failed(let error) = withdraw(old) { return .failed(error) }
     return reconcile(new, value: value, scope: scope)
   }
@@ -129,11 +164,33 @@ public struct Vault: Sendable {
   }
 
   /// Makes the session match the registry: every key whose scope reaches apps is published,
-  /// and every other key is taken out of it.
+  /// and every other key is taken out of it. With a profile on, a name its keys fill gets the
+  /// profile's value instead, and a name only a profile filled goes when the profile does.
   public func publishAll() throws -> [PublishResult] {
     let entries = try entries()
-    let forApps = entries.filter(\.scope.reachesApps).map(\.name)
+    let overrides = appOverrides(entries)
+    let forApps = entries.filter { $0.scope.reachesApps && overrides[$0.name] == nil }.map(\.name)
     var results: [KeyName: PublishResult] = [:]
+    let bases = overrides.keys.sorted()
+    for (base, lookup) in zip(bases, lookUp(bases.compactMap { overrides[$0] })) {
+      let outcome: PublishResult.Outcome =
+        switch lookup.result {
+        case .found(let value):
+          switch reconcile(base, value: value, scope: .everywhere) {
+          case .published, .keptOutOfApps: .published
+          case .failed(let error): .failed(error)
+          }
+        case .missing: .missing
+        case .failed(let error): .failed(error)
+        }
+      results[base] = PublishResult(name: base, outcome: outcome)
+    }
+    let registeredForApps = Set(entries.filter(\.scope.reachesApps).map(\.name))
+    for old in overrideLog?.load() ?? []
+    where overrides[old] == nil && !registeredForApps.contains(old) {
+      _ = withdraw(old)
+    }
+    try? overrideLog?.save(bases)
     for lookup in lookUp(forApps) {
       let outcome: PublishResult.Outcome =
         switch lookup.result {
@@ -155,7 +212,8 @@ public struct Vault: Sendable {
         }
       results[entry.name] = PublishResult(name: entry.name, outcome: outcome)
     }
-    return entries.compactMap { results[$0.name] }
+    let unregistered = bases.filter { base in !entries.contains { $0.name == base } }
+    return (entries.map(\.name) + unregistered).compactMap { results[$0] }
   }
 
   /// Every registered key's value and session state, in registry order.
@@ -164,6 +222,10 @@ public struct Vault: Sendable {
   /// Whether each key has a value, and whether the session holds what its scope says it should.
   public func status(of entries: [Registry.Entry]) -> [KeyStatus] {
     let lookups = lookUp(entries.map(\.name))
+    // A name a profile fills should hold the profile's value in the session.
+    let overrides = appOverrides((try? self.entries()) ?? entries)
+    let profileValues = Dictionary(
+      uniqueKeysWithValues: lookUp(Array(overrides.values)).map { ($0.name, $0.result) })
     return concurrentMap(Array(zip(entries, lookups))) { entry, lookup in
       // Only a hint of the value leaves this function.
       let stored: KeyStatus.Stored =
@@ -180,8 +242,9 @@ public struct Vault: Sendable {
           name: lookup.name, scope: entry.scope, stored: stored,
           session: .unknown(.wrapping(error)))
       }
+      let expected = overrides[entry.name].flatMap { profileValues[$0] } ?? lookup.result
       let state: KeyStatus.SessionState =
-        switch (lookup.result, published) {
+        switch (expected, published) {
         case (_, nil): .absent
         case (.found(let value), let published?): published == value.exposed ? .current : .stale
         case (_, .some): .stale

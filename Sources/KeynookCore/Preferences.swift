@@ -17,12 +17,22 @@ public struct Preferences: Codable, Equatable, Sendable {
   /// The full-screen view offered to connect terminals and apps, once.
   public var setupOffered: Bool
   public var accent: Accent
+  /// The profile on everywhere, for every terminal and the apps you open, unless a project or
+  /// a terminal chose its own; nil for none.
+  public var profile: String?
 
-  public init(clipboardSeconds: Int = 45, setupOffered: Bool = false, accent: Accent = .terminal) {
+  public init(
+    clipboardSeconds: Int = 45, setupOffered: Bool = false, accent: Accent = .terminal,
+    profile: String? = nil
+  ) {
     self.clipboardSeconds = clipboardSeconds
     self.setupOffered = setupOffered
     self.accent = accent
+    self.profile = profile
   }
+
+  /// The profile on everywhere, when it's a valid name.
+  public var globalProfile: Profile? { profile.flatMap { try? Profile($0) } }
 
   public init(from decoder: any Decoder) throws {
     let values = try decoder.container(keyedBy: CodingKeys.self)
@@ -32,6 +42,7 @@ public struct Preferences: Codable, Equatable, Sendable {
     setupOffered = try values.decodeIfPresent(Bool.self, forKey: .setupOffered) ?? false
     // An unknown colour, from a newer version or a hand edit, falls back to the terminal's.
     accent = (try? values.decodeIfPresent(Accent.self, forKey: .accent)) ?? .terminal
+    profile = try values.decodeIfPresent(String.self, forKey: .profile)
   }
 }
 
