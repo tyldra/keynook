@@ -115,6 +115,7 @@ struct UI: ParsableCommand {
         case .automaticUpdates(let on):
           var state = updates.load()
           state.automatic = on
+          state.automaticChosen = true
           try updates.save(state)
         case .clipboardSeconds(let seconds):
           var saved = preferences.load()

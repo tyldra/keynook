@@ -24,6 +24,11 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Changed
+
+- **Automatic updates are on by default.** With the login item on, Keynook installs a new version at login. Earlier versions saved "off" for everyone who never chose, so they turn on once; turn them off again in Settings or with `keynook update --auto off`, and that choice is kept. ([#34](https://github.com/tyldra/keynook/pull/34))
+- **Setup and Settings say what terminals still get without the `~/.zshrc` line.** With Terminals off and Open at login on, terminal apps you open after login still get the keys that go everywhere; the text now says so, and that a changed key needs the terminal app reopened and keys for shells only need the line. ([#34](https://github.com/tyldra/keynook/pull/34))
+
 ## [0.4.0] - 2026-11-28
 
 **`keynook log` and the access log are gone, and the copy message follows the clipboard time from Settings.**

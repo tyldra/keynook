@@ -707,7 +707,10 @@ public struct KeynookScreen {
       case (true, true):
         say("Set up. New terminals and the apps you open after login get your keys.")
       case (true, false): say("Set up. New terminals get your keys.")
-      case (false, true): say("Set up. Apps you open after login get your keys.")
+      case (false, true):
+        say(
+          "Set up. Apps you open after login get your keys, terminal apps included; reopen one after a change."
+        )
       case (false, false):
         say("You can connect terminals and apps any time in Settings (,).", .info)
       }
@@ -1436,7 +1439,11 @@ public struct KeynookScreen {
       let parts: [(SetupPart, Bool, String, String)] = [
         (
           .terminals, terminals, "Terminals",
-          "Adds one marked line to \(settingsState?.shellFile ?? "~/.zshrc"); new terminals get your keys."
+          terminals
+            ? "Adds one marked line to \(settingsState?.shellFile ?? "~/.zshrc"); new terminals get your keys, and changes reach new tabs at once."
+            : apps
+              ? "Leaves \(settingsState?.shellFile ?? "~/.zshrc") alone. Terminal apps you open after login still get keys that go everywhere, through Apps; after a change, reopen the terminal app. Keys for shells only need this."
+              : "Leaves \(settingsState?.shellFile ?? "~/.zshrc") alone; terminals won't get your keys."
         ),
         (
           .apps, apps, "Apps",

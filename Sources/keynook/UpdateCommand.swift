@@ -16,8 +16,9 @@ struct Update: ParsableCommand {
       and its version.
 
       Keynook looks for a new version at most once an hour, in the background, and says so \
-      after a command you type in a terminal, never in a script. With --auto on, the login \
-      agent installs new versions at each login. KEYNOOK_NO_UPDATE_CHECK=1 turns checking off.
+      after a command you type in a terminal, never in a script. The login agent installs \
+      new versions at each login unless you turn that off with --auto off. \
+      KEYNOOK_NO_UPDATE_CHECK=1 turns checking off.
       """)
 
   @Flag(help: "Only say whether a newer version is out.")
@@ -32,6 +33,7 @@ struct Update: ParsableCommand {
     var state = store.load()
     if let auto {
       state.automatic = auto == .on
+      state.automaticChosen = true
       try store.save(state)
       if auto == .off {
         Terminal.say("Automatic updates off. Keynook still tells you when a new version is out.")
