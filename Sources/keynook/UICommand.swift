@@ -114,7 +114,8 @@ struct UI: ParsableCommand {
           clipboardSeconds: preferences.load().clipboardSeconds,
           shellReady: ProcessInfo.processInfo.environment["KEYNOOK_SHELL"] != nil,
           version: Keynook.version, newerVersion: newer,
-          keyCount: (try? context.vault.names().count) ?? 0, accent: preferences.load().accent)
+          keyCount: (try? context.vault.names().count) ?? 0, accent: preferences.load().accent,
+          profile: preferences.load().profile)
       },
       apply: { change in
         switch change {
@@ -147,6 +148,12 @@ struct UI: ParsableCommand {
           var saved = preferences.load()
           saved.accent = accent
           try preferences.save(saved)
+        case .profile(let profile):
+          var saved = preferences.load()
+          saved.profile = try profile.map { try Profile($0).name }
+          try preferences.save(saved)
+          _ = try context.vault.publishAll()
+          context.keysChanged()
         }
       },
       checkForUpdate: {

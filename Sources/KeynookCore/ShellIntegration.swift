@@ -22,11 +22,19 @@ public enum Shell: String, CaseIterable, Sendable {
     typeset -gi _keynook_loaded=0
     typeset -ga _keynook_names
     typeset -g _keynook_project=
+    # Keynook rewrites this file when keys or profiles change anywhere, so this terminal
+    # loads them again at its next command.
+    typeset -g _keynook_stamp_file="${KEYNOOK_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/keynook}/changed"
+    typeset -g _keynook_stamp=
     export KEYNOOK_SHELL=zsh
 
     _keynook_load() {
+      local stamp=
+      [[ -r $_keynook_stamp_file ]] && read -r stamp < "$_keynook_stamp_file"
+      [[ $stamp == "$_keynook_stamp" ]] || _keynook_loaded=0
       (( _keynook_loaded )) && return
       _keynook_loaded=1
+      _keynook_stamp=$stamp
       local exports line
       exports="$("$_keynook_bin" env --format sh --project)"
       # Drop what the last load exported, so a key deleted or moved out of shells goes too.
@@ -41,6 +49,7 @@ public enum Shell: String, CaseIterable, Sendable {
     keynook() {
       "$_keynook_bin" "$@" || return
       local arg
+      [[ ${1-} == profile ]] && _keynook_profile_here "${@:2}"
       case "${1-}" in
         (remove|rm|delete|rename|scope)
           for arg in "${@:2}"; do
@@ -56,6 +65,27 @@ public enum Shell: String, CaseIterable, Sendable {
           _keynook_load
           ;;
       esac
+      return 0
+    }
+
+    # keynook profile NAME --here gives this terminal its own profile; --here --reset hands it
+    # back to the folder's. keynook has checked the name by now.
+    _keynook_profile_here() {
+      local arg here=0 reset=0 name=
+      for arg in "$@"; do
+        case $arg in
+          --here) here=1 ;;
+          --reset) reset=1 ;;
+          -*) ;;
+          *) [[ -z $name ]] && name=$arg ;;
+        esac
+      done
+      (( here )) || return 0
+      if (( reset )); then
+        unset KEYNOOK_PROFILE
+      elif [[ -n $name ]]; then
+        export KEYNOOK_PROFILE=$name
+      fi
       return 0
     }
 
@@ -96,9 +126,15 @@ public enum Shell: String, CaseIterable, Sendable {
     _keynook_bin=\(executable)
     _keynook_names=()
     _keynook_project=
+    # Keynook rewrites this file when keys or profiles change anywhere, so this terminal
+    # loads them again before its next prompt.
+    _keynook_stamp_file="${KEYNOOK_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/keynook}/changed"
+    _keynook_stamp=
     export KEYNOOK_SHELL=bash
 
     _keynook_load() {
+      _keynook_stamp=
+      [[ -r $_keynook_stamp_file ]] && read -r _keynook_stamp < "$_keynook_stamp_file"
       local exports line
       exports="$("$_keynook_bin" env --format sh --project)"
       # Drop what the last load exported, so a key deleted or moved out of shells goes too.
@@ -115,6 +151,7 @@ public enum Shell: String, CaseIterable, Sendable {
     keynook() {
       "$_keynook_bin" "$@" || return
       local arg
+      [[ ${1-} == profile ]] && _keynook_profile_here "${@:2}"
       case "${1-}" in
         remove|rm|delete|rename|scope)
           for arg in "${@:2}"; do
@@ -132,6 +169,27 @@ public enum Shell: String, CaseIterable, Sendable {
       return 0
     }
 
+    # keynook profile NAME --here gives this terminal its own profile; --here --reset hands it
+    # back to the folder's. keynook has checked the name by now.
+    _keynook_profile_here() {
+      local arg here=0 reset=0 name=
+      for arg in "$@"; do
+        case $arg in
+          --here) here=1 ;;
+          --reset) reset=1 ;;
+          -*) ;;
+          *) [[ -z $name ]] && name=$arg ;;
+        esac
+      done
+      (( here )) || return 0
+      if (( reset )); then
+        unset KEYNOOK_PROFILE
+      elif [[ -n $name ]]; then
+        export KEYNOOK_PROFILE=$name
+      fi
+      return 0
+    }
+
     # The project file that applies here: .keynook in this folder or the nearest one above.
     _keynook_find() {
       local dir=$PWD
@@ -143,10 +201,13 @@ public enum Shell: String, CaseIterable, Sendable {
       done
     }
 
-    # Before each prompt: entering or leaving a project loads the keys again.
+    # Before each prompt: entering or leaving a project, or a change made anywhere, loads the
+    # keys again.
     _keynook_prompt() {
+      local stamp=
+      [[ -r $_keynook_stamp_file ]] && read -r stamp < "$_keynook_stamp_file"
       _keynook_find
-      [[ $REPLY == "$_keynook_project" ]] && return 0
+      [[ $REPLY == "$_keynook_project" && $stamp == "$_keynook_stamp" ]] && return 0
       _keynook_project=$REPLY
       _keynook_load
     }

@@ -59,6 +59,14 @@ struct Keynook: ParsableCommand {
         context.removeOldAccessLog()
       }
       try command.run()
+      // Every open terminal loads its keys again at its next command.
+      if command is Add || command is SetValue || command is Scope || command is Rename
+        || command is Remove || command is Import || command is ProfileCommand
+        || command is Allow || command is Deny || command is ProjectCommand.InitProject
+        || command is UI
+      {
+        Context.current().keysChanged()
+      }
       // Nothing may write Keynook's files back after an uninstall.
       if !(command is UninstallKeynook) { Updates.afterCommand(command) }
     } catch {

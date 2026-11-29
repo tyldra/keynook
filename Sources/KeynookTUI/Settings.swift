@@ -18,13 +18,16 @@ public struct SettingsState: Equatable, Sendable {
   public var newerVersion: String?
   public var keyCount: Int
   public var accent: Accent
+  /// The profile on everywhere; nil for none.
+  public var profile: String?
 
   public init(
     terminals: Bool, shellFile: String = "~/.zshrc", openAtLogin: Bool, automaticUpdates: Bool,
     clipboardSeconds: Int, shellReady: Bool, version: String, newerVersion: String? = nil,
-    keyCount: Int = 0, accent: Accent = .terminal
+    keyCount: Int = 0, accent: Accent = .terminal, profile: String? = nil
   ) {
     self.accent = accent
+    self.profile = profile
     self.terminals = terminals
     self.shellFile = shellFile
     self.openAtLogin = openAtLogin
@@ -44,6 +47,8 @@ public enum SettingsChange: Equatable, Sendable {
   case automaticUpdates(Bool)
   case clipboardSeconds(Int)
   case accent(Accent)
+  /// The profile on everywhere, or nil for none.
+  case profile(String?)
   /// The setup dialog was answered, either way; it doesn't open by itself again.
   case setupOffered
   /// The update dialog opened by itself for this version; it doesn't again for the same one.
@@ -78,7 +83,11 @@ public enum UIExit: Equatable, Sendable {
 
 /// A row of the settings dialog: a choice, or one of the two buttons at the end.
 enum SettingsRow: Int, CaseIterable {
-  case terminals, openAtLogin, automaticUpdates, clipboard, accent, checkUpdates, uninstall
+  case terminals, openAtLogin, automaticUpdates, clipboard, profile, accent, checkUpdates,
+    uninstall
+
+  /// The profiles Settings offers for everywhere; any other name is set with the command.
+  static let profileChoices = ["off", "dev", "prod"]
 
   /// The rows drawn as buttons below the choices.
   var isButton: Bool { self == .checkUpdates || self == .uninstall }
@@ -89,6 +98,7 @@ enum SettingsRow: Int, CaseIterable {
     case .openAtLogin: "Open at login"
     case .automaticUpdates: "Automatic updates"
     case .clipboard: "Clear clipboard after"
+    case .profile: "Profile everywhere"
     case .accent: "Accent colour"
     case .checkUpdates: "Check for updates"
     case .uninstall: "Uninstall Keynook…"
@@ -99,6 +109,7 @@ enum SettingsRow: Int, CaseIterable {
     switch self {
     case .terminals, .openAtLogin, .automaticUpdates: ["on", "off"]
     case .clipboard: Preferences.clipboardChoices.map { "\($0) s" }
+    case .profile: Self.profileChoices
     case .accent: Accent.allCases.map(\.rawValue)
     case .checkUpdates, .uninstall: []
     }
@@ -110,6 +121,7 @@ enum SettingsRow: Int, CaseIterable {
     case .openAtLogin: state.openAtLogin ? 0 : 1
     case .automaticUpdates: state.automaticUpdates ? 0 : 1
     case .clipboard: Preferences.clipboardChoices.firstIndex(of: state.clipboardSeconds) ?? 2
+    case .profile: Self.profileChoices.firstIndex(of: state.profile ?? "off") ?? 0
     case .accent: Accent.allCases.firstIndex(of: state.accent) ?? 0
     case .checkUpdates, .uninstall: 0
     }
@@ -121,6 +133,7 @@ enum SettingsRow: Int, CaseIterable {
     case .openAtLogin: .openAtLogin(choice == 0)
     case .automaticUpdates: .automaticUpdates(choice == 0)
     case .clipboard: .clipboardSeconds(Preferences.clipboardChoices[choice])
+    case .profile: .profile(choice == 0 ? nil : Self.profileChoices[choice])
     case .accent: .accent(Accent.allCases[choice])
     case .checkUpdates, .uninstall: nil
     }
@@ -149,6 +162,10 @@ enum SettingsRow: Int, CaseIterable {
       }
     case .clipboard:
       "A copied value leaves the clipboard after \(state.clipboardSeconds) seconds."
+    case .profile:
+      state.profile.map {
+        "Every terminal, and the apps you open, get NAME from NAME_\($0.uppercased()) when you have one. Reopen apps that are open. A project or terminal that chose its own profile keeps it."
+      } ?? "Every key goes by its own name. A project or a terminal can still choose a profile."
     case .accent:
       state.accent == .terminal
         ? "The selection, focus and highlights use your terminal's own cyan."
@@ -171,6 +188,9 @@ enum SettingsRow: Int, CaseIterable {
     case .openAtLogin: "Open at login \(state.openAtLogin ? "on" : "off")."
     case .automaticUpdates: "Automatic updates \(state.automaticUpdates ? "on" : "off")."
     case .clipboard: "The clipboard clears after \(state.clipboardSeconds) seconds."
+    case .profile:
+      state.profile.map { "Profile \($0) on everywhere. Reopen apps to give them its values." }
+        ?? "No profile everywhere. Reopen apps to give them the plain keys."
     case .accent: "Accent colour: \(state.accent.rawValue)."
     case .checkUpdates, .uninstall: ""
     }

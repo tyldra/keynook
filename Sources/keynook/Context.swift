@@ -13,6 +13,14 @@ struct Context {
   /// The project files the person allowed.
   var trust: ProjectTrust { ProjectTrust(directory: environment.configDirectory) }
 
+  /// The profile on everywhere, from `keynook profile NAME --global` or Settings.
+  var globalProfile: Profile? {
+    PreferenceStore(directory: environment.configDirectory).load().globalProfile
+  }
+
+  /// Tells every open terminal to load its keys again at its next command.
+  func keysChanged() { ChangeStamp(directory: environment.configDirectory).bump() }
+
   /// Deletes the access log versions up to 0.3.4 kept, so nothing of it stays behind.
   func removeOldAccessLog() {
     for name in ["access.log", "access.log.1"] {
@@ -24,10 +32,12 @@ struct Context {
     let variables = ProcessInfo.processInfo.environment
     let home = FileManager.default.homeDirectoryForCurrentUser
     let environment = KeynookEnvironment(variables: variables, home: home)
+    let preferences = PreferenceStore(directory: environment.configDirectory)
     let vault = Vault(
       registry: Registry(file: environment.registryFile),
       store: KeychainStore(servicePrefix: environment.servicePrefix),
-      session: LaunchdSession())
+      session: LaunchdSession(), profile: { preferences.load().globalProfile },
+      overrideLog: OverrideLog(directory: environment.configDirectory))
     return Context(
       environment: environment, vault: vault, agent: LoginAgent(home: home),
       executable: executablePath(variables: variables))

@@ -174,4 +174,49 @@ import Testing
     #expect(report.notFound == [name("MISSING_KEY")])
     #expect(try vault.names() == [name("OPENAI_API_KEY")])
   }
+
+  final class ChosenProfile: Sendable {
+    let name = Mutex<String?>(nil)
+  }
+
+  /// A vault whose global profile is whatever `profile` holds.
+  func profiled(_ profile: ChosenProfile) -> Vault {
+    Vault(
+      registry: vault.registry, store: store, session: session,
+      profile: { profile.name.withLock { $0 }.flatMap { try? Profile($0) } },
+      overrideLog: OverrideLog(directory: directory.url))
+  }
+
+  @Test func aGlobalProfileGivesAppsItsValuesUnderThePlainNames() throws {
+    let profile = ChosenProfile()
+    let vault = profiled(profile)
+    _ = try vault.add(name("STRIPE_KEY"), value: secret("plain"))
+    _ = try vault.add(name("STRIPE_KEY_PROD"), value: secret("live"), scope: .onDemand)
+    _ = try vault.add(name("DB_URL_PROD"), value: secret("prod-db"), scope: .onDemand)
+    _ = try vault.add(name("LOCAL_TOKEN"), value: secret("shell"), scope: .shells)
+    _ = try vault.add(name("LOCAL_TOKEN_PROD"), value: secret("nope"), scope: .onDemand)
+    #expect(try session.value(of: name("STRIPE_KEY")) == "plain")
+
+    profile.name.withLock { $0 = "prod" }
+    _ = try vault.publishAll()
+    #expect(try session.value(of: name("STRIPE_KEY")) == "live")
+    // A name with no key of its own gets one, and a variant stays out under its own name.
+    #expect(try session.value(of: name("DB_URL")) == "prod-db")
+    #expect(try session.value(of: name("STRIPE_KEY_PROD")) == nil)
+    // A key kept out of apps stays out, whatever its profile key says.
+    #expect(try session.value(of: name("LOCAL_TOKEN")) == nil)
+    // The key list sees apps holding the profile's value as current.
+    let stripe = try #require(try vault.status().first { $0.name == name("STRIPE_KEY") })
+    #expect(stripe.session == .current && !stripe.needsPublish)
+
+    // A change to the profile's key reaches apps at once.
+    _ = try vault.update(name("STRIPE_KEY_PROD"), value: secret("live-2"))
+    #expect(try session.value(of: name("STRIPE_KEY")) == "live-2")
+
+    // Off again: the plain value comes back and a name only the profile filled goes.
+    profile.name.withLock { $0 = nil }
+    _ = try vault.publishAll()
+    #expect(try session.value(of: name("STRIPE_KEY")) == "plain")
+    #expect(try session.value(of: name("DB_URL")) == nil)
+  }
 }

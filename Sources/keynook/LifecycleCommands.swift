@@ -109,8 +109,11 @@ enum Lifecycle {
     step("Keys") {
       let registered = (try? context.vault.names()) ?? []
       var names = Set(registered.map(\.rawValue))
-      // Items left in the Keychain without a registry entry go too.
+      // Items left in the Keychain without a registry entry go too, and names a profile gave
+      // apps.
       names.formUnion((try? context.vault.store.storedNames()) ?? [])
+      names.formUnion(
+        OverrideLog(directory: context.environment.configDirectory).load().map(\.rawValue))
       var removed = 0
       for raw in names.sorted() {
         guard let name = try? KeyName(raw) else { continue }
