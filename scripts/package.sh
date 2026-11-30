@@ -24,6 +24,13 @@ host=$(rustc -vV | sed -n 's/^host: //p')
 target="${2:-}"
 built_in="${CARGO_TARGET_DIR:-target}"
 
+# Windows' own tar, which writes and reads zip files; Git Bash's GNU tar does
+# neither, and takes C: in a path for a remote host.
+tar=tar
+if [ -n "${SYSTEMROOT:-}" ] && command -v cygpath >/dev/null 2>&1; then
+  tar="$(cygpath -u "$SYSTEMROOT")/System32/tar.exe"
+fi
+
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 
@@ -81,8 +88,8 @@ case $name in
       -czf "$archive" "$program" LICENSE
     ;;
   *.tar.gz) tar -C "$stage" --owner 0 --group 0 --numeric-owner -czf "$archive" "$program" LICENSE ;;
-  # Windows' own tar writes a zip when the name ends in .zip, and keynook update reads it back.
-  *.zip) (cd "$stage" && tar -a -cf "$archive" "$program" LICENSE) ;;
+  # Windows' tar writes a zip when the name ends in .zip, and keynook update reads it back.
+  *.zip) (cd "$stage" && "$tar" -a -cf "$(cygpath -w "$archive")" "$program" LICENSE) ;;
 esac
 if command -v sha256sum >/dev/null 2>&1; then
   (cd "$out" && sha256sum "$name" >"$name.sha256")

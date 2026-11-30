@@ -18,9 +18,19 @@ archive=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 version=$("$root/scripts/version.sh")
 work=$(mktemp -d)
+# Windows' own tar, which writes and reads zip files; Git Bash's GNU tar does
+# neither, and takes C: in a path for a remote host.
+tar=tar
+if [ -n "${SYSTEMROOT:-}" ] && command -v cygpath >/dev/null 2>&1; then
+  tar="$(cygpath -u "$SYSTEMROOT")/System32/tar.exe"
+fi
 trap 'rm -rf "$work"' EXIT
 
-tar -xf "$archive" -C "$work"
+if [ "$tar" = tar ]; then
+  tar -xf "$archive" -C "$work"
+else
+  "$tar" -xf "$(cygpath -w "$archive")" -C "$(cygpath -w "$work")"
+fi
 program="$work/keynook"
 [ -e "$program" ] || program="$work/keynook.exe"
 [ -f "$work/LICENSE" ] || { echo "smoke-test: no LICENSE in $archive" >&2; exit 1; }
