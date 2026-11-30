@@ -192,8 +192,8 @@ jobs:
         env:
           KEYNOOK_STORE_TESTS: "1"
         run: ./scripts/check.sh --all test
-      - name: Build the release archive
-        run: ./scripts/package.sh "$RUNNER_TEMP/dist"
+      - name: Build and run the release archive
+        run: scripts/smoke-test.sh "$(./scripts/package.sh "$RUNNER_TEMP/dist")"
 
   windows:
     # The tests on Windows, with the one against the real Credential Manager.

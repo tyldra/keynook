@@ -2,22 +2,30 @@
 #
 #   git tag -s v0.1.0 -m "Keynook 0.1.0" && git push origin v0.1.0
 #
-# The tag must match the workspace version in Cargo.toml (scripts/version.sh), and CHANGELOG.md must
-# have a section for that version. verify, build and formula run side by side on
-# separate runners; publish runs only once all three passed, so an unchecked
-# build is never published:
-#   verify    the tag, the release notes and the full check
-#   build     keynook-<version>-macos.tar.gz from scratch, its checksum and a
-#             build provenance attestation
+# The tag must match the workspace version in Cargo.toml (scripts/version.sh),
+# and CHANGELOG.md must have a section for that version. verify, build and
+# formula run side by side; publish runs only once all of them passed, so an
+# unchecked build is never published:
+#   verify    the tag, the release notes and the full check, on Linux
+#   build     one archive per system, each built on that system from scratch,
+#             unpacked and run there against the real secret store
+#             (scripts/smoke-test.sh), with its checksum and a build
+#             provenance attestation:
+#               keynook-<version>-macos.tar.gz           Apple silicon and Intel
+#               keynook-<version>-linux-x86_64.tar.gz    static
+#               keynook-<version>-linux-aarch64.tar.gz   static
+#               keynook-<version>-windows-x86_64.zip
+#               keynook-<version>-windows-aarch64.zip
 #   formula   the Homebrew tap's own checks on the formula
-#   publish   the GitHub release with the archive, its checksum and the formula
+#   publish   the GitHub release with the archives, their checksums and the
+#             formula
 #   homebrew  a pull request with the new formula in tyldra/homebrew-tools, which
 #             merges itself once the tap's CI passes
 # A failed homebrew job can be rerun on its own; the release stays published.
 #
 # Run it by hand (Actions > Release > Run workflow) for a dry run: the same
-# checks and build for the version in the source, without attesting,
-# publishing or touching the tap.
+# checks, builds and smoke tests for the version in the source, without
+# attesting, publishing or touching the tap.
 name: Release
 
 on:
@@ -35,7 +43,7 @@ concurrency:
 jobs:
   verify:
     name: Check the tag and the code
-    runs-on: xcode-27
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -45,7 +53,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: $/.github/actions/select-xcode
       # rustup installs the toolchain rust-toolchain.toml names, with its
       # components and targets.
       - name: Install Rust
@@ -67,54 +74,93 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: ./scripts/credits.sh "$(./scripts/version.sh)"
+      - name: Install GNOME Keyring
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus
       # No caches: the release is checked from scratch.
       - name: Check
-        run: ./scripts/check.sh --all format lint platforms test
+        env:
+          KEYNOOK_STORE_TESTS: "1"
+        run: scripts/with-test-keyring.sh ./scripts/check.sh --all format lint platforms test
 
   build:
-    # No needs: verify. It starts at once; publish waits for all three.
-    name: Build and attest
-    runs-on: xcode-27
+    # No needs: verify. Each leg starts at once on its own system; publish
+    # waits for all of them.
+    name: Build ${{ matrix.name }}
+    strategy:
+      # One system's failure must not hide another's.
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS, id: macos, runner: xcode-27, target: "" }
+          - { name: Linux x86_64, id: linux-x86_64, runner: ubuntu-24.04, target: x86_64-unknown-linux-musl }
+          - { name: Linux aarch64, id: linux-aarch64, runner: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl }
+          - { name: Windows x86_64, id: windows-x86_64, runner: windows-2025, target: x86_64-pc-windows-msvc }
+          - { name: Windows aarch64, id: windows-aarch64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
       id-token: write # sign the build provenance attestation
       attestations: write
-    outputs:
-      version: ${{ steps.package.outputs.version }}
-      sha256: ${{ steps.package.outputs.sha256 }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: $/.github/actions/select-xcode
-      # rustup installs the toolchain rust-toolchain.toml names, with its
-      # components and targets.
+      - if: runner.os == 'macOS'
+        uses: $/.github/actions/select-xcode
+      # The Arm images may come without rustup; rustup-init then installs it,
+      # and rustup the toolchain rust-toolchain.toml names.
       - name: Install Rust
-        run: rustup show active-toolchain || rustup toolchain install
+        run: |
+          if ! command -v rustup >/dev/null; then
+            case "$RUNNER_OS" in
+              Windows) curl -sSfLo "$RUNNER_TEMP/rustup-init.exe" https://win.rustup.rs/aarch64
+                       "$RUNNER_TEMP/rustup-init.exe" -y --profile minimal --default-toolchain none ;;
+              *) curl -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none ;;
+            esac
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+            export PATH="$HOME/.cargo/bin:$PATH"
+          fi
+          rustup show active-toolchain || rustup toolchain install
+      - if: runner.os == 'Linux'
+        name: Install GNOME Keyring
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus
       # From scratch, without any cache: what is published is built only from
       # this commit.
       - name: Build and package
         id: package
+        env:
+          TARGET: ${{ matrix.target }}
         run: |
-          version=$(./scripts/version.sh)
-          archive=$(./scripts/package.sh "$RUNNER_TEMP/dist")
-          sha256=$(awk '{ print $1 }' "$archive.sha256")
-          ./scripts/formula.sh "$version" "$sha256" > "$RUNNER_TEMP/dist/keynook.rb"
-          {
-            echo "version=$version"
-            echo "archive=$archive"
-            echo "sha256=$sha256"
-          } >> "$GITHUB_OUTPUT"
+          archive=$(./scripts/package.sh "$RUNNER_TEMP/dist" "$TARGET")
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      # The release test: the archive unpacked and run on its own system,
+      # against the real secret store under a throwaway prefix.
+      - name: Run the archive
+        env:
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            scripts/with-test-keyring.sh scripts/smoke-test.sh "$ARCHIVE"
+          else
+            scripts/smoke-test.sh "$ARCHIVE"
+          fi
       - name: Attest build provenance
         if: github.event_name == 'push'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.package.outputs.archive }}
-      - name: Keep the archive, its checksum and the formula for publishing
+      - name: Keep the archive and its checksum for publishing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: dist
+          name: dist-${{ matrix.id }}
           path: ${{ runner.temp }}/dist/
           if-no-files-found: error
           retention-days: 7
@@ -142,31 +188,57 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write # create the GitHub release
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+      macos: ${{ steps.release.outputs.macos }}
+      linux-x86_64: ${{ steps.release.outputs.linux-x86_64 }}
+      linux-aarch64: ${{ steps.release.outputs.linux-aarch64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: dist
+          pattern: dist-*
+          merge-multiple: true
           path: ${{ runner.temp }}/dist
       - name: Publish the release
+        id: release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
-          VERSION: ${{ needs.build.outputs.version }}
         run: |
-          ./scripts/release-notes.sh "$VERSION" > "$RUNNER_TEMP/notes.md"
-          cd "$RUNNER_TEMP/dist"
-          archive="keynook-$VERSION-macos.tar.gz"
-          sha256sum --check "$archive.sha256"
+          version=$(./scripts/version.sh)
+          ./scripts/release-notes.sh "$version" > "$RUNNER_TEMP/notes.md"
+          dist="$RUNNER_TEMP/dist"
+          archives=(
+            "keynook-$version-macos.tar.gz"
+            "keynook-$version-linux-x86_64.tar.gz"
+            "keynook-$version-linux-aarch64.tar.gz"
+            "keynook-$version-windows-x86_64.zip"
+            "keynook-$version-windows-aarch64.zip"
+          )
+          files=()
+          for archive in "${archives[@]}"; do
+            (cd "$dist" && sha256sum --check "$archive.sha256")
+            files+=("$dist/$archive" "$dist/$archive.sha256")
+          done
+          sha() { awk '{ print $1 }' "$dist/keynook-$version-$1.tar.gz.sha256"; }
+          ./scripts/formula.sh "$version" "$(sha macos)" "$(sha linux-x86_64)" "$(sha linux-aarch64)" \
+            > "$dist/keynook.rb"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --title "Keynook $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
-            "$archive" "$archive.sha256" keynook.rb
+            --title "Keynook $version" --notes-file "$RUNNER_TEMP/notes.md" \
+            "${files[@]}" "$dist/keynook.rb"
+          {
+            echo "version=$version"
+            echo "macos=$(sha macos)"
+            echo "linux-x86_64=$(sha linux-x86_64)"
+            echo "linux-aarch64=$(sha linux-aarch64)"
+          } >> "$GITHUB_OUTPUT"
 
   homebrew:
     name: Update the Homebrew tap
-    needs: [build, publish]
+    needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     # The tap's key lives in this environment, which only v* tags can use.
@@ -204,15 +276,17 @@ jobs:
         working-directory: tap
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
-          VERSION: ${{ needs.build.outputs.version }}
-          SHA256: ${{ needs.build.outputs.sha256 }}
+          VERSION: ${{ needs.publish.outputs.version }}
+          MACOS: ${{ needs.publish.outputs.macos }}
+          LINUX_X86_64: ${{ needs.publish.outputs.linux-x86_64 }}
+          LINUX_AARCH64: ${{ needs.publish.outputs.linux-aarch64 }}
           BOT: ${{ steps.token.outputs.app-slug }}[bot]
         run: |
           branch="keynook-$VERSION"
           title="feat(keynook): update to $VERSION"
           git switch -c "$branch"
           mkdir -p Formula
-          ../scripts/formula.sh "$VERSION" "$SHA256" > Formula/keynook.rb
+          ../scripts/formula.sh "$VERSION" "$MACOS" "$LINUX_X86_64" "$LINUX_AARCH64" > Formula/keynook.rb
           git add Formula/keynook.rb
           # Keynook was a cask until 0.1.0; a formula and a cask of one name
           # would make brew install ambiguous.
@@ -237,7 +311,7 @@ jobs:
 
           ## Evidence
 
-          - tested: the release workflow built, attested and checksummed \`keynook-$VERSION-macos.tar.gz\`; this formula pins that checksum. This pull request's CI audits it.
+          - tested: the release workflow built, attested and checksummed the macOS and Linux archives, and ran each on its own system; this formula pins their checksums. This pull request's CI audits it.
 
           ## What's left
 

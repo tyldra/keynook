@@ -29,7 +29,8 @@ export HOMEBREW_NO_AUTO_UPDATE=1
 export XDG_CONFIG_HOME="$config"
 
 mkdir -p "$taps/keynook-check/homebrew-formula/Formula"
-"$root/scripts/formula.sh" "$("$root/scripts/version.sh")" "$(printf '0%.0s' {1..64})" \
+zeros=$(printf '0%.0s' {1..64})
+"$root/scripts/formula.sh" "$("$root/scripts/version.sh")" "$zeros" "$zeros" "$zeros" \
   >"$taps/keynook-check/homebrew-formula/Formula/keynook.rb"
 brew trust --tap "$tap" >/dev/null
 brew style "$tap"
