@@ -68,11 +68,14 @@ impl CommandRunner for SystemCommandRunner {
     }
 }
 
+/// A command a `ScriptedRunner` was asked to run: the program, its arguments and its input.
+pub type Call = (String, Vec<String>, Option<Vec<u8>>);
+
 /// Answers each command from a list, in order, and records what was run. For tests.
 #[derive(Default)]
 pub struct ScriptedRunner {
     pub answers: std::sync::Mutex<Vec<ProcessResult>>,
-    pub calls: std::sync::Mutex<Vec<(String, Vec<String>, Option<Vec<u8>>)>>,
+    pub calls: std::sync::Mutex<Vec<Call>>,
 }
 
 impl ScriptedRunner {

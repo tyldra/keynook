@@ -10,6 +10,7 @@ publish = false
 
 [dependencies]
 keynook-core = { path = "../keynook-core" }
+keynook-tui = { path = "../keynook-tui" }
 clap = { version = "4", features = ["derive", "wrap_help"] }
 clap_complete = "4"
 rpassword = "7"

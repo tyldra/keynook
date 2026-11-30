@@ -140,19 +140,18 @@ fn write_private_new(file: &Path, contents: &[u8]) -> std::io::Result<()> {
 
 /// Removes everything Keynook added or changed, then the program, and says what it did. Each
 /// step goes on when one before it fails, and the failures are reported.
+/// One uninstall step: given the problems so far, it returns the line saying what it did, if any.
+type Step<'a> = dyn FnMut(&mut Vec<String>) -> Result<Option<String>, KeynookError> + 'a;
+
 pub fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
     let mut done = Vec::new();
     let mut problems = Vec::new();
     let preview = context.environment.is_preview();
-    let mut step =
-        |what: &str,
-         body: &mut dyn FnMut(&mut Vec<String>) -> Result<Option<String>, KeynookError>| {
-            match body(&mut problems) {
-                Ok(Some(line)) => done.push(line),
-                Ok(None) => {}
-                Err(error) => problems.push(format!("{what}: {}", error.message)),
-            }
-        };
+    let mut step = |what: &str, body: &mut Step| match body(&mut problems) {
+        Ok(Some(line)) => done.push(line),
+        Ok(None) => {}
+        Err(error) => problems.push(format!("{what}: {}", error.message)),
+    };
     step("Login item", &mut |_| {
         if preview {
             return Ok(None);

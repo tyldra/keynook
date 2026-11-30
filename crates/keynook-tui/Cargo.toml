@@ -1,0 +1,23 @@
+[package]
+name = "keynook-tui"
+description = "Keynook's full-screen key manager"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+keynook-core = { path = "../keynook-core" }
+crossterm = "0.29"
+time = "0.3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[dev-dependencies]
+tempfile = "3"
+
+[lints]
+workspace = true

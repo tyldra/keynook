@@ -201,7 +201,7 @@ pub fn password_in_find_output(output: &str) -> Option<String> {
         .find_map(|line| line.strip_prefix("password: "))?;
     if let Some(hex) = line.strip_prefix("0x") {
         let digits: String = hex.chars().take_while(char::is_ascii_hexdigit).collect();
-        if digits.len() % 2 != 0 {
+        if !digits.len().is_multiple_of(2) {
             return None;
         }
         let bytes: Option<Vec<u8>> = (0..digits.len())

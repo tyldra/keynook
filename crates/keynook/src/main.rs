@@ -100,12 +100,15 @@ const GROUPS: &str = "\x1b[1;4mKeys:\x1b[0m
 #[command(
     name = "keynook",
     verbatim_doc_comment,
-    version = VERSION,
+    disable_version_flag = true,
     disable_help_subcommand = true,
     help_template = "{about-with-newline}\n{usage-heading} {usage}\n\n{before-help}\n\n\x1b[1;4mOptions:\x1b[0m\n{options}{after-help}",
     before_help = GROUPS,
 )]
 struct Cli {
+    /// Print the version.
+    #[arg(short = 'V', long)]
+    version: bool,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -228,6 +231,11 @@ impl Command {
 fn main() {
     hardening::apply();
     let cli = Cli::parse();
+    // Only the number, as release checks and the Homebrew formula's test read it.
+    if cli.version {
+        println!("{VERSION}");
+        return;
+    }
     let command = cli.command.unwrap_or(Command::Ui(ui::Ui::default()));
     let uninstalling = matches!(command, Command::Uninstall(_));
     if !uninstalling && !matches!(command, Command::Clipboard(_)) {
