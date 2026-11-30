@@ -31,7 +31,7 @@ LINT_CMD=${CHECK_LINT_CMD-'cargo clippy --workspace --all-targets --locked -- -D
 # Each system's code compiles on any machine: lint the other systems' targets.
 PLATFORMS_CMD=${CHECK_PLATFORMS_CMD-'scripts/lint-platforms.sh'}
 BUILD_CMD=${CHECK_BUILD_CMD-'cargo build --release --locked'}
-TEST_CMD=${CHECK_TEST_CMD-'cargo test --workspace --locked'}
+TEST_CMD=${CHECK_TEST_CMD-'cargo test --workspace --locked --no-fail-fast'}
 TEST_BUILD_CMD=${CHECK_TEST_BUILD_CMD-'cargo test --workspace --locked --no-run'}
 # ci-scope.sh selects all tests for every code change (the suite runs in a few
 # seconds), so this only runs when CHECK_TESTS names tests by hand.
