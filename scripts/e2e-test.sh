@@ -216,7 +216,7 @@ E2E_RENAMED
 paste=()
 [ "${CI:-}" = true ] && case $system in
   macos) paste=(pbpaste) ;;
-  windows) paste=(powershell.exe -NoProfile -Command Get-Clipboard) ;;
+  windows) paste=("$pwsh" -NoProfile -NonInteractive -Command Get-Clipboard) ;;
   linux)
     if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-paste >/dev/null; then
       paste=(wl-paste -n)
@@ -226,10 +226,12 @@ paste=()
     ;;
 esac
 if [ ${#paste[@]} -gt 0 ]; then
-  kn copy E2E_IMPORTED --clear-after 5 >/dev/null 2>&1 || fail "copy failed: $(kn copy E2E_IMPORTED --clear-after 5 2>&1)"
+  # Long enough to read it back, however slowly the reader starts.
+  copied_at=$SECONDS
+  kn copy E2E_IMPORTED --clear-after 30 >/dev/null 2>&1 || fail "copy failed: $(kn copy E2E_IMPORTED --clear-after 30 2>&1)"
   got=$("${paste[@]}" | tr -d '\r')
   expect_eq "copy puts the value on the clipboard" "${got%$'\n'}" "imported value"
-  sleep 8
+  while [ $((SECONDS - copied_at)) -lt 34 ]; do sleep 1; done
   got=$("${paste[@]}" 2>/dev/null | tr -d '\r' || true)
   expect_lacks "the clipboard clears itself" "$got" "imported value"
 else
