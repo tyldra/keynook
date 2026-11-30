@@ -8,6 +8,7 @@ use keynook_core::platform::AgentStatus;
 use keynook_core::preferences::PreferenceStore;
 use keynook_core::project::{Profile, Project, TrustStatus};
 use keynook_core::updates::{Release, UpdateStore, is_newer};
+use keynook_tui::profiles_page::{ProfileEdit, deleted_words, edit_with_vault, renamed_words};
 use keynook_tui::{
     FoundKeys, ProfileReach, ProfileView, ScreenServices, SettingsAccess, SettingsChange,
     SettingsState, UiExit,
@@ -16,6 +17,7 @@ use time::OffsetDateTime;
 
 use crate::context::{Context, VERSION};
 use crate::profile::{ActiveProfile, ProfileSource, current_directory, require_project};
+use crate::profiles_cmd;
 use crate::{Outcome, clipboard, hardening, keys, lifecycle, setup, terminal, updates};
 
 /// Open the full-screen key manager. Plain keynook opens it too.
@@ -135,7 +137,27 @@ fn services(context: &Rc<Context>) -> ScreenServices {
         switch_profile(&switch_context, profile, reach)
     }));
     services.import_suggestions = Box::new(import_suggestions);
+    let edit_context = context.clone();
+    services.edit_profiles = Box::new(move |edit| edit_profiles(&edit_context, edit));
     services
+}
+
+/// A change made on the Profiles page. Renaming or deleting the profile that's on everywhere
+/// changes Settings too, as keynook profiles does.
+fn edit_profiles(context: &Context, edit: ProfileEdit) -> Result<String, KeynookError> {
+    let message = match edit {
+        ProfileEdit::Rename(old, new) => {
+            let renamed = profiles_cmd::rename(context, &old, &new)?;
+            renamed_words(&old, &new, renamed.len())
+        }
+        ProfileEdit::Delete(profile) => {
+            let released = profiles_cmd::delete(context, &profile)?;
+            deleted_words(&profile, released.len())
+        }
+        other => edit_with_vault(&context.vault, other)?,
+    };
+    context.keys_changed();
+    Ok(message)
 }
 
 /// The profile on where the screen opened, and the project there once it's allowed.
@@ -346,6 +368,11 @@ fn settings_access(context: Rc<Context>) -> SettingsAccess {
             key_count: context.vault.names().map(|n| n.len()).unwrap_or(0),
             accent: preferences.accent,
             profile: preferences.profile,
+            profiles: context
+                .vault
+                .profile_book()
+                .map(|book| book.profiles.iter().map(|p| p.name().to_owned()).collect())
+                .unwrap_or_default(),
             gives_apps: context.vault.gives_apps_keys(),
         }
     };

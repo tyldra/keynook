@@ -4,7 +4,7 @@ use keynook_core::apps_profile::OverrideLog;
 use keynook_core::dotenv;
 use keynook_core::memory::{MemorySession, MemoryStore};
 use keynook_core::project::Profile;
-use keynook_core::registry::Registry;
+use keynook_core::registry::{Entry, Registry};
 use keynook_core::vault::*;
 use keynook_core::{KeyName, KeyScope, KeynookError, SecretValue, Stored};
 
@@ -407,23 +407,40 @@ fn a_global_profile_gives_apps_its_values_under_the_plain_names() {
     vault
         .add(&name("STRIPE_KEY"), &secret("plain"), KeyScope::Everywhere)
         .unwrap();
-    vault
-        .add(
-            &name("STRIPE_KEY_PROD"),
+    let prod = Profile::prod();
+    let (stored, _) = vault
+        .add_to_profile(
+            &name("STRIPE_KEY"),
+            &prod,
             &secret("live"),
             KeyScope::OnDemand,
         )
         .unwrap();
+    assert_eq!(stored, name("STRIPE_KEY_PROD"));
     vault
-        .add(&name("DB_URL_PROD"), &secret("prod-db"), KeyScope::OnDemand)
+        .add_to_profile(
+            &name("DB_URL"),
+            &prod,
+            &secret("prod-db"),
+            KeyScope::OnDemand,
+        )
         .unwrap();
     vault
         .add(&name("LOCAL_TOKEN"), &secret("shell"), KeyScope::Shells)
         .unwrap();
     vault
-        .add(
-            &name("LOCAL_TOKEN_PROD"),
+        .add_to_profile(
+            &name("LOCAL_TOKEN"),
+            &prod,
             &secret("nope"),
+            KeyScope::OnDemand,
+        )
+        .unwrap();
+    // Ending in _PROD doesn't put a key in prod; only the person does.
+    vault
+        .add(
+            &name("API_KEY_21ST_PROD"),
+            &secret("own"),
             KeyScope::OnDemand,
         )
         .unwrap();
@@ -435,6 +452,7 @@ fn a_global_profile_gives_apps_its_values_under_the_plain_names() {
     assert_eq!(f.published("DB_URL").as_deref(), Some("prod-db"));
     assert_eq!(f.published("STRIPE_KEY_PROD"), None);
     assert_eq!(f.published("LOCAL_TOKEN"), None);
+    assert_eq!(f.published("API_KEY_21ST"), None);
     let stripe = vault
         .status()
         .unwrap()
@@ -452,4 +470,87 @@ fn a_global_profile_gives_apps_its_values_under_the_plain_names() {
     vault.publish_all().unwrap();
     assert_eq!(f.published("STRIPE_KEY").as_deref(), Some("plain"));
     assert_eq!(f.published("DB_URL"), None);
+}
+
+#[test]
+fn keys_from_before_profiles_were_kept_stay_in_them_once() {
+    let f = fixture();
+    // A registry an older Keynook wrote, with no profiles file yet.
+    f.vault
+        .registry
+        .update(|entries| {
+            entries.push(Entry::new(name("DB_URL_PROD"), KeyScope::OnDemand));
+            Ok(())
+        })
+        .unwrap();
+    let book = f.vault.profile_book().unwrap();
+    assert_eq!(
+        book.key_for(&name("DB_URL"), &Profile::prod()),
+        Some(&name("DB_URL_PROD"))
+    );
+    // The first new key saves that, and joins nothing by its name.
+    f.vault
+        .add(&name("API_KEY_21ST_DEV"), &secret("x"), KeyScope::Shells)
+        .unwrap();
+    let book = f.vault.profile_book().unwrap();
+    assert!(book.member(&name("DB_URL_PROD")).is_some());
+    assert!(book.member(&name("API_KEY_21ST_DEV")).is_none());
+    // Renaming a key keeps it in its profile; removing it takes it out.
+    f.vault
+        .registry
+        .update(|entries| {
+            entries.retain(|e| e.name != name("DB_URL_PROD"));
+            Ok(())
+        })
+        .unwrap();
+    f.vault
+        .add(&name("DB_URL_PROD"), &secret("db"), KeyScope::OnDemand)
+        .unwrap();
+    f.vault
+        .rename(&name("DB_URL_PROD"), &name("DATABASE_URL_PROD"))
+        .unwrap();
+    let book = f.vault.profile_book().unwrap();
+    assert_eq!(
+        book.key_for(&name("DB_URL"), &Profile::prod()),
+        Some(&name("DATABASE_URL_PROD"))
+    );
+    f.vault.remove(&name("DATABASE_URL_PROD")).unwrap();
+    assert!(f.vault.profile_book().unwrap().members.is_empty());
+}
+
+#[test]
+fn renaming_a_profile_renames_its_keys_and_deleting_keeps_them() {
+    let f = fixture();
+    let dev = Profile::dev();
+    f.vault
+        .add_to_profile(&name("DB_URL"), &dev, &secret("db"), KeyScope::Shells)
+        .unwrap();
+    f.vault
+        .add(&name("ODD_NAME"), &secret("odd"), KeyScope::Shells)
+        .unwrap();
+    f.vault
+        .put_in_profile(&name("ODD_NAME"), &name("TOKEN"), &dev)
+        .unwrap();
+    let local = Profile::new("local").unwrap();
+    let renamed = f.vault.rename_profile(&dev, &local).unwrap();
+    assert_eq!(renamed, [(name("DB_URL_DEV"), name("DB_URL_LOCAL"))]);
+    let book = f.vault.profile_book().unwrap();
+    assert_eq!(
+        book.key_for(&name("DB_URL"), &local),
+        Some(&name("DB_URL_LOCAL"))
+    );
+    assert_eq!(
+        book.key_for(&name("TOKEN"), &local),
+        Some(&name("ODD_NAME"))
+    );
+    assert_eq!(f.vault.value(&name("DB_URL_LOCAL")).unwrap(), secret("db"));
+    let released = f.vault.delete_profile(&local).unwrap();
+    assert_eq!(released.len(), 2);
+    assert!(f.vault.is_registered(&name("DB_URL_LOCAL")).unwrap());
+    assert!(f.vault.profile_book().unwrap().members.is_empty());
+    assert!(
+        f.vault
+            .put_in_profile(&name("MISSING"), &name("X"), &Profile::prod())
+            .is_err()
+    );
 }

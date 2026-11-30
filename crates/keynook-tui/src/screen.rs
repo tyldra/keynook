@@ -4,6 +4,7 @@ use keynook_core::doctor::DoctorCheck;
 use keynook_core::import::ImportReport;
 use keynook_core::key_file::KeyFileFormat;
 use keynook_core::preferences::Accent;
+use keynook_core::profile_book::ProfileBook;
 use keynook_core::project::Profile;
 use keynook_core::vault::{LookupResult, Outcome};
 use keynook_core::{KeyName, KeyScope, KeynookError, Publication, SecretValue, Vault};
@@ -11,6 +12,7 @@ use keynook_core::{KeyName, KeyScope, KeynookError, Publication, SecretValue, Va
 use crate::key::{Key, MouseAction};
 use crate::list_items::{ListItem, ProfileReach, ProfileView, list_items};
 use crate::panel::{Click, Frame};
+use crate::profiles_page::{ProfileEdit, PutForm, edit_with_vault};
 use crate::rows::{KeyRow, Place, scope_label};
 use crate::settings::{
     FoundKeys, SettingsAccess, SettingsChange, SettingsRow, SettingsState, SetupPart, StarterPart,
@@ -22,6 +24,7 @@ type Fallible<T> = Result<T, KeynookError>;
 type CopyFn = Box<dyn Fn(&KeyName, &SecretValue) -> Fallible<()>>;
 type ReadFn = Box<dyn Fn(&str) -> Fallible<String>>;
 type ExportFn = Box<dyn Fn(&str) -> Fallible<usize>>;
+type EditProfilesFn = Box<dyn Fn(ProfileEdit) -> Fallible<String>>;
 type SwitchFn = Box<dyn Fn(Option<Profile>, ProfileReach) -> Fallible<String>>;
 type SuggestFn = Box<dyn Fn(&str) -> Vec<String>>;
 
@@ -48,6 +51,8 @@ pub struct ScreenServices {
     pub switch_profile: Option<SwitchFn>,
     /// Files near the typed path that import could read, for the import dialog to suggest.
     pub import_suggestions: SuggestFn,
+    /// Makes a change to the profiles and says what it did.
+    pub edit_profiles: EditProfilesFn,
     /// What the secret store is called here, for messages.
     pub store_name: String,
 }
@@ -60,6 +65,7 @@ impl ScreenServices {
         read_file: impl Fn(&str) -> Fallible<String> + 'static,
     ) -> Self {
         let start = std::time::Instant::now();
+        let profile_vault = vault.clone();
         Self {
             vault,
             copy: Box::new(copy),
@@ -72,6 +78,7 @@ impl ScreenServices {
             profile: Box::new(ProfileView::default),
             switch_profile: None,
             import_suggestions: Box::new(|_| Vec::new()),
+            edit_profiles: Box::new(move |edit| edit_with_vault(&profile_vault, edit)),
             store_name: "secret store".into(),
         }
     }
@@ -164,6 +171,8 @@ pub struct ProfileForm {
     pub pick: usize,
     pub reach: usize,
     pub focus: ProfilePart,
+    /// Opened from the Profiles page, which it goes back to.
+    pub from_page: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -198,8 +207,16 @@ pub enum Mode {
     Actions(KeyName, usize),
     /// Every action and every key, found by typing part of its name: ctrl k.
     Palette(Field, usize),
-    /// Which profile fills the names, and how far the switch reaches: P.
+    /// Which profile fills the names, and how far the switch reaches.
     Profile(ProfileForm),
+    /// The Profiles page, in the panels' place, with its cursor: p.
+    Profiles(usize),
+    /// A name for a new profile, or a new name for one.
+    ProfileName(Option<Profile>, Field),
+    /// Deleting a profile; true when Delete is focused.
+    DeleteProfile(Profile, bool),
+    /// Putting one of the keys in no profile into one.
+    PutKey(PutForm),
     Help,
 }
 
@@ -248,7 +265,7 @@ impl KeyAction {
             Self::Values => Key::Tab,
             Self::NewValue => Key::Character('e'),
             Self::Scope => Key::Character('s'),
-            Self::Profile => Key::Character('P'),
+            Self::Profile => Key::Character('p'),
             Self::Rename => Key::Character('r'),
             Self::Delete => Key::Character('d'),
         }
@@ -260,7 +277,7 @@ impl KeyAction {
             Self::Values => "tab",
             Self::NewValue => "e",
             Self::Scope => "s",
-            Self::Profile => "P",
+            Self::Profile => "p",
             Self::Rename => "r",
             Self::Delete => "d",
         }
@@ -273,7 +290,7 @@ impl KeyAction {
             Self::Values => "Show every value",
             Self::NewValue => "Give it a new value",
             Self::Scope => "Choose where it goes",
-            Self::Profile => "Switch the profile",
+            Self::Profile => "Profiles",
             Self::Rename => "Rename it",
             Self::Delete => "Delete it",
         }
@@ -285,6 +302,8 @@ impl KeyAction {
 pub enum PaletteRun {
     Key(Key),
     Copy(KeyName),
+    /// Publishing has no key of its own.
+    Publish,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -326,6 +345,8 @@ pub struct KeynookScreen {
     pub accent: Accent,
     /// The profile on and the project here, read with the keys.
     pub profile_view: ProfileView,
+    /// The person's profiles and the keys in each, read again with the keys.
+    pub book: ProfileBook,
     /// This version, and a newer one when the last check found it, for the header.
     pub version: Option<String>,
     pub newer_version: Option<String>,
@@ -355,6 +376,7 @@ impl KeynookScreen {
             pointer: None,
             accent: Accent::Terminal,
             profile_view: ProfileView::default(),
+            book: ProfileBook::default(),
             version: None,
             newer_version: None,
             folded: BTreeSet::new(),
@@ -396,29 +418,18 @@ impl KeynookScreen {
 
     // MARK: - State
 
-    /// The suffixes that put a key under another: the project's profiles, dev and prod, and the
-    /// one on.
-    pub fn grouping_profiles(&self) -> Vec<Profile> {
-        let mut profiles = self.profile_view.choices();
-        for profile in [Profile::dev(), Profile::prod()]
-            .into_iter()
-            .chain(self.profile_view.profile.clone())
-        {
-            if !profiles.contains(&profile) {
-                profiles.push(profile);
-            }
+    /// The profiles to offer: the project's, when it names some, else the person's own.
+    pub fn profile_choices(&self) -> Vec<Profile> {
+        if self.profile_view.profiles.is_empty() {
+            self.book.profiles.clone()
+        } else {
+            self.profile_view.profiles.clone()
         }
-        profiles
     }
 
     /// The lines of the list: every key matching the search, profile keys under their names.
     pub fn visible_items(&self) -> Vec<ListItem> {
-        list_items(
-            &self.rows,
-            &self.grouping_profiles(),
-            &self.folded,
-            &self.filter.text(),
-        )
+        list_items(&self.rows, &self.book, &self.folded, &self.filter.text())
     }
 
     pub fn selected_item(&self) -> Option<ListItem> {
@@ -450,15 +461,18 @@ impl KeynookScreen {
     /// The profile that fills `base` now, when one of its profile keys does.
     pub fn profile_in_use(&self, base: &KeyName) -> Option<Profile> {
         let profile = self.profile_view.profile.clone()?;
-        let variant = profile.variant(base)?;
+        let key = self.book.key_for(base, &profile)?;
         self.rows
             .iter()
-            .any(|row| row.name == variant)
+            .any(|row| &row.name == key)
             .then_some(profile)
     }
 
     pub fn is_dialog_open(&self) -> bool {
-        !matches!(self.mode, Mode::Browse | Mode::Search | Mode::Settings(..))
+        !matches!(
+            self.mode,
+            Mode::Browse | Mode::Search | Mode::Settings(..) | Mode::Profiles(_)
+        )
     }
 
     pub fn gives_apps(&self) -> bool {
@@ -469,6 +483,7 @@ impl KeynookScreen {
     pub fn reload(&mut self, selecting: Option<KeyName>) {
         let keep = selecting.or_else(|| self.selected_item().map(|item| item.name().clone()));
         self.profile_view = (self.services.profile)();
+        self.book = self.services.vault.profile_book().unwrap_or_default();
         if let Some(settings) = &self.services.settings {
             let state = (settings.load)();
             self.version = Some(state.version);
@@ -528,7 +543,7 @@ impl KeynookScreen {
         self.cursor = self.cursor.saturating_add_signed(delta);
     }
 
-    fn say(&mut self, text: impl Into<String>, tone: Tone) {
+    pub(crate) fn say(&mut self, text: impl Into<String>, tone: Tone) {
         let until = if tone == Tone::Done {
             (self.services.now)() + 5.0
         } else {
@@ -541,7 +556,7 @@ impl KeynookScreen {
         });
     }
 
-    fn fail(&mut self, error: KeynookError) {
+    pub(crate) fn fail(&mut self, error: KeynookError) {
         let text = match error.hint {
             Some(hint) => format!("{} {hint}", error.message),
             None => error.message,
@@ -666,6 +681,10 @@ impl KeynookScreen {
             Mode::Actions(name, focus) => return self.choose_action(name, focus, key),
             Mode::Palette(field, focus) => return self.choose_palette_command(field, focus, key),
             Mode::Profile(form) => self.choose_profile(form, key),
+            Mode::Profiles(cursor) => self.profiles_key(cursor, key),
+            Mode::ProfileName(renaming, field) => self.profile_name_key(renaming, field, key),
+            Mode::DeleteProfile(profile, focused) => self.delete_profile_key(profile, focused, key),
+            Mode::PutKey(form) => self.put_key_key(form, key),
             Mode::ExportFile(mut field, from_uninstall) => {
                 if self.edit(&mut field, &key, false, false) {
                     self.mode = Mode::ExportFile(field, from_uninstall);
@@ -710,6 +729,9 @@ impl KeynookScreen {
     /// Handles a click. A click on a key selects it and a second click soon after copies it; a
     /// click outside an open dialog closes it, as in any app.
     pub fn click(&mut self, click: Click) -> bool {
+        if self.profile_click(click.clone()) {
+            return true;
+        }
         if self.notice.as_ref().is_some_and(|n| n.tone != Tone::Done) {
             self.notice = None;
         }
@@ -862,7 +884,7 @@ impl KeynookScreen {
             }
             Key::Left => self.fold(true),
             Key::Right => self.fold(false),
-            Key::Character('P') => self.open_profile(),
+            Key::Character('p') | Key::Character('P') => self.open_profiles(),
             Key::Character('U') => {
                 if let Some(newer) = self.newer_version.clone() {
                     self.mode = Mode::Update {
@@ -907,7 +929,6 @@ impl KeynookScreen {
             Key::Character('/') | Key::Control('f') => self.mode = Mode::Search,
             Key::Character('i') => self.mode = Mode::ImportFile(Field::default()),
             Key::Character('x') => self.mode = Mode::ExportFile(Field::default(), false),
-            Key::Character('p') => self.publish(),
             Key::Character('c') => self.mode = Mode::Checks((self.services.checks)()),
             Key::Character(',') | Key::Character('o') => match &self.services.settings {
                 Some(settings) => {
@@ -1068,7 +1089,13 @@ impl KeynookScreen {
 
     /// Applies a typing key to a field. Returns false for enter, escape and other keys that
     /// aren't typing; escape and control-C close the dialog.
-    fn edit(&mut self, field: &mut Field, key: &Key, is_name: bool, is_secret: bool) -> bool {
+    pub(crate) fn edit(
+        &mut self,
+        field: &mut Field,
+        key: &Key,
+        is_name: bool,
+        is_secret: bool,
+    ) -> bool {
         match key {
             Key::Character(character) => {
                 let text = character.to_string();
@@ -1107,7 +1134,7 @@ impl KeynookScreen {
     fn add(&mut self, form: &mut AddForm, key: Key) {
         use AddPart::*;
         let scopes = KeyScope::ALL.len();
-        let profiles = self.profile_view.choices().len() + 1;
+        let profiles = self.profile_choices().len() + 1;
         match (&key, form.focus) {
             (Key::Escape | Key::Control('c'), _) | (Key::Enter | Key::Character(' '), Cancel) => {
                 self.mode = Mode::Browse;
@@ -1195,7 +1222,7 @@ impl KeynookScreen {
     pub fn profile_in_form(&self, form: &AddForm) -> Option<Profile> {
         form.profile
             .checked_sub(1)
-            .and_then(|i| self.profile_view.choices().get(i).cloned())
+            .and_then(|i| self.profile_choices().get(i).cloned())
     }
 
     /// The name the add dialog saves under: NAME, or NAME_DEV for the dev profile.
@@ -1250,11 +1277,32 @@ impl KeynookScreen {
         };
         self.mode = Mode::Browse;
         let scope = KeyScope::ALL[form.scope];
-        match self.services.vault.add(&name, &value, scope) {
-            Ok(publication) => {
+        let added = match self.profile_in_form(&form) {
+            Some(profile) => KeyName::new(&form.name.input.text())
+                .map_err(|e| KeynookError::new(e.to_string()))
+                .and_then(|fills| {
+                    self.services
+                        .vault
+                        .add_to_profile(&fills, &profile, &value, scope)
+                        .map(|(key, publication)| {
+                            (
+                                key.clone(),
+                                publication,
+                                format!("Added {key}, the {profile} value of {fills}."),
+                            )
+                        })
+                }),
+            None => self
+                .services
+                .vault
+                .add(&name, &value, scope)
+                .map(|publication| (name.clone(), publication, format!("Added {name}."))),
+        };
+        match added {
+            Ok((key, publication, message)) => {
                 self.filter.clear();
-                self.reload(Some(name.clone()));
-                self.report(publication, format!("Added {name}."));
+                self.reload(Some(key));
+                self.report(publication, message);
             }
             Err(error) => self.fail(error),
         }
@@ -1350,7 +1398,7 @@ impl KeynookScreen {
     /// goes back to the keys.
     fn settings(&mut self, state: SettingsState, row: SettingsRow, key: Key) {
         let rows = SettingsRow::ALL.len();
-        let count = row.choices().len();
+        let count = row.choices(&state).len();
         let choice = row.choice(&state);
         match key {
             Key::Escape
@@ -1480,20 +1528,6 @@ impl KeynookScreen {
 
     // MARK: - Profile and commands
 
-    /// The profile dialog, on the profile that's on now, for the folder when there's a project.
-    fn open_profile(&mut self) {
-        let current = self
-            .profile_view
-            .profile
-            .as_ref()
-            .and_then(|p| self.profile_view.choices().iter().position(|c| c == p));
-        self.mode = Mode::Profile(ProfileForm {
-            pick: current.map_or(0, |i| i + 1),
-            reach: 0,
-            focus: ProfilePart::Pick,
-        });
-    }
-
     /// Where a switch made here can reach: the folder when the screen opened in a project.
     pub fn profile_reaches(&self) -> Vec<ProfileReach> {
         if self.profile_view.project.is_none() {
@@ -1508,7 +1542,7 @@ impl KeynookScreen {
         let parts = ProfilePart::ALL.len();
         match key {
             Key::Escape | Key::Control('c') | Key::Character('q') => {
-                self.mode = Mode::Browse;
+                self.leave_profile_form(&form);
                 return;
             }
             Key::Up | Key::BackTab | Key::Character('k') => {
@@ -1521,7 +1555,7 @@ impl KeynookScreen {
                 let back = matches!(key, Key::Left | Key::Character('h'));
                 match form.focus {
                     ProfilePart::Pick => {
-                        let count = self.profile_view.choices().len() + 1;
+                        let count = self.profile_choices().len() + 1;
                         form.pick = if back {
                             (form.pick + count - 1) % count
                         } else {
@@ -1547,7 +1581,7 @@ impl KeynookScreen {
             }
             Key::Enter | Key::Character(' ') => {
                 if form.focus == ProfilePart::Cancel {
-                    self.mode = Mode::Browse;
+                    self.leave_profile_form(&form);
                 } else {
                     self.apply_profile(form);
                 }
@@ -1558,9 +1592,19 @@ impl KeynookScreen {
         self.mode = Mode::Profile(form);
     }
 
+    /// Back where the switch dialog was opened from.
+    fn leave_profile_form(&mut self, form: &ProfileForm) {
+        if form.from_page {
+            self.open_profiles();
+        } else {
+            self.mode = Mode::Browse;
+        }
+    }
+
     fn apply_profile(&mut self, form: ProfileForm) {
-        self.mode = Mode::Browse;
-        let choices = self.profile_view.choices();
+        self.leave_profile_form(&form);
+        let page = self.mode.clone();
+        let choices = self.profile_choices();
         let profile = form
             .pick
             .checked_sub(1)
@@ -1576,6 +1620,11 @@ impl KeynookScreen {
         match switch(profile, reach) {
             Ok(message) => {
                 self.reload(None);
+                if form.from_page {
+                    self.open_profiles();
+                } else {
+                    self.mode = page;
+                }
                 self.say(message, Tone::Done);
             }
             Err(error) => self.fail(error),
@@ -1591,7 +1640,11 @@ impl KeynookScreen {
         };
         let mut commands = vec![
             command("Add a key", "a", Key::Character('a')),
-            command("Switch profile", "P", Key::Character('P')),
+            command(
+                "Profiles: switch, make, rename, delete",
+                "p",
+                Key::Character('p'),
+            ),
             command(
                 if self.shown_values.is_none() {
                     "Show every value"
@@ -1603,7 +1656,11 @@ impl KeynookScreen {
             ),
             command("Import keys from a file", "i", Key::Character('i')),
             command("Export keys to a file", "x", Key::Character('x')),
-            command("Publish keys to apps", "p", Key::Character('p')),
+            PaletteCommand {
+                title: "Publish keys to apps".into(),
+                label: String::new(),
+                run: PaletteRun::Publish,
+            },
             command("Run the checks", "c", Key::Character('c')),
             command("Settings", ",", Key::Character(',')),
             command("Keys and mouse", "?", Key::Character('?')),
@@ -1641,6 +1698,7 @@ impl KeynookScreen {
                 };
                 match command.run.clone() {
                     PaletteRun::Key(key) => return self.browse(key),
+                    PaletteRun::Publish => self.publish(),
                     PaletteRun::Copy(name) => {
                         self.filter.clear();
                         if let Some(index) = self.index_of(&name) {
@@ -1805,7 +1863,7 @@ impl KeynookScreen {
             self.mode = Mode::Settings(state, row);
             return;
         }
-        let Some(change) = row.change(choice) else {
+        let Some(change) = row.change(choice, &state) else {
             self.mode = Mode::Settings(state, row);
             return;
         };

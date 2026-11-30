@@ -93,6 +93,12 @@ impl InitProject {
         }
         std::fs::write(&file, ProjectFile::starter(&names, &profiles))
             .map_err(|e| KeynookError::new(format!("Couldn't write {}: {e}", file.display())))?;
+        // Profiles the file names are yours to fill, so make the ones you don't have yet.
+        let book = context.vault.profile_book()?;
+        for profile in profiles.iter().filter(|p| !book.has(p)) {
+            context.vault.create_profile(profile)?;
+            terminal::say(&format!("Made the profile {profile}."));
+        }
         let Some(project) = Project::find(&current_directory()) else {
             return Ok(());
         };
@@ -148,8 +154,9 @@ impl Deny {
 
 /// Show or switch the profile, like dev or prod, for the project here.
 ///
-/// With prod on, NAME_PROD fills NAME when you have one, else NAME does. Terminals in the folder
-/// switch at their next command.
+/// With prod on, the key you put in prod for NAME fills it when there is one, else NAME does.
+/// Terminals in the folder switch at their next command. Make and rename profiles, and put keys
+/// in them, with keynook profiles.
 ///
 /// --here switches only the terminal you type it in, so two terminals in one project can run dev
 /// and prod side by side; --here --reset hands it back to the folder's profile. For one command,
@@ -262,6 +269,15 @@ impl ProfileCommand {
         } else {
             self.name.as_deref().map(Profile::new).transpose()?
         };
+        if let Some(profile) = &profile
+            && !context.vault.profile_book()?.has(profile)
+        {
+            return Err(KeynookError::with_hint(
+                format!("There's no profile called {profile}."),
+                format!("Make it with: keynook profiles new {profile}"),
+            )
+            .into());
+        }
         preferences.profile = profile.as_ref().map(|p| p.name().to_owned());
         store.save(&preferences)?;
         let results = context.vault.publish_all()?;
@@ -278,8 +294,7 @@ impl ProfileCommand {
                 ));
                 if !print_overrides(context, profile) {
                     terminal::dim(&format!(
-                        "No key ends in {} yet. Add one with: keynook add NAME --profile {profile}",
-                        profile.suffix()
+                        "No key is in {profile} yet. Add one with: keynook add NAME --profile {profile}"
                     ));
                 }
             }
@@ -369,9 +384,11 @@ impl ProfileCommand {
 fn print_overrides(context: &Context, profile: &Profile) -> bool {
     let entries = context.vault.entries().unwrap_or_default();
     let for_apps = context.vault.app_overrides(&entries);
-    let mut filled: Vec<_> = entries
-        .iter()
-        .filter_map(|e| profile.base(&e.name).map(|base| (base, e.name.clone())))
+    let book = context.vault.profile_book().unwrap_or_default();
+    let mut filled: Vec<_> = book
+        .members_of(profile)
+        .filter(|m| entries.iter().any(|e| e.name == m.key))
+        .map(|m| (m.fills.clone(), m.key.clone()))
         .collect();
     filled.sort();
     let width = filled

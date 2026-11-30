@@ -124,3 +124,27 @@ pub fn from_event(event: crossterm::event::Event) -> Option<Key> {
         _ => None,
     }
 }
+
+/// The keys the hints name, in the words this system's keyboards print on them: control and
+/// option on a Mac, Ctrl and Alt elsewhere.
+pub mod labels {
+    #[cfg(target_os = "macos")]
+    mod words {
+        pub const COMMANDS: &str = "control k";
+        pub const ADD: &str = "control s";
+        pub const START_END: &str = "control a  control e";
+        pub const DELETE_TO_START: &str = "control u";
+        pub const WORD: &str = "option ← →";
+        pub const DELETE_WORD: &str = "control w  option delete";
+    }
+    #[cfg(not(target_os = "macos"))]
+    mod words {
+        pub const COMMANDS: &str = "ctrl k";
+        pub const ADD: &str = "ctrl s";
+        pub const START_END: &str = "ctrl a  ctrl e";
+        pub const DELETE_TO_START: &str = "ctrl u";
+        pub const WORD: &str = "alt ← →";
+        pub const DELETE_WORD: &str = "ctrl w  alt backspace";
+    }
+    pub use words::*;
+}

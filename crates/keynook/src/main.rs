@@ -8,6 +8,7 @@ mod input;
 mod keys;
 mod lifecycle;
 mod profile;
+mod profiles_cmd;
 mod projects;
 mod setup;
 mod terminal;
@@ -65,6 +66,7 @@ const GROUPS: &str = "\x1b[1;4mKeys:\x1b[0m
   allow     Let the .keynook here give its names to terminals and keynook run.
   deny      Stop the .keynook here from giving its names to terminals.
   profile   Show or switch the profile, like dev or prod.
+  profiles  Make, rename and delete profiles, and choose the keys in each.
 
 \x1b[1;4mSetup:\x1b[0m
   setup     Connect Keynook to your terminals and to apps.
@@ -89,7 +91,7 @@ const GROUPS: &str = "\x1b[1;4mKeys:\x1b[0m
 ///             (macOS and Linux).
 ///   Commands  keynook run -- <command> starts one command with them.
 ///   Projects  a .keynook file lists the names a project reads; keynook allow loads them in its
-///             folder, and keynook profile prod fills NAME from NAME_PROD.
+///             folder, and keynook profile prod fills NAME from the key you put in prod.
 ///
 /// A key's scope narrows that: keynook scope NAME shells keeps it out of apps, and keynook scope
 /// NAME on-demand gives it only to commands that name it.
@@ -133,6 +135,7 @@ enum Command {
     Allow(projects::Allow),
     Deny(projects::Deny),
     Profile(projects::ProfileCommand),
+    Profiles(profiles_cmd::ProfilesCommand),
     Setup(setup::Setup),
     Init(setup::Init),
     Agent(setup::Agent),
@@ -167,6 +170,7 @@ impl Command {
             | Self::Import(_) => true,
             Self::Profile(_) | Self::Allow(_) | Self::Deny(_) | Self::Ui(_) => true,
             Self::Project(project) => project.changes_keys(),
+            Self::Profiles(profiles) => profiles.changes_keys(),
             _ => false,
         }
     }
@@ -188,6 +192,7 @@ impl Command {
             Self::Allow(c) => c.run(),
             Self::Deny(c) => c.run(),
             Self::Profile(c) => c.run(),
+            Self::Profiles(c) => c.run(),
             Self::Setup(c) => c.run(),
             Self::Init(c) => c.run(),
             Self::Agent(c) => c.run(),

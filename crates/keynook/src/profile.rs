@@ -189,6 +189,7 @@ impl ActiveProfile {
             profile.clone(),
             self.file.as_ref(),
             &vault.names()?,
+            &vault.profile_book()?,
         )))
     }
 
@@ -283,7 +284,12 @@ pub fn describe_project(
         "Profile {} ({reason}{others})",
         out(profile.name(), Style::Bold)
     );
-    let resolution = Resolution::new(profile.clone(), Some(&file), &context.vault.names()?);
+    let resolution = Resolution::new(
+        profile.clone(),
+        Some(&file),
+        &context.vault.names()?,
+        &context.vault.profile_book()?,
+    );
     if resolution.entries.is_empty() {
         println!(
             "{}",

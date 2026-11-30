@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::apps_profile::OverrideLog;
 use crate::error::{KeynookError, Result};
+use crate::profile_book::{ProfileBook, ProfileStore};
 use crate::project::Profile;
 use crate::registry::{Entry, Registry};
 use crate::{KeyName, KeyScope, SecretValue, ValueHint};
@@ -133,6 +134,8 @@ pub struct Vault {
     pub profile: ProfileSource,
     /// Where the names a profile gave apps are remembered; none keeps no record.
     pub override_log: Option<OverrideLog>,
+    /// The profiles the person keeps and the keys in each, next to the registry.
+    pub profiles: ProfileStore,
 }
 
 impl Vault {
@@ -141,13 +144,127 @@ impl Vault {
         store: Arc<dyn SecretStore>,
         session: Option<Arc<dyn SessionEnvironment>>,
     ) -> Self {
+        let directory = registry
+            .file
+            .parent()
+            .unwrap_or(std::path::Path::new("."))
+            .to_owned();
         Self {
             registry,
             store,
             session,
             profile: Arc::new(|| None),
             override_log: None,
+            profiles: ProfileStore::new(&directory),
         }
+    }
+
+    /// The profiles and the keys in each. Before the first change, keys that already filled a
+    /// name by their suffix count as in it; the next change saves that, once.
+    pub fn profile_book(&self) -> Result<ProfileBook> {
+        let extra: Vec<Profile> = (self.profile)().into_iter().collect();
+        self.profiles.load(|| self.names(), &extra)
+    }
+
+    /// Changes the profiles, then gives apps the values the profile on now picks.
+    pub fn change_profiles<T>(
+        &self,
+        change: impl FnOnce(&mut ProfileBook) -> Result<T>,
+    ) -> Result<T> {
+        let extra: Vec<Profile> = (self.profile)().into_iter().collect();
+        let output = self.profiles.update(|| self.names(), &extra, change)?;
+        self.republish_profile();
+        Ok(output)
+    }
+
+    /// Changes the profiles without publishing, for a change that publishes anyway.
+    fn edit_profiles(&self, change: impl FnOnce(&mut ProfileBook) -> Result<()>) -> Result<()> {
+        let extra: Vec<Profile> = (self.profile)().into_iter().collect();
+        self.profiles.update(|| self.names(), &extra, change)
+    }
+
+    /// Saves the starting profiles before a key arrives, so a new key never joins one by its
+    /// name.
+    fn keep_profiles(&self) -> Result<()> {
+        if self.profiles.file.exists() {
+            return Ok(());
+        }
+        let extra: Vec<Profile> = (self.profile)().into_iter().collect();
+        self.profiles.update(|| self.names(), &extra, |_| Ok(()))
+    }
+
+    /// Makes a profile with no keys in it yet.
+    pub fn create_profile(&self, profile: &Profile) -> Result<()> {
+        self.change_profiles(|book| book.create(profile))
+    }
+
+    /// Renames a profile, keeping its keys in it. A key named the old way, NAME_OLD, becomes
+    /// NAME_NEW when that name is free. Returns the keys it renamed.
+    pub fn rename_profile(&self, old: &Profile, new: &Profile) -> Result<Vec<(KeyName, KeyName)>> {
+        let members = self.change_profiles(|book| {
+            book.rename(old, new)?;
+            Ok(book.members_of(new).cloned().collect::<Vec<_>>())
+        })?;
+        let registered = self.names()?;
+        let mut renamed = Vec::new();
+        for member in members {
+            let (Some(was), Some(now)) = (old.variant(&member.fills), new.variant(&member.fills))
+            else {
+                continue;
+            };
+            if member.key == was && !registered.contains(&now) && self.rename(&was, &now).is_ok() {
+                renamed.push((was, now));
+            }
+        }
+        Ok(renamed)
+    }
+
+    /// Deletes a profile. Its keys stay, as keys of their own; returns them.
+    pub fn delete_profile(&self, profile: &Profile) -> Result<Vec<KeyName>> {
+        self.change_profiles(|book| book.delete(profile))
+    }
+
+    /// Makes a stored key `profile`'s value of `fills`.
+    pub fn put_in_profile(&self, key: &KeyName, fills: &KeyName, profile: &Profile) -> Result<()> {
+        self.require_registered(key)?;
+        self.change_profiles(|book| book.put(key, fills, profile))
+    }
+
+    /// Takes a key out of its profile; it stays, as a key of its own. Returns whether it was in
+    /// one.
+    pub fn take_from_profile(&self, key: &KeyName) -> Result<bool> {
+        self.change_profiles(|book| Ok(book.take(key)))
+    }
+
+    /// Stores a new key as `profile`'s value of `fills`, as FILLS_PROFILE, making the profile
+    /// when there's none of that name. Returns the key's name.
+    pub fn add_to_profile(
+        &self,
+        fills: &KeyName,
+        profile: &Profile,
+        value: &SecretValue,
+        scope: KeyScope,
+    ) -> Result<(KeyName, Publication)> {
+        let key = profile.variant(fills).ok_or_else(|| {
+            KeynookError::new(format!(
+                "{fills}{} isn't a name Keynook can store.",
+                profile.suffix()
+            ))
+        })?;
+        if let Some(other) = self.profile_book()?.key_for(fills, profile) {
+            return Err(KeynookError::with_hint(
+                format!("{other} already fills {fills} in {profile}."),
+                format!("Change its value with: keynook set {other}"),
+            ));
+        }
+        let publication = self.add(&key, value, scope)?;
+        self.change_profiles(|book| {
+            if !book.has(profile) {
+                book.create(profile)?;
+            }
+            book.put(&key, fills, profile)
+        })?;
+        Ok((key, publication))
     }
 
     pub fn with_profile(
@@ -168,23 +285,27 @@ impl Vault {
         self.session.is_some()
     }
 
-    /// The names apps get from the profile's keys, each with the key that fills it: every
-    /// `NAME_PROFILE` key fills `NAME`, unless `NAME` is a key of its own kept out of apps.
+    /// The names apps get from the profile's keys, each with the key that fills it: every key
+    /// in the profile fills its name, unless that name is a key of its own kept out of apps.
     pub fn app_overrides(&self, entries: &[Entry]) -> HashMap<KeyName, KeyName> {
         let Some(profile) = (self.profile)() else {
+            return HashMap::new();
+        };
+        let Ok(book) = self.profile_book() else {
             return HashMap::new();
         };
         let scopes: HashMap<&KeyName, KeyScope> =
             entries.iter().map(|e| (&e.name, e.scope)).collect();
         let mut overrides = HashMap::new();
-        for entry in entries {
-            let Some(base) = profile.base(&entry.name) else {
-                continue;
-            };
-            if scopes.get(&base).is_some_and(|scope| !scope.reaches_apps()) {
+        for member in book.members_of(&profile) {
+            if !scopes.contains_key(&member.key)
+                || scopes
+                    .get(&member.fills)
+                    .is_some_and(|scope| !scope.reaches_apps())
+            {
                 continue;
             }
-            overrides.insert(base, entry.name.clone());
+            overrides.insert(member.fills.clone(), member.key.clone());
         }
         overrides
     }
@@ -255,6 +376,7 @@ impl Vault {
     /// Stores a new key, registers it and, when its scope reaches apps, publishes it.
     pub fn add(&self, name: &KeyName, value: &SecretValue, scope: KeyScope) -> Result<Publication> {
         self.require_unregistered(name)?;
+        self.keep_profiles()?;
         self.store.set_value(value, name)?;
         self.registry.update(|entries| {
             if !entries.iter().any(|e| &e.name == name) {
@@ -299,6 +421,10 @@ impl Vault {
             entries.retain(|e| &e.name != name);
             Ok(())
         })?;
+        self.edit_profiles(|book| {
+            book.take(name);
+            Ok(())
+        })?;
         let session = self.withdraw(name);
         self.republish_profile();
         Ok(Removal { had_value, session })
@@ -309,6 +435,7 @@ impl Vault {
         let value = self.value(old)?;
         let scope = self.scope(old)?;
         self.require_unregistered(new)?;
+        self.keep_profiles()?;
         self.store.set_value(&value, new)?;
         self.registry.update(|entries| {
             if let Some(entry) = entries.iter_mut().find(|e| &e.name == old) {
@@ -319,6 +446,10 @@ impl Vault {
             Ok(())
         })?;
         self.store.remove_value(old)?;
+        self.edit_profiles(|book| {
+            book.renamed_key(old, new);
+            Ok(())
+        })?;
         let publication = match self.withdraw(old) {
             Publication::Failed(error) => Publication::Failed(error),
             _ => self.reconcile(new, &value, scope),

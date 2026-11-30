@@ -6,6 +6,7 @@ pub mod key;
 pub mod list_items;
 pub mod palette;
 pub mod panel;
+pub mod profiles_page;
 pub mod rows;
 pub mod screen;
 pub mod settings;

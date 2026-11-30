@@ -1,6 +1,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use keynook_core::KeyName;
+use keynook_core::profile_book::ProfileBook;
 use keynook_core::project::Profile;
 
 use crate::rows::KeyRow;
@@ -33,15 +34,6 @@ pub struct ProfileView {
 }
 
 impl ProfileView {
-    /// The profiles to offer: the project's, or dev and prod.
-    pub fn choices(&self) -> Vec<Profile> {
-        if self.profiles.is_empty() {
-            vec![Profile::dev(), Profile::prod()]
-        } else {
-            self.profiles.clone()
-        }
-    }
-
     /// Where the profile was chosen, in a few words for the header.
     pub fn source_words(&self) -> &'static str {
         match self.source {
@@ -70,10 +62,11 @@ pub enum ListItem {
     Key { row: KeyRow, has_profiles: bool },
     /// A name with profile keys but no key of its own, like DATABASE_URL over DATABASE_URL_DEV.
     Group(KeyName),
-    /// NAME_DEV under NAME; `last` draws the tree's corner.
+    /// A profile's key under the name it fills; `last` draws the tree's corner.
     Variant {
         row: KeyRow,
         profile: Profile,
+        fills: KeyName,
         last: bool,
     },
 }
@@ -100,36 +93,34 @@ impl ListItem {
         match self {
             Self::Key { row, has_profiles } => has_profiles.then(|| row.name.clone()),
             Self::Group(name) => Some(name.clone()),
-            Self::Variant { row, profile, .. } => profile.base(&row.name),
+            Self::Variant { fills, .. } => Some(fills.clone()),
         }
     }
 }
 
-/// Puts each NAME_PROFILE key under NAME, in the order the first of them appears. `profiles`
-/// are the suffixes that count; `folded` names show without their profile keys; `matching`
-/// keeps names that contain it, with every key of a group that has one.
+/// Puts each key that's in a profile under the name it fills, in the order the first of them
+/// appears; a key in no profile stands alone, whatever it ends in. `folded` names show without
+/// their profile keys; `matching` keeps names that contain it, with every key of a group that
+/// has one.
 pub fn list_items(
     rows: &[KeyRow],
-    profiles: &[Profile],
+    book: &ProfileBook,
     folded: &BTreeSet<KeyName>,
     matching: &str,
 ) -> Vec<ListItem> {
     let mut variants: HashMap<KeyName, Vec<(KeyRow, Profile)>> = HashMap::new();
     let mut base_of: HashMap<KeyName, KeyName> = HashMap::new();
     for row in rows {
-        for profile in profiles {
-            if let Some(base) = profile.base(&row.name) {
-                variants
-                    .entry(base.clone())
-                    .or_default()
-                    .push((row.clone(), profile.clone()));
-                base_of.insert(row.name.clone(), base);
-                break;
-            }
+        if let Some(member) = book.member(&row.name) {
+            variants
+                .entry(member.fills.clone())
+                .or_default()
+                .push((row.clone(), member.profile.clone()));
+            base_of.insert(row.name.clone(), member.fills.clone());
         }
     }
     let by_name: HashMap<&KeyName, &KeyRow> = rows.iter().map(|r| (&r.name, r)).collect();
-    let order: Vec<&str> = profiles.iter().map(Profile::name).collect();
+    let order: Vec<&str> = book.profiles.iter().map(Profile::name).collect();
     let text = matching.to_lowercase();
     let matches = |name: &KeyName| text.is_empty() || name.as_str().to_lowercase().contains(&text);
     let mut items = Vec::new();
@@ -165,6 +156,7 @@ pub fn list_items(
             items.push(ListItem::Variant {
                 row,
                 profile,
+                fills: base.clone(),
                 last: index == count - 1,
             });
         }

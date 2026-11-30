@@ -18,6 +18,7 @@ pub mod plain_text_scan;
 pub mod platform;
 pub mod preferences;
 mod private_files;
+pub mod profile_book;
 pub mod project;
 pub mod quoting;
 pub mod registry;

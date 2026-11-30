@@ -6,7 +6,7 @@ use keynook_core::doctor::{DoctorCheck, Level};
 use keynook_core::preferences::Accent;
 use keynook_core::project::Profile;
 
-use crate::key::Key;
+use crate::key::{Key, labels};
 use crate::list_items::{ListItem, ProfileReach, ProfileSource, list_items};
 use crate::panel::{Click, Drawn, Frame, Panel, Pointer, Target};
 use crate::rows::{scope_label, scope_meaning, scope_symbol};
@@ -21,8 +21,11 @@ type Marks = Vec<(Range<usize>, Click)>;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProfileChange {
     pub name: KeyName,
+    /// The profile whose key fills it now and after the switch, or "itself".
     pub from: String,
     pub to: String,
+    /// Whether the switch makes prod's key fill it, drawn as a warning.
+    pub to_prod: bool,
 }
 
 fn strip(line: Line, marks: Marks) -> Drawn {
@@ -40,14 +43,14 @@ fn strip(line: Line, marks: Marks) -> Drawn {
     }
 }
 
-fn hint_line(error: Option<&str>, hint: &str) -> Line {
+pub(crate) fn hint_line(error: Option<&str>, hint: &str) -> Line {
     match error {
         Some(error) => Line::text(format!("× {error}"), Style::BAD),
         None => Line::text(hint, Style::QUIET),
     }
 }
 
-fn secondary(focused: bool) -> Style {
+pub(crate) fn secondary(focused: bool) -> Style {
     if focused {
         Style::FOCUSED | Style::STRONG
     } else {
@@ -55,7 +58,7 @@ fn secondary(focused: bool) -> Style {
     }
 }
 
-fn primary(focused: bool) -> Style {
+pub(crate) fn primary(focused: bool) -> Style {
     if focused {
         Style::ACCENT | Style::FOCUSED | Style::STRONG
     } else {
@@ -63,7 +66,7 @@ fn primary(focused: bool) -> Style {
     }
 }
 
-fn danger(focused: bool) -> Style {
+pub(crate) fn danger(focused: bool) -> Style {
     if focused {
         Style::BAD | Style::FOCUSED | Style::STRONG
     } else {
@@ -71,7 +74,7 @@ fn danger(focused: bool) -> Style {
     }
 }
 
-fn chip_style(profile: &Profile) -> Style {
+pub(crate) fn chip_style(profile: &Profile) -> Style {
     if *profile == Profile::prod() {
         Style::CHIP | Style::WARN | Style::STRONG
     } else {
@@ -99,6 +102,18 @@ impl KeynookScreen {
     /// one gives them up to keep keys in view.
     pub fn is_tall(height: usize) -> bool {
         height >= 12
+    }
+
+    /// The Profiles page takes the panels' place, and stays behind the dialogs it opens.
+    pub fn shows_profiles_page(&self) -> bool {
+        match &self.mode {
+            Mode::Profiles(_)
+            | Mode::ProfileName(..)
+            | Mode::DeleteProfile(..)
+            | Mode::PutKey(_) => true,
+            Mode::Profile(form) => form.from_page,
+            _ => false,
+        }
     }
 
     /// Settings take the panels' place, and stay behind the dialogs they open.
@@ -129,6 +144,12 @@ impl KeynookScreen {
         frame.overlay(strip(header, marks), 0, 0);
         let page = if self.shows_settings_page() {
             self.settings_page(width, rows - 2)
+        } else if self.shows_profiles_page() {
+            let cursor = match self.mode {
+                Mode::Profiles(cursor) => cursor,
+                _ => usize::MAX,
+            };
+            Some(self.profiles_page(width, cursor))
         } else {
             None
         };
@@ -270,7 +291,7 @@ impl KeynookScreen {
                         Style::CHIP | Style::ACCENT | Style::STRONG
                     },
                 );
-                marks.push((start..line.width(), Click::Key(Key::Character('P'))));
+                marks.push((start..line.width(), Click::Key(Key::Character('p'))));
                 line.add(
                     format!(" {}", self.profile_view.source_words()),
                     if prod { Style::BAD } else { Style::QUIET },
@@ -359,7 +380,7 @@ impl KeynookScreen {
                             },
                             Some(Key::Tab),
                         ),
-                        ("P", "profile", ch('P')),
+                        ("p", "profiles", ch('p')),
                         ("a", "add", ch('a')),
                         ("e", "edit", ch('e')),
                         ("s", "where", ch('s')),
@@ -370,7 +391,7 @@ impl KeynookScreen {
                     if self.selected_item().and_then(|i| i.base()).is_some() {
                         hints.push(("← →", "fold", None));
                     }
-                    pinned = vec![("ctrl k", "commands", Some(Key::Control('k')))];
+                    pinned = vec![(labels::COMMANDS, "commands", Some(Key::Control('k')))];
                     hints
                 };
                 pinned.extend([("?", "help", ch('?')), ("q", "quit", ch('q'))]);
@@ -387,13 +408,13 @@ impl KeynookScreen {
                     AddPart::Name | AddPart::Value => vec![
                         ("⏎", "next", Some(Key::Enter)),
                         ("tab", "next field", Some(Key::Tab)),
-                        ("ctrl s", "add", Some(Key::Control('s'))),
+                        (labels::ADD, "add", Some(Key::Control('s'))),
                         cancel,
                     ],
                     AddPart::Scope | AddPart::Profile => vec![
                         ("← →", "choose", None),
                         ("⏎", "next", Some(Key::Enter)),
-                        ("ctrl s", "add", Some(Key::Control('s'))),
+                        (labels::ADD, "add", Some(Key::Control('s'))),
                         cancel,
                     ],
                     AddPart::Cancel | AddPart::Add => vec![
@@ -484,6 +505,10 @@ impl KeynookScreen {
             ],
             Mode::ExportFile(..) => vec![("⏎", "export", Some(Key::Enter)), cancel],
             Mode::Checks(_) | Mode::Help => vec![close],
+            Mode::Profiles(_)
+            | Mode::ProfileName(..)
+            | Mode::DeleteProfile(..)
+            | Mode::PutKey(_) => self.profile_hints().unwrap_or_default(),
         };
         fn measure(hints: &[Hint]) -> usize {
             if hints.is_empty() {
@@ -608,9 +633,15 @@ impl KeynookScreen {
         } else {
             14.max((longest_value + 2).min(inner.saturating_sub(22) / 2))
         };
+        // A profile's key under its name takes the tree, the profile and then the key's name.
         let longest = items
             .iter()
-            .map(|i| i.name().as_str().chars().count())
+            .map(|i| match i {
+                ListItem::Variant { row, profile, .. } => {
+                    5 + profile.name().chars().count() + 2 + row.name.as_str().chars().count()
+                }
+                _ => i.name().as_str().chars().count(),
+            })
             .max()
             .unwrap_or(0);
         let name_width =
@@ -636,7 +667,6 @@ impl KeynookScreen {
             return panel;
         }
         let room = Self::list_height(height + 2, with_status);
-        let profiles = self.grouping_profiles();
         for (index, item) in items.iter().enumerate().skip(self.scroll).take(room) {
             let is_selected = index == self.cursor;
             let mut line = Line::new();
@@ -682,11 +712,15 @@ impl KeynookScreen {
                         .extend(self.highlighted(&fit(name.as_str(), name_width - 1)).spans);
                     name_spans = start..line.spans.len();
                 }
-                ListItem::Variant { profile, last, .. } => {
+                ListItem::Variant {
+                    row, profile, last, ..
+                } => {
                     line.add(" ", Style::NONE);
                     line.add(if *last { "└─ " } else { "├─ " }, Style::LINE);
-                    line.add(format!(" {} ", profile.name()), chip_style(profile));
-                    line.add(format!(" {}", profile.suffix()), Style::QUIET);
+                    let chip = format!(" {} ", profile.name());
+                    let room = name_width.saturating_sub(5 + chip.chars().count());
+                    line.add(chip, chip_style(profile));
+                    line.add(format!(" {}", fit(row.name.as_str(), room)), Style::QUIET);
                 }
             }
             line.pad(value_column);
@@ -695,11 +729,7 @@ impl KeynookScreen {
                     let count = self
                         .rows
                         .iter()
-                        .filter(|r| {
-                            profiles
-                                .iter()
-                                .any(|p| p.base(&r.name).as_ref() == Some(name))
-                        })
+                        .filter(|r| self.book.member(&r.name).is_some_and(|m| &m.fills == name))
                         .count();
                     line.add(format!("{count} profiles"), Style::QUIET);
                 } else if let Some(row) = item.row() {
@@ -1024,7 +1054,7 @@ impl KeynookScreen {
                     panel.mark(start..line.width(), Click::Part(row.index()));
                 } else {
                     let chosen = row.choice(&state);
-                    for (index, choice) in row.choices().iter().enumerate() {
+                    for (index, choice) in row.choices(&state).iter().enumerate() {
                         let start = line.width();
                         // The colour choices show their own colour.
                         if row == SettingsRow::Accent {
@@ -1193,7 +1223,10 @@ impl KeynookScreen {
         };
         let store = self.store();
         let panel = match &self.mode {
-            Mode::Browse | Mode::Search | Mode::Settings(..) => return None,
+            Mode::Browse | Mode::Search | Mode::Settings(..) | Mode::Profiles(_) => return None,
+            Mode::ProfileName(..) | Mode::DeleteProfile(..) | Mode::PutKey(_) => {
+                self.profile_dialog(dialog_width)?
+            }
             Mode::Add(form) => {
                 use crate::screen::AddPart;
                 let mut panel = dialog("Add a key", false, None);
@@ -1261,12 +1294,7 @@ impl KeynookScreen {
                     on_profile,
                 );
                 let mut choices = vec!["none".to_owned()];
-                choices.extend(
-                    self.profile_view
-                        .choices()
-                        .iter()
-                        .map(|p| p.name().to_owned()),
-                );
+                choices.extend(self.profile_choices().iter().map(|p| p.name().to_owned()));
                 self.segments(
                     &choices,
                     form.profile,
@@ -1789,7 +1817,7 @@ impl KeynookScreen {
                 panel.push(Line::new());
                 let on_pick = form.focus == ProfilePart::Pick;
                 panel.add(heading("Profile", on_pick), None, on_pick);
-                let choices = self.profile_view.choices();
+                let choices = self.profile_choices();
                 let mut names = vec!["none".to_owned()];
                 names.extend(choices.iter().map(|p| p.name().to_owned()));
                 self.segments(&names, form.pick, on_pick, 0, &mut panel, on_pick);
@@ -1853,7 +1881,7 @@ impl KeynookScreen {
                     line.pad(inner - 20);
                     line.add(change.from.clone(), Style::QUIET);
                     line.add(" → ", Style::QUIET);
-                    let style = if change.to == Profile::prod().suffix() {
+                    let style = if change.to_prod {
                         Style::WARN | Style::STRONG
                     } else {
                         Style::STRONG
@@ -1928,12 +1956,7 @@ impl KeynookScreen {
     /// The names whose key changes when `profile` is on instead of the one on now.
     pub fn profile_changes(&self, profile: Option<&Profile>) -> Vec<ProfileChange> {
         let mut bases: Vec<KeyName> = Vec::new();
-        for item in list_items(
-            &self.rows,
-            &self.grouping_profiles(),
-            &Default::default(),
-            "",
-        ) {
+        for item in list_items(&self.rows, &self.book, &Default::default(), "") {
             if let Some(base) = item.base()
                 && !bases.contains(&base)
             {
@@ -1945,21 +1968,22 @@ impl KeynookScreen {
             .filter_map(|base| {
                 let now = self.profile_in_use(&base);
                 let next = profile.and_then(|candidate| {
-                    let name = candidate.variant(&base)?;
+                    let key = self.book.key_for(&base, candidate)?;
                     self.rows
                         .iter()
-                        .any(|r| r.name == name)
+                        .any(|r| &r.name == key)
                         .then(|| candidate.clone())
                 });
                 if now == next {
                     return None;
                 }
-                let suffix =
-                    |p: Option<Profile>| p.map_or_else(|| "itself".to_owned(), |p| p.suffix());
+                let key =
+                    |p: Option<Profile>| p.map_or_else(|| "itself".to_owned(), |p| p.to_string());
                 Some(ProfileChange {
+                    to_prod: next.as_ref() == Some(&Profile::prod()),
+                    from: key(now),
+                    to: key(next),
                     name: base,
-                    from: suffix(now),
-                    to: suffix(next),
                 })
             })
             .collect()
@@ -2034,13 +2058,12 @@ fn help_body(width: usize, gives_apps: bool) -> Vec<Line> {
     let mut every = vec![
         ("↑ ↓  j k", "move"),
         ("/", "search"),
-        ("ctrl k", "every command"),
+        (labels::COMMANDS, "every command"),
         ("tab", "show or hide every value"),
-        ("P", "switch the profile"),
+        ("p", "profiles: switch, make, rename, delete"),
         ("a", "add a key"),
         ("i", "import .env, .json or .csv"),
         ("x", "export to a file"),
-        ("p", "publish to apps"),
         ("c", "run the checks"),
         (",", "settings"),
         ("esc", "go back"),
@@ -2055,11 +2078,11 @@ fn help_body(width: usize, gives_apps: bool) -> Vec<Line> {
         vec![
             ("tab  ⏎", "next part"),
             ("← →", "choose an option or a button"),
-            ("ctrl s", "add the key from any part"),
-            ("alt ← →", "move by word"),
-            ("ctrl a  ctrl e", "go to the start or end"),
-            ("ctrl w  alt ⌫", "delete a word"),
-            ("ctrl u", "delete to the start"),
+            (labels::ADD, "add the key from any part"),
+            (labels::WORD, "move by word"),
+            (labels::START_END, "go to the start or end"),
+            (labels::DELETE_WORD, "delete a word"),
+            (labels::DELETE_TO_START, "delete to the start"),
         ],
     );
     let mouse: Group = (

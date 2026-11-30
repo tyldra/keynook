@@ -15,7 +15,7 @@ use keynook_core::preferences::Accent;
 use keynook_core::project::Profile;
 use keynook_core::registry::Registry;
 use keynook_core::{KeyName, KeyScope, KeynookError, SecretValue, Vault};
-use keynook_tui::key::{self, Key, Mouse, MouseAction};
+use keynook_tui::key::{self, Key, Mouse, MouseAction, labels};
 use keynook_tui::palette::Rgb;
 use keynook_tui::panel::{Caret, Click};
 use keynook_tui::style::{Line, Style};
@@ -391,6 +391,20 @@ impl Fixture {
         let mut screen = KeynookScreen::new(services);
         screen.reload(None);
         screen
+    }
+
+    /// Adds each as a profile's value of a name, as keynook add NAME --profile does.
+    fn add_profile_keys(&self, keys: &[(&str, &str)]) {
+        for (fills, profile) in keys {
+            self.vault
+                .add_to_profile(
+                    &name(fills),
+                    &Profile::new(profile).unwrap(),
+                    &secret(&format!("value-of-{fills}-{profile}")),
+                    KeyScope::Everywhere,
+                )
+                .unwrap();
+        }
     }
 
     fn add_keys(&self, names: &[&str]) {
@@ -1312,13 +1326,15 @@ fn never_draws_wider_or_taller_than_the_window() {
 #[test]
 fn profile_keys_sit_under_their_name_with_the_one_in_use_marked() {
     let f = fixture();
-    f.add_keys(&[
-        "STRIPE_KEY",
-        "STRIPE_KEY_DEV",
-        "STRIPE_KEY_PROD",
-        "DATABASE_URL_DEV",
-        "DATABASE_URL_PROD",
+    f.add_keys(&["STRIPE_KEY"]);
+    f.add_profile_keys(&[
+        ("STRIPE_KEY", "dev"),
+        ("STRIPE_KEY", "prod"),
+        ("DATABASE_URL", "dev"),
+        ("DATABASE_URL", "prod"),
     ]);
+    // Ending in _DEV puts nothing in dev: this key stands alone.
+    f.add_keys(&["API_KEY_21ST_DEV"]);
     let mut screen = f.profile_screen(demo_shop(), &Switches::default());
     let shown = text(&mut screen);
     let lines: Vec<&str> = shown.split('\n').collect();
@@ -1326,19 +1342,31 @@ fn profile_keys_sit_under_their_name_with_the_one_in_use_marked() {
         .iter()
         .position(|l| l.contains("▾STRIPE_KEY "))
         .unwrap();
-    assert!(lines[stripe + 1].contains("├─  dev  _DEV") && lines[stripe + 1].contains("◆ in use"));
-    assert!(lines[stripe + 2].contains("└─  prod  _PROD") && !lines[stripe + 2].contains("in use"));
+    assert!(
+        lines[stripe + 1].contains("├─  dev  STRIPE_KEY_DEV")
+            && lines[stripe + 1].contains("◆ in use")
+    );
+    assert!(
+        lines[stripe + 2].contains("└─  prod  STRIPE_KEY_PROD")
+            && !lines[stripe + 2].contains("in use")
+    );
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("   API_KEY_21ST_DEV ") && !l.contains("─"))
+    );
+    assert!(!shown.contains("API_KEY_21ST "));
     // A name with only profile keys still heads them.
     assert!(
         lines
             .iter()
             .any(|l| l.contains("▾DATABASE_URL ") && l.contains("2 profiles"))
     );
-    // Left folds a name's profile keys away; right brings them back. (80 columns: no detail.)
+    // Left folds a name's profile keys away; right brings them back.
     fn dev_lines(screen: &mut KeynookScreen) -> usize {
         text_at(screen, 80, 30)
             .split('\n')
-            .filter(|l| l.contains("dev  _DEV"))
+            .filter(|l| l.contains("─  dev  "))
             .count()
     }
     press(&mut screen, &[Key::Left]);
@@ -1387,35 +1415,44 @@ fn the_header_names_the_profile_and_prod_tints_it() {
 #[test]
 fn the_profile_dialog_switches_the_folder_or_everywhere() {
     let f = fixture();
-    f.add_keys(&["STRIPE_KEY_DEV", "STRIPE_KEY_PROD"]);
+    f.add_profile_keys(&[("STRIPE_KEY", "dev"), ("STRIPE_KEY", "prod")]);
     let switches = Switches::default();
     let mut screen = f.profile_screen(demo_shop(), &switches);
-    press(&mut screen, &[ch('P')]);
+    // p opens the Profiles page, on dev, the one that's on; enter on prod opens the switch,
+    // which says which names change.
+    press(&mut screen, &[ch('p')]);
     let shown = text(&mut screen);
-    assert!(
-        shown.contains("Profile") && shown.contains("this folder") && shown.contains("everywhere")
-    );
-    // On dev now; right picks prod, and the dialog says which names change.
-    press(&mut screen, &[Key::Right]);
+    assert!(shown.contains("╭─ Profiles") && shown.contains("New profile"));
+    assert!(shown.contains("on this folder · 1 key"));
+    press(&mut screen, &[Key::Down, Key::Down, Key::Enter]);
     let shown = text(&mut screen);
-    assert!(shown.contains("STRIPE_KEY") && shown.contains("_DEV → _PROD"));
+    assert!(shown.contains("this folder") && shown.contains("everywhere"));
+    assert!(shown.contains("STRIPE_KEY") && shown.contains("dev → prod"));
     assert!(shown.contains("Switch to prod"));
     press(&mut screen, &[Key::Enter]);
     assert_eq!(*switches.made.borrow(), ["prod folder"]);
-    assert!(text(&mut screen).contains("Switched."));
-    // Down to Where, right to everywhere, left on the profile to none.
+    let shown = text(&mut screen);
+    assert!(shown.contains("Switched.") && shown.contains("╭─ Profiles"));
+    // Again on prod: up to Where, right to everywhere, up to the profile, left twice to none.
     press(
         &mut screen,
         &[
-            ch('P'),
             Key::Down,
+            Key::Down,
+            Key::Enter,
+            Key::Up,
+            Key::Up,
             Key::Right,
             Key::Up,
+            Key::Left,
             Key::Left,
             Key::Enter,
         ],
     );
     assert_eq!(*switches.made.borrow(), ["prod folder", "none everywhere"]);
+    // Escape goes back to the keys.
+    press(&mut screen, &[Key::Escape]);
+    assert!(text(&mut screen).contains("╭─ Keys"));
 }
 
 #[test]
@@ -1457,13 +1494,13 @@ fn adding_for_a_profile_saves_its_key() {
 #[test]
 fn a_wide_screen_keeps_the_keys_in_one_panel_with_a_sentence_under_them() {
     let f = fixture();
-    f.add_keys(&["DATABASE_URL_DEV", "DATABASE_URL_PROD"]);
+    f.add_profile_keys(&[("DATABASE_URL", "dev"), ("DATABASE_URL", "prod")]);
     let mut screen = f.profile_screen(demo_shop(), &Switches::default());
     let shown = text_at(&mut screen, 160, 30);
     assert!(!shown.contains("╭─ DATABASE_URL ") && !shown.contains("Used by"));
     assert!(shown.contains("DATABASE_URL gets the dev value in this folder."));
-    // Control keys are spelled out, not drawn as ⌃.
-    assert!(shown.contains("ctrl k commands") && !shown.contains('⌃'));
+    // Control keys are spelled out, in the words this system's keyboards use, not drawn as ⌃.
+    assert!(shown.contains(&format!("{} commands", labels::COMMANDS)) && !shown.contains('⌃'));
 }
 
 #[test]
@@ -1539,4 +1576,77 @@ fn the_add_dialog_keeps_its_buttons_in_a_short_window() {
     let mut screen = f.screen();
     press(&mut screen, &[ch('a')]);
     assert!(text_at(&mut screen, 80, 24).contains("Add key"));
+}
+
+#[test]
+fn the_profiles_page_makes_renames_and_deletes_profiles() {
+    let f = fixture();
+    f.add_profile_keys(&[("DB_URL", "dev")]);
+    let mut screen = f.screen();
+    press(&mut screen, &[ch('p')]);
+    let shown = text(&mut screen);
+    assert!(shown.contains("dev") && shown.contains("prod") && shown.contains("New profile"));
+    assert!(shown.contains("DB_URL") && shown.contains("← DB_URL_DEV"));
+    press(&mut screen, &[ch('n')]);
+    type_text(&mut screen, "Staging");
+    press(&mut screen, &[Key::Enter]);
+    assert!(text(&mut screen).contains("Made the profile staging."));
+    let profiles = |f: &Fixture| f.vault.profile_book().unwrap().profiles;
+    assert_eq!(profiles(&f).last().unwrap().name(), "staging");
+    // The cursor sits on the new profile: rename it.
+    press(&mut screen, &[ch('r'), Key::Control('u')]);
+    type_text(&mut screen, "qa");
+    press(&mut screen, &[Key::Enter]);
+    assert_eq!(profiles(&f).last().unwrap().name(), "qa");
+    // A name that's taken is refused in the dialog.
+    press(&mut screen, &[ch('n')]);
+    type_text(&mut screen, "dev");
+    press(&mut screen, &[Key::Enter]);
+    assert!(text(&mut screen).contains("There's already a profile called dev."));
+    press(&mut screen, &[Key::Escape]);
+    // Deleting dev keeps its key, as a key of its own.
+    press(&mut screen, &[Key::Up, Key::Up, Key::Up]);
+    press(&mut screen, &[ch('d')]);
+    assert!(text(&mut screen).contains("Delete the profile dev?"));
+    press(&mut screen, &[ch('y')]);
+    assert!(text(&mut screen).contains("Its key stays, as a key of its own."));
+    assert!(!profiles(&f).contains(&Profile::dev()));
+    assert!(f.vault.is_registered(&name("DB_URL_DEV")).unwrap());
+}
+
+#[test]
+fn a_key_goes_into_a_profile_only_when_put_there() {
+    let f = fixture();
+    f.add_keys(&["API_KEY_21ST_DEV"]);
+    let mut screen = f.screen();
+    assert!(!text(&mut screen).contains("├─"));
+    // On dev, a puts a key in: the name it fills is guessed from the key's ending.
+    press(&mut screen, &[ch('p'), ch('a')]);
+    let shown = text(&mut screen);
+    assert!(shown.contains("Put a key in dev") && shown.contains("API_KEY_21ST_DEV"));
+    press(&mut screen, &[Key::Enter, Key::Enter]);
+    let book = f.vault.profile_book().unwrap();
+    assert_eq!(
+        book.key_for(&name("API_KEY_21ST"), &Profile::dev()),
+        Some(&name("API_KEY_21ST_DEV"))
+    );
+    press(&mut screen, &[Key::Escape]);
+    assert!(text(&mut screen).contains("▾API_KEY_21ST"));
+    // t on the key takes it out again.
+    press(&mut screen, &[ch('p'), Key::Down, ch('t')]);
+    assert!(text(&mut screen).contains("API_KEY_21ST_DEV is a key of its own now"));
+    assert!(f.vault.profile_book().unwrap().members.is_empty());
+}
+
+#[test]
+fn publishing_moved_to_the_command_list() {
+    let f = fixture();
+    f.add_keys(&["A_KEY"]);
+    let mut screen = f.screen();
+    press(&mut screen, &[Key::Control('k')]);
+    type_text(&mut screen, "publish");
+    let shown = text(&mut screen);
+    assert!(shown.contains("Publish keys to apps"));
+    press(&mut screen, &[Key::Enter]);
+    assert!(!text(&mut screen).contains("╭─ Profiles"));
 }

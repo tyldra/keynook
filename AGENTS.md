@@ -120,6 +120,10 @@ Run `./scripts/check.sh` once before saying the work is done.
   a symbol with words. Take quiet tones from the `Style` roles (`QUIET`,
   `LINE`, `FAINT`), which `Palette` mixes from the terminal's colours;
   never hard-code a colour.
+- A key is in a profile only when `ProfileBook` (`profile_book.rs`, saved as
+  `profiles.json`) says so. Never infer membership from a `_DEV`-style ending:
+  the person puts keys in with `add --profile`, `profiles put` or the Profiles
+  page, and `ProfileBook::starting` reads endings once, for existing users.
 - A key goes only where its scope (`KeyScope`) allows. A command that passes
   keys on without `--only` uses `Vault::shell_names`; only `everywhere` keys
   reach the login session.

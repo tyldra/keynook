@@ -138,18 +138,3 @@ fn normalize(path: &Path) -> PathBuf {
 pub fn key_name(raw: &str) -> Result<KeyName, KeynookError> {
     KeyName::new(raw).map_err(|error| KeynookError::new(error.to_string()))
 }
-
-/// NAME, or NAME_PROFILE with a profile: the key that holds that profile's value.
-pub fn profiled_name(raw: &str, profile: Option<&str>) -> Result<KeyName, KeynookError> {
-    let name = key_name(raw)?;
-    let Some(profile) = profile else {
-        return Ok(name);
-    };
-    let chosen = Profile::new(profile)?;
-    chosen.variant(&name).ok_or_else(|| {
-        KeynookError::new(format!(
-            "{name}{} isn't a name Keynook can store.",
-            chosen.suffix()
-        ))
-    })
-}
