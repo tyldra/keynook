@@ -37,7 +37,7 @@ class Keynook < Formula
   # release workflow from the tagged commit; there is nothing to compile.
   def install
     bin.install "keynook"
-    generate_completions_from_executable(bin/"keynook", "--generate-completion-script")
+    generate_completions_from_executable(bin/"keynook", "completions")
   end
 
   def caveats

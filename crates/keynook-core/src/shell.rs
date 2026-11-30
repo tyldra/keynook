@@ -42,10 +42,10 @@ impl Shell {
     pub fn integration(self, executable: &str) -> String {
         match self {
             Self::Zsh => {
-                include_str!("shell/zsh.sh").replace("{executable}", &shell_quoted(executable))
+                include_str!("shell/zsh.in").replace("{executable}", &shell_quoted(executable))
             }
             Self::Bash => {
-                include_str!("shell/bash.sh").replace("{executable}", &shell_quoted(executable))
+                include_str!("shell/bash.in").replace("{executable}", &shell_quoted(executable))
             }
             Self::PowerShell => include_str!("shell/powershell.ps1")
                 .replace("{executable}", &powershell_quoted(executable)),

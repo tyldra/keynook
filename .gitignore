@@ -8,11 +8,6 @@
 # Cargo build output.
 /target/
 
-# Swift Package Manager and Xcode build output.
-.build/
-.swiftpm/
-*.xcodeproj
-DerivedData/
 # Release archives from scripts/package.sh.
 dist/
 

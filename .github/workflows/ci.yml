@@ -5,8 +5,9 @@
 # The "changes" job runs first and picks the jobs a change needs
 # (scripts/ci-scope.sh), so a docs-only change finishes in seconds and starts
 # no macOS runner. A changed path that no list in the script names runs
-# everything. Keynook only builds on macOS, so the Swift work runs on the macOS
-# image; shell scripts and workflows are checked on Linux.
+# everything. The Rust work runs on the macOS image, where the macOS code
+# builds and its tests run, and lints the Linux and Windows code there too;
+# shell scripts and workflows are checked on Linux.
 # There are deliberately no paths filters on the triggers: a skipped workflow
 # never reports "ci", and the merge would wait forever.
 name: CI
@@ -130,7 +131,7 @@ jobs:
         run: PATH="$HOME/go/bin:$HOME/.local/bin:$PATH" ./scripts/check.sh --all shell workflows
 
   macos:
-    # Format, lint, build and test in one job: the package builds in under a
+    # Format, lint, build and test in one job: the workspace builds in about a
     # minute, so a second macOS runner would cost more than it saves.
     name: Format, lint, build and test
     needs: changes
@@ -143,16 +144,20 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/select-xcode
+      # rustup installs the toolchain rust-toolchain.toml names, with its
+      # components and targets.
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
       - name: Check
         env:
           # all, none (build the tests without running them) or the tests the
           # change reaches; see scripts/check.sh.
           CHECK_TESTS: ${{ needs.changes.outputs.tests }}
-        run: ./scripts/check.sh --all format lint build test
+        run: ./scripts/check.sh --all format lint platforms build test
 
   formula:
     # brew style and audit on the formula, as the tap's CI runs them. Its own job,
-    # so it runs beside the Swift job instead of after it. It needs Homebrew, not
+    # so it runs beside the Rust job instead of after it. It needs Homebrew, not
     # Xcode; the image matches the release workflow's formula check.
     name: Homebrew formula
     needs: changes

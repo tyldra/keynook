@@ -1,0 +1,7 @@
+# The Rust every build uses, here and in CI. rustup installs it on first use.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+# Both Mac architectures for the universal release binary, and Linux and Windows,
+# which scripts/check.sh platforms lints on any machine.
+targets = ["aarch64-apple-darwin", "x86_64-apple-darwin", "x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]

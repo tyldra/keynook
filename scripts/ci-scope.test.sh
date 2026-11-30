@@ -38,17 +38,19 @@ expect select tests=none .github/workflows/release.yml
 expect classify workflows=true .github/dependabot.yml
 expect select tests=none .github/dependabot.yml
 
-# This project's lists: source, tests and the manifest are code; the manifest,
-# the lockfile and the shared test fakes run every test; the install script is
-# shell only.
-expect classify code=true Sources/KeynookCore/Vault.swift
-expect classify code=true Tests/KeynookCoreTests/VaultTests.swift
-expect classify code=true Package.swift
-expect classify code=true Package.resolved
-expect classify full=false Sources/keynook/Keynook.swift
-expect select tests=all Sources/keynook/Keynook.swift
-expect select tests=all Package.resolved
-expect select tests=all Tests/KeynookCoreTests/Fakes.swift
+# This project's lists: the crates and the workspace manifest are code; the
+# manifests, the lockfile, the toolchain pin and the shared in-memory fakes run
+# every test; the install script is shell only.
+expect classify code=true crates/keynook-core/src/vault.rs
+expect classify code=true crates/keynook-tui/tests/screen.rs
+expect classify code=true Cargo.toml
+expect classify code=true Cargo.lock
+expect classify code=true rust-toolchain.toml
+expect classify full=false crates/keynook/src/main.rs
+expect select tests=all crates/keynook/Cargo.toml
+expect select tests=all Cargo.lock
+expect select tests=all rust-toolchain.toml
+expect select tests=all crates/keynook-core/src/memory.rs
 expect classify code=false scripts/install.sh
 expect classify shell=true scripts/install.sh
 expect select tests=none scripts/install.sh
@@ -56,8 +58,8 @@ expect select tests=none scripts/install.sh
 expect classify formula=true scripts/formula.sh
 expect classify formula=true scripts/check-formula.sh
 expect classify formula=true scripts/version.sh
-expect classify formula=true Sources/keynook/Keynook.swift
-expect classify formula=false Sources/KeynookCore/Vault.swift
+expect classify formula=true Cargo.toml
+expect classify formula=false crates/keynook-core/src/vault.rs
 expect classify formula=false README.md
 expect classify formula=false scripts/package.sh
 expect classify shell=true scripts/package.sh
