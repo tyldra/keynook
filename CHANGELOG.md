@@ -24,6 +24,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- **Keynook for Linux and Windows.** Each release has archives for Linux (x86_64 and aarch64, one static binary for any distribution) and Windows (x86_64 and Arm), beside the macOS one, and `keynook update` installs from them. On Linux, keys go in the Secret Service (GNOME Keyring or KWallet), and `brew install tyldra/tools/keynook` works with Homebrew on Linux. On Windows they go in Credential Manager; apps there don't get keys, since Windows keeps its session environment in the registry in plain text.
+
 ### Changed
 
 - **Keynook is now written in Rust.** Every command and the full-screen view work as before, and the release is still one universal binary for Apple silicon and Intel Macs. The same code builds for Linux and Windows, which get releases later. ([#47](https://github.com/tyldra/keynook/pull/47))
