@@ -9,8 +9,8 @@
 # where tmux is installed, the full-screen view.
 # Keys go to shells or on demand only, so no session environment changes.
 #
-# With CI=true and KEYNOOK_E2E_REAL=1 it also runs the real thing in a
-# temporary home folder, which only a throwaway machine should allow: setup,
+# On a GitHub Actions runner with KEYNOOK_E2E_REAL=1 it also runs the real
+# thing in a temporary home folder, which only a throwaway machine allows: setup,
 # the login item, a key published to apps, a new shell that loads the keys,
 # then uninstall, checking that nothing is left behind.
 #
@@ -59,6 +59,26 @@ skip() {
   echo "e2e: skip: $*"
 }
 kn() { "$program" "$@"; }
+# The program as the system names it, for PowerShell, which can't run a Git Bash path.
+native_program=$program
+[ "$system" = windows ] && native_program=$(cygpath -w "$program")
+# within <seconds> <command...>: runs it, and fails if it hasn't finished by then.
+within() {
+  local seconds=$1 waited=0
+  shift
+  # Explicitly, since a background job would otherwise read from /dev/null.
+  "$@" <&0 &
+  local pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if [ "$waited" -ge "$seconds" ]; then
+      kill "$pid" 2>/dev/null || true
+      fail "still running after ${seconds}s: $*"
+    fi
+    sleep 1
+    waited=$((waited + 1))
+  done
+  wait "$pid"
+}
 expect_eq() { # <what> <got> <want>
   [ "$2" = "$3" ] || fail "$1: got [$2], expected [$3]"
   ok "$1"
@@ -114,7 +134,7 @@ pwsh=$(command -v pwsh || command -v powershell || true)
 if [ -n "$pwsh" ]; then
   got=$(kn env --format powershell | "$pwsh" -NoProfile -NonInteractive -Command '$input | Out-String | Invoke-Expression; [Console]::Out.Write($env:E2E_SHELLS)')
   expect_eq "env --format powershell evaluates in PowerShell" "$got" "$tricky"
-  got=$("$pwsh" -NoProfile -NonInteractive -Command "& '$program' init powershell | Out-String | Invoke-Expression; [Console]::Out.Write(\$env:E2E_SHELLS)")
+  got=$("$pwsh" -NoProfile -NonInteractive -Command "& '$native_program' init powershell | Out-String | Invoke-Expression; [Console]::Out.Write(\$env:E2E_SHELLS)")
   expect_eq "the PowerShell integration loads the keys" "$got" "$tricky"
 else
   skip "PowerShell isn't installed"
@@ -248,7 +268,9 @@ fi
 for name in "${names[@]}"; do kn remove "$name" --yes >/dev/null 2>&1 || true; done
 expect_has "remove leaves no keys" "$(kn list 2>&1)" "No keys yet"
 
-if [ "${CI:-}" = true ] && [ "${KEYNOOK_E2E_REAL:-}" = 1 ]; then
+# The real thing uses Keynook's real prefix: on a person's computer, its uninstall would
+# delete their keys. So it runs only on a GitHub Actions runner, which is thrown away.
+if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_REAL:-}" = 1 ]; then
   echo "e2e: the real thing, in a temporary home folder"
   home="$work/home"
   mkdir -p "$home/bin"
@@ -268,7 +290,7 @@ if [ "${CI:-}" = true ] && [ "${KEYNOOK_E2E_REAL:-}" = 1 ]; then
       startup=$(cygpath -u "$startup")
       ;;
   esac
-  real() { "$bin" "$@"; }
+  real() { within 60 "$bin" "$@"; }
   real setup >/dev/null 2>&1 || fail "setup failed: $(real setup 2>&1 || true)"
   expect_has "setup connects the shell's startup file" "$(cat "$startup")" ">>> keynook >>>"
   case $system in
@@ -291,9 +313,11 @@ if [ "${CI:-}" = true ] && [ "${KEYNOOK_E2E_REAL:-}" = 1 ]; then
     windows) skip "apps don't get keys on Windows" ;;
   esac
   case $system in
-    macos) got=$(printf 'printf "[%%s]" "$E2E_REAL"\nexit\n' | zsh -i 2>/dev/null || true) ;;
-    linux) got=$(printf 'printf "[%%s]" "$E2E_REAL"\nexit\n' | bash -i 2>/dev/null || true) ;;
-    windows) got=$("$pwsh" -NonInteractive -Command '[Console]::Out.Write("[" + $env:E2E_REAL + "]")') ;;
+    # Interactive, reading the startup file setup changed; without the system's own
+    # startup files, which on a runner may stop to ask something.
+    macos) got=$(printf 'printf "[%%s]" "$E2E_REAL"\nexit\n' | within 30 zsh -d -i 2>/dev/null || true) ;;
+    linux) got=$(printf 'printf "[%%s]" "$E2E_REAL"\nexit\n' | within 30 bash -i 2>/dev/null || true) ;;
+    windows) got=$(within 60 "$pwsh" -NonInteractive -Command '[Console]::Out.Write("[" + $env:E2E_REAL + "]")') ;;
   esac
   expect_has "a new shell has the key" "$got" "[real-value]"
   real uninstall --yes >/dev/null 2>&1 || fail "uninstall failed"
