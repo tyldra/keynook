@@ -24,6 +24,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-29
+
+**Keynook for Linux and Windows, rewritten in Rust.**
+
 ### Added
 
 - **Keynook for Linux and Windows.** Each release has archives for Linux (x86_64 and aarch64, one static binary for any distribution) and Windows (x86_64 and Arm), beside the macOS one, and `keynook update` installs from them. On Linux, keys go in the Secret Service (GNOME Keyring or KWallet), and `brew install tyldra/tools/keynook` works with Homebrew on Linux. On Windows they go in Credential Manager; apps there don't get keys, since Windows keeps its session environment in the registry in plain text. ([#50](https://github.com/tyldra/keynook/pull/50))
@@ -196,7 +200,8 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/tyldra/keynook/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/tyldra/keynook/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/tyldra/keynook/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/tyldra/keynook/compare/v0.4.2...v0.5.0
