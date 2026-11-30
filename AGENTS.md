@@ -49,6 +49,7 @@ newly matching skills before continuing. Human contributors do not need them.
 | What CI will run for your branch | `./scripts/ci-scope.sh areas origin/main` |
 | Check that a version's changelog entries credit everyone who did real work: authors, reporters, co-authors, earlier pull requests | `./scripts/credits.sh <version>` |
 | Build the release archive locally | `./scripts/package.sh "$(mktemp -d)"` |
+| Test a release archive end to end, every command against the real store under a throwaway prefix | `./scripts/e2e-test.sh <archive>`; on Linux inside `scripts/with-test-keyring.sh`. Its setup-and-uninstall part runs only with `CI=true KEYNOOK_E2E_REAL=1`: never set those on a real machine |
 | Run the tool against scratch data | `KEYNOOK_CONFIG_DIR="$(mktemp -d)" KEYNOOK_SERVICE_PREFIX=keynook-dev cargo run -q -p keynook -- <command>` |
 
 `./scripts/check.sh` skips a stage whose tool is missing locally and names it
@@ -93,7 +94,7 @@ Run `./scripts/check.sh` once before saying the work is done.
 | `crates/keynook-core/` | The rules: `Vault` (one owner for add, set, scope, rename, remove, import, publish), registry, doctor, the `.env` reader, `key_file` (.env, .json and .csv), `shell` (integration scripts and the marked block), `preferences`, `remote_config`. `src/platform/` holds each system's secret store, session environment and login item; `memory.rs` the in-memory store and session tests use |
 | `crates/keynook-tui/` | The full-screen manager plain `keynook` opens: screen state (`screen.rs`), drawing (`drawing.rs`), boxes and dialogs (`panel.rs`), text fields, raw terminal mode; tests in `tests/screen.rs` |
 | `crates/keynook/` | The command-line interface: argument parsing, terminal input and output. `lifecycle.rs` holds setup, export and uninstall; `ui.rs` wires the full-screen manager |
-| `scripts/` | `check.sh`, `ci-scope.sh`, `lint-platforms.sh`, `with-test-keyring.sh`, `install.sh`, and the release scripts: `package.sh` (universal archive), `formula.sh` and `check-formula.sh` (Homebrew formula), `version.sh`, `release-notes.sh`, `credits.sh` (checks a version's changelog credits), `remote-config.swift` (signs `feed/app.json`: `swift scripts/remote-config.swift sign feed/app.json`, key in the maintainer's login Keychain) |
+| `scripts/` | `check.sh`, `ci-scope.sh`, `lint-platforms.sh`, `with-test-keyring.sh`, `install.sh`, and the release scripts: `package.sh` (this system's release archive), `e2e-test.sh` (uses an archive end to end), `formula.sh` and `check-formula.sh` (Homebrew formula), `version.sh`, `release-notes.sh`, `credits.sh` (checks a version's changelog credits), `remote-config.swift` (signs `feed/app.json`: `swift scripts/remote-config.swift sign feed/app.json`, key in the maintainer's login Keychain) |
 | `feed/` | `app.json` and its signature: messages, flags and values keynook reads without a release. See `feed/README.md` |
 | `.github/` | Workflows, issue forms and the pull request template |
 

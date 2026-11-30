@@ -92,6 +92,12 @@ a binary the next build replaces.
    in `scripts/with-test-keyring.sh` to use a throwaway GNOME Keyring instead
    of your own.
 
+   `./scripts/e2e-test.sh "$(./scripts/package.sh "$(mktemp -d)")"` builds the
+   release archive for your system and uses it end to end: every command, the
+   shell integrations, projects and the full-screen view, against the real store
+   under a throwaway prefix. CI and the release run it on macOS, Linux and
+   Windows, and there also run setup and uninstall on the throwaway runner.
+
    CI runs only what your change needs (`scripts/ci-scope.sh` decides): a
    docs-only pull request finishes in seconds, and the macOS and Windows jobs
    start only for code that runs on those systems. Linux lints that code for

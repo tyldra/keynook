@@ -8,8 +8,8 @@
 # unchecked build is never published:
 #   verify    the tag, the release notes and the full check, on Linux
 #   build     one archive per system, each built on that system from scratch,
-#             unpacked and run there against the real secret store
-#             (scripts/smoke-test.sh), with its checksum and a build
+#             unpacked and tested end to end there, against the real
+#             secret store (scripts/e2e-test.sh), with its checksum and a build
 #             provenance attestation:
 #               keynook-<version>-macos.tar.gz           Apple silicon and Intel
 #               keynook-<version>-linux-x86_64.tar.gz    static
@@ -24,7 +24,7 @@
 # A failed homebrew job can be rerun on its own; the release stays published.
 #
 # Run it by hand (Actions > Release > Run workflow) for a dry run: the same
-# checks, builds and smoke tests for the version in the source, without
+# checks, builds and end-to-end tests for the version in the source, without
 # attesting, publishing or touching the tap.
 name: Release
 
@@ -127,11 +127,22 @@ jobs:
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
           rustup show active-toolchain || rustup toolchain install
+      # What the end-to-end test drives: a throwaway GNOME Keyring, tmux for
+      # the full-screen view (pywinpty on Windows), zsh, and on Linux a virtual
+      # display for the clipboard. PowerShell comes with every image.
       - if: runner.os == 'Linux'
-        name: Install GNOME Keyring
+        name: Install GNOME Keyring and the end-to-end test's tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus
+          sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus tmux zsh xvfb xauth xclip
+      - if: runner.os == 'Windows'
+        name: Install pywinpty
+        run: python -m pip install --quiet pywinpty==3.1.2
+      - if: runner.os == 'macOS'
+        name: Install tmux
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install --quiet tmux
       # From scratch, without any cache: what is published is built only from
       # this commit.
       - name: Build and package
@@ -141,16 +152,17 @@ jobs:
         run: |
           archive=$(./scripts/package.sh "$RUNNER_TEMP/dist" "$TARGET")
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
-      # The release test: the archive unpacked and run on its own system,
-      # against the real secret store under a throwaway prefix.
-      - name: Run the archive
+      # The release test: the archive unpacked and used end to end on its own
+      # system, against the real secret store, setup and uninstall included.
+      - name: Test the archive end to end
         env:
           ARCHIVE: ${{ steps.package.outputs.archive }}
+          KEYNOOK_E2E_REAL: "1"
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
-            scripts/with-test-keyring.sh scripts/smoke-test.sh "$ARCHIVE"
+            xvfb-run -a scripts/with-test-keyring.sh scripts/e2e-test.sh "$ARCHIVE"
           else
-            scripts/smoke-test.sh "$ARCHIVE"
+            scripts/e2e-test.sh "$ARCHIVE"
           fi
       - name: Attest build provenance
         if: github.event_name == 'push'
