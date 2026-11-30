@@ -273,7 +273,7 @@ It doesn't hide keys from programs that get them. Any process in your login sess
 
 ```sh
 ./scripts/check.sh                              # format, lint, build, tests, scripts and workflows
-KEYNOOK_KEYCHAIN_TESTS=1 ./scripts/check.sh     # also the test that uses the real login Keychain
+KEYNOOK_STORE_TESTS=1 ./scripts/check.sh       # also the test that uses the real login Keychain
 ```
 
 `KEYNOOK_CONFIG_DIR` and `KEYNOOK_SERVICE_PREFIX` point Keynook at another registry and another set of Keychain items, which keeps experiments away from your real keys. [CONTRIBUTING.md](CONTRIBUTING.md) has the full workflow.

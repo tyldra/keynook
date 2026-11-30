@@ -28,9 +28,8 @@ cd "$ROOT"
 FORMAT_CMD=${CHECK_FORMAT_CMD-'cargo fmt --all --check'}
 # Lint: every crate and its tests, with warnings as errors.
 LINT_CMD=${CHECK_LINT_CMD-'cargo clippy --workspace --all-targets --locked -- -D warnings'}
-# The Linux and Windows code compiles on any machine: lint it for both targets,
-# so a change made on a Mac can't break the other systems unseen.
-PLATFORMS_CMD=${CHECK_PLATFORMS_CMD-'for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do cargo clippy --workspace --all-targets --locked --target "$target" -- -D warnings; done'}
+# Each system's code compiles on any machine: lint the other systems' targets.
+PLATFORMS_CMD=${CHECK_PLATFORMS_CMD-'scripts/lint-platforms.sh'}
 BUILD_CMD=${CHECK_BUILD_CMD-'cargo build --release --locked'}
 TEST_CMD=${CHECK_TEST_CMD-'cargo test --workspace --locked'}
 TEST_BUILD_CMD=${CHECK_TEST_BUILD_CMD-'cargo test --workspace --locked --no-run'}

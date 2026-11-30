@@ -2,8 +2,8 @@
 # Decides what CI checks for a change, from the files it touches. CI's
 # "changes" job runs it; run it yourself to see what CI will run for a branch:
 #
-#   scripts/ci-scope.sh areas <base> [head]   the jobs it needs, as GITHUB_OUTPUT
-#                                             lines: full, code, formula, shell, workflows
+#   scripts/ci-scope.sh areas <base> [head]   the jobs it needs, as GITHUB_OUTPUT lines:
+#                                             full, code, macos, windows, formula, shell, workflows
 #   scripts/ci-scope.sh tests <base> [head]   the tests it reaches, as one line:
 #                                             tests=all, tests=none or tests=<name>...
 #   scripts/ci-scope.sh classify <path>...    the areas for paths, without git
@@ -27,8 +27,32 @@ is_full() {
 }
 # Source code and what builds it: format, lint, build and test.
 is_code() {
-  case $1 in crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml) return 0 ;; esac
+  case $1 in crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | scripts/lint-platforms.sh | scripts/with-test-keyring.sh) return 0 ;; esac
   return 1
+}
+# Code that runs only on macOS or only on Windows, so that system's job starts
+# for it. Besides these paths, a source file counts when it has code for that
+# system (a cfg naming it), so new platform code needs no list entry.
+is_macos() {
+  case $1 in
+    */macos.rs | crates/keynook-core/tests/store.rs | scripts/package.sh | .github/actions/select-xcode/*) return 0 ;;
+    Cargo.toml | Cargo.lock | rust-toolchain.toml | crates/*/Cargo.toml) return 0 ;;
+    crates/*.rs) has_cfg "$1" 'target_os = "macos"|cfg\((not\()?unix' ;;
+    *) return 1 ;;
+  esac
+}
+is_windows() {
+  case $1 in
+    */windows.rs | *.ps1 | crates/keynook-core/tests/store.rs) return 0 ;;
+    Cargo.toml | Cargo.lock | rust-toolchain.toml | crates/*/Cargo.toml) return 0 ;;
+    crates/*.rs) has_cfg "$1" 'cfg\((not\()?windows|target_os = "windows"|cfg\(not\(unix' ;;
+    *) return 1 ;;
+  esac
+}
+# has_cfg <file> <pattern>: the file has a cfg matching the pattern. A deleted
+# file's code is unknown, so it counts.
+has_cfg() {
+  [ ! -e "$1" ] || grep -Eq "$2" "$1"
 }
 # What every test depends on: the lockfile, the toolchain pin, build and test
 # configuration, shared fixtures and helpers. A change here runs every test.
@@ -61,11 +85,13 @@ is_docs() {
 }
 
 classify() {
-  local full=false code=false formula=false shell=false workflows=false file known
+  local full=false code=false macos=false windows=false formula=false shell=false workflows=false file known
   for file in "$@"; do
     known=false
     if is_full "$file"; then full=true known=true; fi
     if is_code "$file" || is_test_global "$file"; then code=true known=true; fi
+    if is_macos "$file"; then macos=true known=true; fi
+    if is_windows "$file"; then windows=true known=true; fi
     if is_formula "$file"; then formula=true known=true; fi
     if is_shell "$file"; then shell=true known=true; fi
     if is_workflow "$file"; then workflows=true known=true; fi
@@ -74,8 +100,9 @@ classify() {
       full=true
     fi
   done
-  if [ "$full" = true ]; then code=true formula=true shell=true workflows=true; fi
-  printf 'full=%s\ncode=%s\nformula=%s\nshell=%s\nworkflows=%s\n' "$full" "$code" "$formula" "$shell" "$workflows"
+  if [ "$full" = true ]; then code=true macos=true windows=true formula=true shell=true workflows=true; fi
+  printf 'full=%s\ncode=%s\nmacos=%s\nwindows=%s\nformula=%s\nshell=%s\nworkflows=%s\n' \
+    "$full" "$code" "$macos" "$windows" "$formula" "$shell" "$workflows"
 }
 
 # affected_tests <file>...: the tests that changed code files reach. The whole
