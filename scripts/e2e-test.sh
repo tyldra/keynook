@@ -10,7 +10,7 @@
 # Keys go to shells or on demand only, so no session environment changes.
 #
 # On a GitHub Actions runner with KEYNOOK_E2E_REAL=1 it also runs the real
-# thing in a temporary home folder, which only a throwaway machine allows: setup,
+# thing in the runner's home folder, which only a throwaway machine allows: setup,
 # the login item, a key published to apps, a new shell that loads the keys,
 # then uninstall, checking that nothing is left behind.
 #
@@ -271,21 +271,19 @@ expect_has "remove leaves no keys" "$(kn list 2>&1)" "No keys yet"
 # The real thing uses Keynook's real prefix: on a person's computer, its uninstall would
 # delete their keys. So it runs only on a GitHub Actions runner, which is thrown away.
 if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_REAL:-}" = 1 ]; then
-  echo "e2e: the real thing, in a temporary home folder"
-  home="$work/home"
-  mkdir -p "$home/bin"
-  bin="$home/bin/$(basename "$program")"
+  # The runner's own home folder: the system's tools find the login keychain and the
+  # session through it, and the runner is thrown away afterwards.
+  echo "e2e: the real thing, in this runner's home folder"
+  home=$HOME
+  mkdir -p "$work/bin"
+  bin="$work/bin/$(basename "$program")"
   cp "$program" "$bin"
   unset KEYNOOK_CONFIG_DIR KEYNOOK_SERVICE_PREFIX XDG_CONFIG_HOME
-  export HOME="$home"
   case $system in
     macos) export SHELL=/bin/zsh; startup="$home/.zshrc"; config="$home/.config/keynook" ;;
     linux) export SHELL=/bin/bash; startup="$home/.bashrc"; config="$home/.config/keynook" ;;
     windows)
-      USERPROFILE=$(cygpath -w "$home")
-      APPDATA=$(cygpath -w "$home/AppData/Roaming")
-      export USERPROFILE APPDATA
-      config="$home/AppData/Roaming/keynook"
+      config="$(cygpath -u "$APPDATA")/keynook"
       startup=$("$pwsh" -NoProfile -NonInteractive -Command '[Console]::Out.Write($PROFILE)')
       startup=$(cygpath -u "$startup")
       ;;
@@ -299,8 +297,14 @@ if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_
     windows) schtasks.exe //Query //TN 'Keynook\Publish' >/dev/null 2>&1 || fail "setup installed no logon task" ;;
   esac
   ok "setup installs the login item"
-  printf 'real-value' | real add E2E_REAL >/dev/null 2>&1
+  printf 'real-value' | real add E2E_REAL >/dev/null 2>&1 || fail "add failed: $(printf x | "$bin" add E2E_REAL 2>&1 || true)"
   names+=(E2E_REAL)
+  case $system in
+    macos) security find-generic-password -s keynook.E2E_REAL >/dev/null 2>&1 || fail "add stored no Keychain item" ;;
+    windows) cmdkey.exe //list:keynook.E2E_REAL 2>&1 | grep -qi 'Target:.*keynook\.E2E_REAL' || fail "add stored no credential" ;;
+    linux) ;;
+  esac
+  ok "add stores the key under the real prefix"
   case $system in
     macos) expect_eq "a key that goes everywhere reaches the launchd session" "$(launchctl getenv E2E_REAL)" "real-value" ;;
     linux)
@@ -335,7 +339,8 @@ if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_
     linux) [ ! -e "$home/.config/autostart/keynook-publish.desktop" ] || fail "uninstall left the autostart entry" ;;
     windows)
       if schtasks.exe //Query //TN 'Keynook\Publish' >/dev/null 2>&1; then fail "uninstall left the logon task"; fi
-      if cmdkey.exe //list:keynook.E2E_REAL 2>&1 | grep -q 'keynook.E2E_REAL'; then fail "uninstall left the credential"; fi
+      # cmdkey repeats the name in its "none found" answer, so only a Target line counts.
+      if cmdkey.exe //list:keynook.E2E_REAL 2>&1 | grep -qi 'Target:.*keynook\.E2E_REAL'; then fail "uninstall left the credential"; fi
       ;;
   esac
   ok "uninstall removes the login item and the stored key"
