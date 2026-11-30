@@ -6,12 +6,14 @@ The user's instructions in the conversation override this file.
 
 ## Project
 
-A command-line tool that keeps API keys in the macOS login Keychain and hands
-them to shells, apps and single commands.
+A command-line tool that keeps API keys in the system's secret store (the
+login Keychain on macOS, the Secret Service on Linux, Credential Manager on
+Windows) and hands them to shells, apps and single commands.
 
-Stack: Swift 6 language mode, Swift Package Manager, swift-argument-parser,
-Swift Testing. The upcoming Swift 7 features and strict memory safety are on
-for every target (`Package.swift`). macOS 15 or later, built with Xcode 27.
+Stack: Rust, edition 2024, a Cargo workspace of three crates: `keynook-core`,
+`keynook-tui` (crossterm) and the `keynook` binary (clap). The toolchain is
+pinned in `rust-toolchain.toml`. Releases ship macOS 15 or later only so far;
+the Linux and Windows code compiles and is linted, but isn't released yet.
 
 ## Skill routing
 
@@ -24,9 +26,9 @@ newly matching skills before continuing. Human contributors do not need them.
 | Work | Skill |
 | --- | --- |
 | Any non-trivial code change: design, implementation, debugging | `engineering-judgment` |
-| Swift code, tests, SwiftPM and Xcode tooling | `swift-development` |
-| The full-screen manager (`Sources/KeynookTUI/`): layout, dialogs, colour, keys, mouse, on-screen wording | `design` plus `swift-development` |
-| Reviewing a diff, branch or pull request | `code-review` plus `swift-development` |
+| Rust code, tests, Cargo | `rust-development` |
+| The full-screen manager (`crates/keynook-tui/`): layout, dialogs, colour, keys, mouse, on-screen wording | `design` plus `rust-development` |
+| Reviewing a diff, branch or pull request | `code-review` plus `rust-development` |
 | CI and release workflows, `.github/actions/`, `scripts/check.sh`, `scripts/ci-scope.sh`, the release and packaging scripts | `ci-and-releases` |
 | README, CONTRIBUTING, SECURITY, GitHub settings | `open-source-repo` |
 | Any Git command | `git` |
@@ -38,25 +40,25 @@ newly matching skills before continuing. Human contributors do not need them.
 
 | Purpose | Command |
 | --- | --- |
-| Build | `swift build` |
-| Test | `swift test` (one suite: `swift test --filter VaultTests`) |
-| Real-Keychain test | `KEYNOOK_KEYCHAIN_TESTS=1 swift test --filter KeychainIntegrationTests` |
-| Format check | `swift format lint --strict --recursive Package.swift Sources Tests` |
-| Fix formatting | `swift format format --in-place --recursive Package.swift Sources Tests` |
+| Build | `cargo build` |
+| Test | `cargo test --workspace` (one file: `cargo test -p keynook-tui --test screen`) |
+| Real-Keychain test | `KEYNOOK_KEYCHAIN_TESTS=1 cargo test -p keynook-core --test keychain` |
+| Lint the Linux and Windows code | `./scripts/check.sh platforms` |
+| Fix formatting | `cargo fmt --all` |
 | Everything CI runs | `./scripts/check.sh` (`--list` shows the stages; one stage: `./scripts/check.sh lint`) |
 | What CI will run for your branch | `./scripts/ci-scope.sh areas origin/main` |
 | Check that a version's changelog entries credit everyone who did real work: authors, reporters, co-authors, earlier pull requests | `./scripts/credits.sh <version>` |
 | Build the release archive locally | `./scripts/package.sh "$(mktemp -d)"` |
-| Run the tool against scratch data | `KEYNOOK_CONFIG_DIR="$(mktemp -d)" KEYNOOK_SERVICE_PREFIX=keynook-dev swift run keynook <command>` |
+| Run the tool against scratch data | `KEYNOOK_CONFIG_DIR="$(mktemp -d)" KEYNOOK_SERVICE_PREFIX=keynook-dev cargo run -q -p keynook -- <command>` |
 
 `./scripts/check.sh` skips a stage whose tool is missing locally and names it
 in the summary. CI runs `--all`, where a skip fails. A path that no list in
 `scripts/ci-scope.sh` names makes CI run everything; when you add one, put it
 in a list and add a case to `scripts/ci-scope.test.sh`.
 
-CI and releases build with the Xcode named in
-`.github/actions/select-xcode/action.yml`. Keep it on the version you build
-with locally, and change it only there.
+CI and releases build with the Rust in `rust-toolchain.toml` and the Xcode
+(for `lipo` and `codesign`) named in `.github/actions/select-xcode/action.yml`.
+Change either only there.
 
 Run `./scripts/check.sh` once before saying the work is done.
 
@@ -88,44 +90,45 @@ Run `./scripts/check.sh` once before saying the work is done.
 
 | Path | Contents |
 | --- | --- |
-| `Sources/KeynookCore/` | The rules and adapters: `Vault` (one owner for add, set, scope, rename, remove, import, publish), the Keychain store, registry, launchd session, login agent, doctor, the `.env` reader, `KeyFile` (.env, .json and .csv), shell integration, `ShellSetup` (the marked block and Keynook's shell file), `Preferences`, `RemoteConfig` |
-| `Sources/KeynookTUI/` | The full-screen manager plain `keynook` opens: key and mouse decoding, screen state and drawing (`KeynookScreen`), boxes and dialogs (`Panel`), text fields (`TextInput`), raw terminal mode |
-| `Sources/keynook/` | The command-line interface: argument parsing, terminal input and output. `LifecycleCommands.swift` holds setup, export and uninstall |
-| `Tests/KeynookCoreTests/` | Swift Testing suites; `Fakes.swift` holds the in-memory store and session |
+| `crates/keynook-core/` | The rules: `Vault` (one owner for add, set, scope, rename, remove, import, publish), registry, doctor, the `.env` reader, `key_file` (.env, .json and .csv), `shell` (integration scripts and the marked block), `preferences`, `remote_config`. `src/platform/` holds each system's secret store, session environment and login item; `memory.rs` the in-memory store and session tests use |
+| `crates/keynook-tui/` | The full-screen manager plain `keynook` opens: screen state (`screen.rs`), drawing (`drawing.rs`), boxes and dialogs (`panel.rs`), text fields, raw terminal mode; tests in `tests/screen.rs` |
+| `crates/keynook/` | The command-line interface: argument parsing, terminal input and output. `lifecycle.rs` holds setup, export and uninstall; `ui.rs` wires the full-screen manager |
 | `scripts/` | `check.sh`, `ci-scope.sh`, `install.sh`, and the release scripts: `package.sh` (universal archive), `formula.sh` and `check-formula.sh` (Homebrew formula), `version.sh`, `release-notes.sh`, `credits.sh` (checks a version's changelog credits), `remote-config.swift` (signs `feed/app.json`: `swift scripts/remote-config.swift sign feed/app.json`, key in the maintainer's login Keychain) |
 | `feed/` | `app.json` and its signature: messages, flags and values keynook reads without a release. See `feed/README.md` |
 | `.github/` | Workflows, issue forms and the pull request template |
 
 ## Conventions
 
-- Rules belong in `Vault` and the other `KeynookCore` types; commands only parse,
-  call and print.
+- Rules belong in `Vault` and the other `keynook-core` types; commands only
+  parse, call and print. Code for one system goes in `platform/macos.rs`,
+  `linux.rs` or `windows.rs` behind the traits in `vault.rs` and
+  `platform/mod.rs`; keep the three behaving alike.
 - A key's value is a `SecretValue`, which prints as `<secret>`. Read
   `exposed` only where the value must leave the process; never put it in an
   error, a log or test output.
 - Values reach `/usr/bin/security` on stdin, never in its arguments.
 - The full-screen manager draws values only while tab has them shown, and
-  always opens with them hidden; `ScreenTests` checks both. A header line
+  always opens with them hidden; `tests/screen.rs` checks both. A header line
   names the profile; the keys panel (search at its top) and, from 96 columns,
   the detail panel sit under it, with the hints on the last line. Settings
   replace the panels; anything that asks for input or confirmation opens as a
-  centred `Panel` dialog (`.raised`, with a shadow) over the dimmed screen
+  centred `Panel` dialog (`Style::RAISED`, with a shadow) over the dimmed screen
   and closes with escape. Never let colour alone carry state: the
-  selection (`.selected`) is a bar with an accent marker, drawn in reverse
+  selection (`Style::SELECTED`) is a bar with an accent marker, drawn in reverse
   video when the terminal doesn't report its colours, and every status pairs
-  a symbol with words. Take quiet tones from the `Style` roles (`.quiet`,
-  `.line`, `.faint`), which `Palette` mixes from the terminal's colours;
+  a symbol with words. Take quiet tones from the `Style` roles (`QUIET`,
+  `LINE`, `FAINT`), which `Palette` mixes from the terminal's colours;
   never hard-code a colour.
 - A key goes only where its scope (`KeyScope`) allows. A command that passes
-  keys on without `--only` uses `Vault.shellNames()`; only `everywhere` keys
+  keys on without `--only` uses `Vault::shell_names`; only `everywhere` keys
   reach the login session.
 - Anything Keynook adds outside `~/.config/keynook` (a file, a line in a
   startup file, a login item, a Keychain item) is removed by
-  `Lifecycle.uninstall` and listed in the README's "Everything Keynook adds".
+  `lifecycle::uninstall` and listed in the README's "Everything Keynook adds".
   Add all three together.
 - A copy with its own `KEYNOOK_SERVICE_PREFIX` is a preview: it changes only
   its own keys and folder. Guard any change to the startup file, login item or
-  program with `Lifecycle.requireReal`.
+  program with `lifecycle::require_real`.
 - Every `unsafe` expression has a `// SAFETY:` comment saying why it is safe.
 - Conventional commits: `type(scope?): description`. Pull requests are squash
   merged with the PR title as the commit subject.
