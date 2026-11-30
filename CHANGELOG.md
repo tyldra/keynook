@@ -24,6 +24,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Changed
+
+- **Keynook is now written in Rust.** Every command and the full-screen view work as before, and the release is still one universal binary for Apple silicon and Intel Macs. The same code builds for Linux and Windows, which get releases later. ([#47](https://github.com/tyldra/keynook/pull/47))
+
 ## [0.7.0] - 2026-11-29
 
 **A new look for the full-screen view: a header that names the profile, profile keys under their name, the selected key beside the list, and switching profiles or finding any command without leaving it.**
