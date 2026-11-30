@@ -21,9 +21,11 @@ mod private_files;
 pub mod project;
 pub mod quoting;
 pub mod registry;
+pub mod remote_config;
 pub mod scope;
 pub mod secret;
 pub mod shell;
+pub mod updates;
 pub mod vault;
 
 pub use error::KeynookError;
