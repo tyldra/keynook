@@ -111,12 +111,11 @@ pub struct Drawn {
 }
 
 /// A box with a rounded border and a title, holding lines with their clickable parts and a
-/// caret. The keys and the detail beside them are each one; every dialog is one, drawn over
-/// the dimmed screen.
+/// caret. The keys are one; every dialog is one, drawn over the dimmed screen.
 #[derive(Debug, Clone)]
 pub struct Panel {
     pub title: String,
-    /// The border's style: the accent for the keys, a hairline for the detail and dialogs, bad
+    /// The border's style: the accent for the keys, a hairline for dialogs, bad
     /// for delete and uninstall.
     pub border: Style,
     pub title_style: Style,

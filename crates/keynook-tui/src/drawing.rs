@@ -83,13 +83,12 @@ fn dropping_first(text: &str) -> String {
     text.chars().skip(1).collect()
 }
 
-/// Drawing: a header line, the keys panel with the detail panel beside it on a wide screen, or
-/// the settings page, the hints along the bottom, then any dialog over the dimmed screen and a
+/// Drawing: a header line, the keys panel or the settings page, the hints along the bottom, then any dialog over the dimmed screen and a
 /// notice in the corner.
 impl KeynookScreen {
     /// Rows for keys in a window `height` lines tall: what the header, the hints, the panel's
     /// border, the search box, the gap under it and the column heads leave, and the status line
-    /// under the keys when the detail panel is off.
+    /// under the keys.
     pub fn list_height(height: usize, with_status: bool) -> usize {
         let tall = Self::is_tall(height);
         let used = 6 + usize::from(tall) + usize::from(with_status && tall);
@@ -100,16 +99,6 @@ impl KeynookScreen {
     /// one gives them up to keep keys in view.
     pub fn is_tall(height: usize) -> bool {
         height >= 12
-    }
-
-    /// The detail panel sits beside the keys in a window this wide or wider, unless values show.
-    pub const DETAIL_WIDTH: usize = 96;
-
-    pub fn shows_detail(&self, width: usize) -> bool {
-        width >= Self::DETAIL_WIDTH
-            && self.shown_values.is_none()
-            && !self.rows.is_empty()
-            && self.load_error.is_none()
     }
 
     /// Settings take the panels' place, and stay behind the dialogs they open.
@@ -146,17 +135,11 @@ impl KeynookScreen {
         if let Some(page) = page {
             frame.overlay(page.drawn(Some(rows - 2)), 1, 0);
         } else {
-            let detail = self.shows_detail(width);
-            let list_width = if detail { width * 62 / 100 } else { width };
             frame.overlay(
-                self.list_panel(list_width, rows - 2, !detail)
-                    .drawn(Some(rows - 2)),
+                self.list_panel(width, rows - 2, true).drawn(Some(rows - 2)),
                 1,
                 0,
             );
-            if detail && let Some(panel) = self.detail_panel(width - list_width) {
-                frame.overlay(panel.drawn(Some(rows - 2)), 1, list_width);
-            }
         }
         let (hints, hint_marks) = self.footer(width);
         frame.overlay(strip(hints.clone(), hint_marks.clone()), rows - 1, 0);
@@ -387,7 +370,7 @@ impl KeynookScreen {
                     if self.selected_item().and_then(|i| i.base()).is_some() {
                         hints.push(("← →", "fold", None));
                     }
-                    pinned = vec![("⌃K", "commands", Some(Key::Control('k')))];
+                    pinned = vec![("ctrl k", "commands", Some(Key::Control('k')))];
                     hints
                 };
                 pinned.extend([("?", "help", ch('?')), ("q", "quit", ch('q'))]);
@@ -404,13 +387,13 @@ impl KeynookScreen {
                     AddPart::Name | AddPart::Value => vec![
                         ("⏎", "next", Some(Key::Enter)),
                         ("tab", "next field", Some(Key::Tab)),
-                        ("⌃S", "add", Some(Key::Control('s'))),
+                        ("ctrl s", "add", Some(Key::Control('s'))),
                         cancel,
                     ],
                     AddPart::Scope | AddPart::Profile => vec![
                         ("← →", "choose", None),
                         ("⏎", "next", Some(Key::Enter)),
-                        ("⌃S", "add", Some(Key::Control('s'))),
+                        ("ctrl s", "add", Some(Key::Control('s'))),
                         cancel,
                     ],
                     AddPart::Cancel | AddPart::Add => vec![
@@ -560,7 +543,7 @@ impl KeynookScreen {
         (line, marks)
     }
 
-    // MARK: - Keys and detail
+    // MARK: - Keys
 
     /// The keys panel: the search box, then the keys, with NAME_DEV and NAME_PROD under NAME.
     fn list_panel(&self, width: usize, height: usize, with_status: bool) -> Panel {
@@ -871,7 +854,7 @@ impl KeynookScreen {
         line
     }
 
-    /// Under the keys when the detail panel is off: one sentence about the selected key.
+    /// Under the keys: one sentence about the selected key.
     fn status_line(&self) -> Line {
         let mut line = Line::text("  ", Style::NONE);
         if !self.is_dialog_open() && self.load_error.is_none() {
@@ -909,152 +892,6 @@ impl KeynookScreen {
         } else {
             format!("No {profile} value, so no key fills {base} here.")
         }
-    }
-
-    /// Beside the keys on a wide screen: everything about the selected one.
-    fn detail_panel(&self, width: usize) -> Option<Panel> {
-        let item = self.selected_item()?;
-        let mut panel = Panel::new(item.name().as_str(), Style::LINE, width);
-        let inner = panel.inner();
-        let label = |panel: &mut Panel, text: &str| {
-            panel.push(Line::text(text, Style::QUIET | Style::STRONG))
-        };
-        let paragraph = |panel: &mut Panel, text: &str, style: Style| {
-            for piece in wrap(text, inner) {
-                panel.push(Line::text(piece, style));
-            }
-        };
-        let profiles = self.grouping_profiles();
-        match &item {
-            ListItem::Key { row, has_profiles } => {
-                let text = if *has_profiles {
-                    format!("{} · its profiles below", scope_label(row.scope))
-                } else {
-                    scope_label(row.scope).to_owned()
-                };
-                panel.push(Line::text(text, Style::QUIET));
-            }
-            ListItem::Group(name) => {
-                let count = self
-                    .rows
-                    .iter()
-                    .filter(|r| {
-                        profiles
-                            .iter()
-                            .any(|p| p.base(&r.name).as_ref() == Some(name))
-                    })
-                    .count();
-                panel.push(Line::text(
-                    format!("{count} profile keys, no key of its own"),
-                    Style::QUIET,
-                ));
-            }
-            ListItem::Variant { profile, .. } => {
-                let base = item
-                    .base()
-                    .map(|b| b.as_str().to_owned())
-                    .unwrap_or_default();
-                panel.push(Line::text(
-                    fit(&format!("the {profile} value of {base}"), inner),
-                    Style::QUIET,
-                ));
-            }
-        }
-        panel.push(Line::new());
-        if let Some(row) = item.row() {
-            label(&mut panel, "Value");
-            if let Some(length) = row.length {
-                let mut value = Line::plain_text("•".repeat(8));
-                if let Some(ending) = &row.ending {
-                    value.add(dropping_first(ending), Style::NONE);
-                }
-                value.add(format!("  {length} characters"), Style::QUIET);
-                panel.push(value);
-            } else {
-                panel.push(Line::text(
-                    format!("No value in the {}.", self.store()),
-                    Style::BAD,
-                ));
-            }
-            panel.push(Line::new());
-            label(&mut panel, "Goes to");
-            let mut scope = Line::new();
-            scope.add(
-                scope_symbol(row.scope),
-                if row.scope == KeyScope::Everywhere {
-                    Style::ACCENT
-                } else {
-                    Style::QUIET
-                },
-            );
-            scope.add(format!(" {}", scope_label(row.scope)), Style::NONE);
-            panel.push(scope);
-            let meaning = scope_meaning(row.scope, row.name.as_str(), self.gives_apps());
-            paragraph(
-                &mut panel,
-                &format!("{}.", capitalized_first(&meaning)),
-                Style::QUIET,
-            );
-            if row.is_problem() {
-                panel.push(Line::new());
-                paragraph(&mut panel, &format!("! {}", row.explanation()), Style::WARN);
-            }
-            panel.push(Line::new());
-        }
-        if let Some(base) = item.base() {
-            label(&mut panel, "Profiles");
-            let in_use = self.profile_in_use(&base);
-            for profile in &profiles {
-                let Some(variant) = profile.variant(&base) else {
-                    continue;
-                };
-                let Some(row) = self.rows.iter().find(|r| r.name == variant) else {
-                    continue;
-                };
-                let mut line = Line::new();
-                line.add(
-                    if in_use.as_ref() == Some(profile) {
-                        "◆ "
-                    } else {
-                        "  "
-                    },
-                    Style::ACCENT,
-                );
-                line.add(format!(" {} ", profile.name()), chip_style(profile));
-                line.add(format!(" {}", profile.suffix()), Style::QUIET);
-                if let Some(ending) = &row.ending {
-                    line.pad(inner - 8);
-                    line.add(format!("••••{}", dropping_first(ending)), Style::QUIET);
-                }
-                panel.push(line);
-            }
-            if let Some(own) = self.rows.iter().find(|r| r.name == base) {
-                let mut line = Line::new();
-                let on = in_use.is_none() && self.profile_view.profile.is_some();
-                line.add(if on { "◆ " } else { "  " }, Style::ACCENT);
-                line.add(" none ", Style::CHIP | Style::STRONG);
-                line.add(" the key itself", Style::QUIET);
-                if let Some(ending) = &own.ending {
-                    line.pad(inner - 8);
-                    line.add(format!("••••{}", dropping_first(ending)), Style::QUIET);
-                }
-                panel.push(line);
-            }
-            panel.push(Line::new());
-            paragraph(&mut panel, &self.fill_sentence(&base), Style::NONE);
-            panel.push(Line::new());
-        }
-        let name = item.base().unwrap_or_else(|| item.name().clone());
-        if let Some(project) = &self.profile_view.project
-            && (self.profile_view.uses.contains(&name)
-                || self.profile_view.uses.contains(item.name()))
-        {
-            label(&mut panel, "Used by");
-            let mut line = Line::plain_text(project.clone());
-            line.add("  .keynook", Style::QUIET);
-            panel.push(line);
-        }
-        Some(panel)
     }
 
     /// A notice in the bottom right corner, over the panels: done, a problem, or news.
@@ -2197,7 +2034,7 @@ fn help_body(width: usize, gives_apps: bool) -> Vec<Line> {
     let mut every = vec![
         ("↑ ↓  j k", "move"),
         ("/", "search"),
-        ("⌃K", "every command"),
+        ("ctrl k", "every command"),
         ("tab", "show or hide every value"),
         ("P", "switch the profile"),
         ("a", "add a key"),
@@ -2218,11 +2055,11 @@ fn help_body(width: usize, gives_apps: bool) -> Vec<Line> {
         vec![
             ("tab  ⏎", "next part"),
             ("← →", "choose an option or a button"),
-            ("⌃S", "add the key from any part"),
-            ("⌥← ⌥→", "move by word"),
-            ("⌃A  ⌃E", "go to the start or end"),
-            ("⌃W  ⌥⌫", "delete a word"),
-            ("⌃U", "delete to the start"),
+            ("ctrl s", "add the key from any part"),
+            ("alt ← →", "move by word"),
+            ("ctrl a  ctrl e", "go to the start or end"),
+            ("ctrl w  alt ⌫", "delete a word"),
+            ("ctrl u", "delete to the start"),
         ],
     );
     let mouse: Group = (

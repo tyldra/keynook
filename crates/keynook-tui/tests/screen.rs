@@ -16,12 +16,13 @@ use keynook_core::project::Profile;
 use keynook_core::registry::Registry;
 use keynook_core::{KeyName, KeyScope, KeynookError, SecretValue, Vault};
 use keynook_tui::key::{self, Key, Mouse, MouseAction};
+use keynook_tui::palette::Rgb;
 use keynook_tui::panel::{Caret, Click};
 use keynook_tui::style::{Line, Style};
 use keynook_tui::text_input::TextInput;
 use keynook_tui::{
     FoundKeys, Frame, KeynookScreen, Palette, Pointer, ProfileReach, ProfileSource, ProfileView,
-    ScreenServices, SettingsAccess, SettingsChange, SettingsState, UiExit,
+    ScreenServices, SettingsAccess, SettingsChange, SettingsState, Tones, UiExit,
 };
 
 fn name(raw: &str) -> KeyName {
@@ -414,7 +415,7 @@ impl Fixture {
 }
 
 fn frame_at(screen: &mut KeynookScreen, width: usize, height: usize) -> Frame {
-    screen.prepare(height, 0);
+    screen.prepare(height);
     screen.frame(width, height)
 }
 
@@ -1454,19 +1455,36 @@ fn adding_for_a_profile_saves_its_key() {
 }
 
 #[test]
-fn a_wide_screen_shows_the_key_beside_the_list_unless_values_show() {
+fn a_wide_screen_keeps_the_keys_in_one_panel_with_a_sentence_under_them() {
     let f = fixture();
     f.add_keys(&["DATABASE_URL_DEV", "DATABASE_URL_PROD"]);
     let mut screen = f.profile_screen(demo_shop(), &Switches::default());
     let shown = text_at(&mut screen, 160, 30);
-    assert!(shown.contains("╭─ DATABASE_URL ") && shown.contains("Profiles"));
+    assert!(!shown.contains("╭─ DATABASE_URL ") && !shown.contains("Used by"));
     assert!(shown.contains("DATABASE_URL gets the dev value in this folder."));
-    assert!(shown.contains("Used by") && shown.contains("demo-shop"));
-    // Narrow, the panel goes; values shown, the list takes the width.
-    assert!(!text_at(&mut screen, 90, 30).contains("Used by"));
-    press(&mut screen, &[Key::Tab]);
-    let shown = text_at(&mut screen, 120, 30);
-    assert!(!shown.contains("Used by") && shown.contains("values shown"));
+    // Control keys are spelled out, not drawn as ⌃.
+    assert!(shown.contains("ctrl k commands") && !shown.contains('⌃'));
+}
+
+#[test]
+fn the_pointer_over_a_selected_row_or_a_focused_button_draws_no_underline() {
+    let tones = Tones::new(Rgb::hex(0xD4D4D4), Rgb::hex(0x141414), true, Accent::Violet);
+    let palette = Palette {
+        colors: true,
+        tones: Some(tones),
+        accent: Accent::Violet,
+    };
+    for style in [Style::SELECTED, Style::FOCUSED, Style::NONE] {
+        let codes = (style | Style::HOVERED).codes(&palette);
+        assert!(!codes.iter().any(|c| c == "4"), "{style:?}");
+    }
+    // Without colours the pointer still shows, as an underline.
+    assert!(
+        Style::HOVERED
+            .codes(&Palette::plain())
+            .iter()
+            .any(|c| c == "4")
+    );
 }
 
 #[test]
