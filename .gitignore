@@ -5,6 +5,9 @@
 *.key
 *.p12
 
+# Cargo build output.
+/target/
+
 # Swift Package Manager and Xcode build output.
 .build/
 .swiftpm/
