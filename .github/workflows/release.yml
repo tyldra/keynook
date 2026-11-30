@@ -128,13 +128,16 @@ jobs:
           fi
           rustup show active-toolchain || rustup toolchain install
       # What the end-to-end test drives: a throwaway GNOME Keyring, tmux for
-      # the full-screen view, zsh, and on Linux a virtual display for the
-      # clipboard. PowerShell comes with every image.
+      # the full-screen view (pywinpty on Windows), zsh, and on Linux a virtual
+      # display for the clipboard. PowerShell comes with every image.
       - if: runner.os == 'Linux'
         name: Install GNOME Keyring and the end-to-end test's tools
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus tmux zsh xvfb xauth xclip
+      - if: runner.os == 'Windows'
+        name: Install pywinpty
+        run: python -m pip install --quiet pywinpty==3.1.2
       - if: runner.os == 'macOS'
         name: Install tmux
         env:

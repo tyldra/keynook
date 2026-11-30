@@ -261,8 +261,19 @@ if command -v tmux >/dev/null && [ "$system" != windows ]; then
   sleep 1
   if tmux -L "$tmux_socket" has-session -t e2e 2>/dev/null; then fail "q didn't quit the full-screen view"; fi
   ok "q quits the full-screen view"
+elif [ "$system" = windows ] && python -c 'import winpty' 2>/dev/null; then
+  # ConPTY, driven through pywinpty, in place of tmux.
+  status=0
+  out=$(within 90 python "$root/scripts/e2e-ui-windows.py" "$native_program" E2E_RENAMED "second value" 2>&1) || status=$?
+  while IFS= read -r line; do
+    case $line in
+      "ok: "*) ok "${line#ok: }" ;;
+      *) echo "$line" ;;
+    esac
+  done <<<"$out"
+  [ "$status" -eq 0 ] || fail "the full-screen view on Windows"
 else
-  skip "the full-screen view needs tmux to drive it"
+  skip "the full-screen view needs tmux (pywinpty on Windows) to drive it"
 fi
 
 for name in "${names[@]}"; do kn remove "$name" --yes >/dev/null 2>&1 || true; done
