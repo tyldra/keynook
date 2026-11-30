@@ -30,7 +30,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Changed
 
-- **Keynook is now written in Rust.** Every command and the full-screen view work as before, and the release is still one universal binary for Apple silicon and Intel Macs. The same code builds for Linux and Windows, which get releases later. ([#47](https://github.com/tyldra/keynook/pull/47))
+- **Keynook is now written in Rust.** Every command and the full-screen view work as before on macOS, still from one universal binary for Apple silicon and Intel. ([#47](https://github.com/tyldra/keynook/pull/47))
 
 ## [0.7.0] - 2026-11-29
 

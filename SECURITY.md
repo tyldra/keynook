@@ -2,27 +2,33 @@
 
 Keynook handles API keys, so a bug that exposes a key's value is a security
 problem: to the terminal, a log, a crash report, another user, or a file
-outside the login Keychain. So is a way for another user on the Mac to read
-or change your keys, or to run code through Keynook.
+outside your system's secret store (the login Keychain, the Secret Service or
+Credential Manager). So is a way for another user on the computer to read or
+change your keys, or to run code through Keynook.
 
 A key reaching a program its scope excludes is a security problem too: a
-`shells` key in the login session, or an `on-demand` key in a shell or in
-`keynook run` without `--only`.
+`shells` key in the login session, any key in the session environment on
+Windows, or an `on-demand` key in a shell or in `keynook run` without
+`--only`.
 
 Out of scope, because it is how Keynook works and the README says so: any
 process in your own login session can read the keys Keynook publishes to the
 session, a program inherits the keys of the shell that starts it, and
-`launchctl setenv` shows a value in the process list for the moment it runs.
-The Keychain items trust `/usr/bin/security`, so any program running as you
-can also read a key with `security find-generic-password`, without a prompt.
+`launchctl setenv` (macOS) and `systemctl --user set-environment` (Linux)
+show a value in the process list for the moment they run. Any program running
+as you can also read a key from the store: on macOS the Keychain items trust
+`/usr/bin/security`, so `security find-generic-password` reads one without a
+prompt, and on Linux and Windows the Secret Service, while unlocked, and
+Credential Manager answer any program of yours.
 A file `keynook export` writes holds values in plain text, readable only by
 you, because that is its purpose.
 
 In scope as well: `keynook` showing a message, flag or value from
 `feed/app.json` that isn't signed with the key it carries, and any change
-Keynook makes outside `~/.config/keynook` other than the marked block in your
-shell startup file and its login item, or one that `keynook uninstall`
-leaves behind.
+Keynook makes outside its own folder (`~/.config/keynook`, or
+`%APPDATA%\keynook` on Windows) other than the marked block in your shell
+startup file and its login item, or one that `keynook uninstall` leaves
+behind.
 
 ## Supported versions
 
@@ -47,7 +53,7 @@ If you cannot use GitHub, email yogeshprasad098@gmail.com.
 Include as much of the following as you can:
 
 - The commit or version you built (`keynook --version`).
-- Your macOS version and shell.
+- Your operating system and its version, and your shell.
 - The type of issue and its impact.
 - Step-by-step reproduction with made-up key names and values.
 - Any known workaround.
