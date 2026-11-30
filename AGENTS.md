@@ -42,8 +42,8 @@ newly matching skills before continuing. Human contributors do not need them.
 | --- | --- |
 | Build | `cargo build` |
 | Test | `cargo test --workspace` (one file: `cargo test -p keynook-tui --test screen`) |
-| Real-Keychain test | `KEYNOOK_KEYCHAIN_TESTS=1 cargo test -p keynook-core --test keychain` |
-| Lint the Linux and Windows code | `./scripts/check.sh platforms` |
+| Test against this system's real secret store (throwaway prefix) | `KEYNOOK_STORE_TESTS=1 cargo test -p keynook-core --test store`; on Linux, prefix `scripts/with-test-keyring.sh` so it uses a throwaway keyring |
+| Lint the other systems' code | `./scripts/check.sh platforms` |
 | Fix formatting | `cargo fmt --all` |
 | Everything CI runs | `./scripts/check.sh` (`--list` shows the stages; one stage: `./scripts/check.sh lint`) |
 | What CI will run for your branch | `./scripts/ci-scope.sh areas origin/main` |
@@ -93,7 +93,7 @@ Run `./scripts/check.sh` once before saying the work is done.
 | `crates/keynook-core/` | The rules: `Vault` (one owner for add, set, scope, rename, remove, import, publish), registry, doctor, the `.env` reader, `key_file` (.env, .json and .csv), `shell` (integration scripts and the marked block), `preferences`, `remote_config`. `src/platform/` holds each system's secret store, session environment and login item; `memory.rs` the in-memory store and session tests use |
 | `crates/keynook-tui/` | The full-screen manager plain `keynook` opens: screen state (`screen.rs`), drawing (`drawing.rs`), boxes and dialogs (`panel.rs`), text fields, raw terminal mode; tests in `tests/screen.rs` |
 | `crates/keynook/` | The command-line interface: argument parsing, terminal input and output. `lifecycle.rs` holds setup, export and uninstall; `ui.rs` wires the full-screen manager |
-| `scripts/` | `check.sh`, `ci-scope.sh`, `install.sh`, and the release scripts: `package.sh` (universal archive), `formula.sh` and `check-formula.sh` (Homebrew formula), `version.sh`, `release-notes.sh`, `credits.sh` (checks a version's changelog credits), `remote-config.swift` (signs `feed/app.json`: `swift scripts/remote-config.swift sign feed/app.json`, key in the maintainer's login Keychain) |
+| `scripts/` | `check.sh`, `ci-scope.sh`, `lint-platforms.sh`, `with-test-keyring.sh`, `install.sh`, and the release scripts: `package.sh` (universal archive), `formula.sh` and `check-formula.sh` (Homebrew formula), `version.sh`, `release-notes.sh`, `credits.sh` (checks a version's changelog credits), `remote-config.swift` (signs `feed/app.json`: `swift scripts/remote-config.swift sign feed/app.json`, key in the maintainer's login Keychain) |
 | `feed/` | `app.json` and its signature: messages, flags and values keynook reads without a release. See `feed/README.md` |
 | `.github/` | Workflows, issue forms and the pull request template |
 

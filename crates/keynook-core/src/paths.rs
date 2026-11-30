@@ -92,17 +92,18 @@ mod tests {
             environment(&[]).config_directory,
             PathBuf::from("/home/me/.config/keynook")
         );
+        // An absolute path on this system: /x, or C:\x on Windows.
+        let xdg = if cfg!(windows) { r"C:\x" } else { "/x" };
         assert_eq!(
-            environment(&[("XDG_CONFIG_HOME", "/x")]).config_directory,
-            PathBuf::from("/x/keynook")
+            environment(&[("XDG_CONFIG_HOME", xdg)]).config_directory,
+            PathBuf::from(xdg).join("keynook")
         );
         assert_eq!(
             environment(&[("XDG_CONFIG_HOME", "relative")]).config_directory,
             PathBuf::from("/home/me/.config/keynook")
         );
         assert_eq!(
-            environment(&[("KEYNOOK_CONFIG_DIR", "/c"), ("XDG_CONFIG_HOME", "/x")])
-                .config_directory,
+            environment(&[("KEYNOOK_CONFIG_DIR", "/c"), ("XDG_CONFIG_HOME", xdg)]).config_directory,
             PathBuf::from("/c")
         );
     }

@@ -54,6 +54,28 @@ expect select tests=all crates/keynook-core/src/memory.rs
 expect classify code=false scripts/install.sh
 expect classify shell=true scripts/install.sh
 expect select tests=none scripts/install.sh
+# The scripts the Rust job runs are code too.
+expect classify code=true scripts/lint-platforms.sh
+expect classify code=true scripts/with-test-keyring.sh
+# Code for one system starts that system's job: by path, or by a cfg naming it.
+expect classify macos=false crates/keynook-core/src/vault.rs
+expect classify windows=false crates/keynook-core/src/vault.rs
+expect classify macos=true crates/keynook-core/src/platform/macos.rs
+expect classify windows=false crates/keynook-core/src/platform/macos.rs
+expect classify windows=true crates/keynook-core/src/platform/windows.rs
+expect classify macos=false crates/keynook-core/src/platform/windows.rs
+expect classify windows=true crates/keynook-core/src/shell/powershell.ps1
+expect classify macos=true crates/keynook-tui/src/terminal.rs
+expect classify windows=true crates/keynook-tui/src/terminal.rs
+expect classify macos=true crates/keynook-core/tests/store.rs
+expect classify windows=true crates/keynook-core/tests/store.rs
+expect classify macos=true scripts/package.sh
+expect classify macos=true Cargo.lock
+expect classify windows=true crates/keynook/Cargo.toml
+expect classify macos=true crates/keynook/src/deleted_file.rs
+expect classify macos=false README.md
+expect classify macos=true .github/workflows/ci.yml
+expect classify windows=true unlisted/file.txt
 # The formula's sources run the Homebrew checks; the release scripts are shell only.
 expect classify formula=true scripts/formula.sh
 expect classify formula=true scripts/check-formula.sh

@@ -102,10 +102,25 @@ impl SecretStore for SecretServiceStore {
         }
     }
 
+    /// Reads each write back: a keyring that has only just started can keep an empty value
+    /// for the first item written to it, so a write that didn't take is made again.
     fn set_value(&self, value: &SecretValue, name: &KeyName) -> Result<()> {
-        self.entry(name)?
-            .set_password(value.exposed())
-            .map_err(|error| failure(&format!("Couldn't save {name}"), error))
+        let entry = self.entry(name)?;
+        for _ in 0..3 {
+            entry
+                .set_password(value.exposed())
+                .map_err(|error| failure(&format!("Couldn't save {name}"), error))?;
+            if entry
+                .get_password()
+                .is_ok_and(|saved| saved == value.exposed())
+            {
+                return Ok(());
+            }
+        }
+        Err(KeynookError::with_hint(
+            format!("The Secret Service didn't keep the value of {name}."),
+            "Check that your login keyring is unlocked, then try again.",
+        ))
     }
 
     fn remove_value(&self, name: &KeyName) -> Result<bool> {

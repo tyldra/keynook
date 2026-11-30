@@ -4,10 +4,10 @@
 #
 # The "changes" job runs first and picks the jobs a change needs
 # (scripts/ci-scope.sh), so a docs-only change finishes in seconds and starts
-# no macOS runner. A changed path that no list in the script names runs
-# everything. The Rust work runs on the macOS image, where the macOS code
-# builds and its tests run, and lints the Linux and Windows code there too;
-# shell scripts and workflows are checked on Linux.
+# no macOS or Windows runner. A changed path that no list in the script names
+# runs everything. The Rust work runs on Linux, which lints the macOS and
+# Windows code too; a pull request starts the macOS or Windows job only when it
+# changes code for that system. Pushes to main and the weekly run start both.
 # There are deliberately no paths filters on the triggers: a skipped workflow
 # never reports "ci", and the merge would wait forever.
 name: CI
@@ -45,6 +45,8 @@ jobs:
         shell: bash
     outputs:
       code: ${{ steps.scope.outputs.code }}
+      macos: ${{ steps.scope.outputs.macos }}
+      windows: ${{ steps.scope.outputs.windows }}
       formula: ${{ steps.scope.outputs.formula }}
       shell: ${{ steps.scope.outputs.shell }}
       workflows: ${{ steps.scope.outputs.workflows }}
@@ -130,12 +132,47 @@ jobs:
       - name: Check
         run: PATH="$HOME/go/bin:$HOME/.local/bin:$PATH" ./scripts/check.sh --all shell workflows
 
-  macos:
-    # Format, lint, build and test in one job: the workspace builds in about a
-    # minute, so a second macOS runner would cost more than it saves.
+  rust:
+    # Format, lint (for every system, from here), build and test, on Linux.
+    # The tests include the one against a real Secret Service, run in a
+    # throwaway GNOME Keyring.
     name: Format, lint, build and test
     needs: changes
     if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # rustup installs the toolchain rust-toolchain.toml names, with its
+      # components and targets.
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+      # Compiled dependencies, keyed on the lockfile and the toolchain. Only main
+      # saves them; pull requests restore main's.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install GNOME Keyring
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends gnome-keyring dbus
+      - name: Check
+        env:
+          # all, none (build the tests without running them) or the tests the
+          # change reaches; see scripts/check.sh.
+          CHECK_TESTS: ${{ needs.changes.outputs.tests }}
+          KEYNOOK_STORE_TESTS: "1"
+        run: scripts/with-test-keyring.sh ./scripts/check.sh --all format lint platforms build test
+
+  macos:
+    # The tests on macOS, with the one against the real login Keychain, and
+    # the universal release archive. Only for changes to macOS code, on main
+    # and weekly: everything else was linted for macOS on Linux.
+    name: macOS
+    needs: changes
+    if: needs.changes.outputs.macos == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.code == 'true')
     # macOS 27 with Xcode 27 (public preview image).
     runs-on: xcode-27
     timeout-minutes: 30
@@ -144,20 +181,50 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/select-xcode
-      # rustup installs the toolchain rust-toolchain.toml names, with its
-      # components and targets.
       - name: Install Rust
         run: rustup show active-toolchain || rustup toolchain install
-      - name: Check
+      # Compiled dependencies, keyed on the lockfile and the toolchain. Only main
+      # saves them; pull requests restore main's.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test
         env:
-          # all, none (build the tests without running them) or the tests the
-          # change reaches; see scripts/check.sh.
-          CHECK_TESTS: ${{ needs.changes.outputs.tests }}
-        run: ./scripts/check.sh --all format lint platforms build test
+          KEYNOOK_STORE_TESTS: "1"
+        run: ./scripts/check.sh --all test
+      - name: Build the release archive
+        run: ./scripts/package.sh "$RUNNER_TEMP/dist"
+
+  windows:
+    # The tests on Windows, with the one against the real Credential Manager.
+    # Only for changes to Windows code, on main and weekly.
+    name: Windows
+    needs: changes
+    if: needs.changes.outputs.windows == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.code == 'true')
+    runs-on: windows-2025
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
+      # Compiled dependencies, keyed on the lockfile and the toolchain. Only main
+      # saves them; pull requests restore main's.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Test
+        env:
+          KEYNOOK_STORE_TESTS: "1"
+        run: ./scripts/check.sh --all test
 
   formula:
     # brew style and audit on the formula, as the tap's CI runs them. Its own job,
-    # so it runs beside the Rust job instead of after it. It needs Homebrew, not
+    # so it runs beside the Rust jobs instead of after them. It needs Homebrew, not
     # Xcode; the image matches the release workflow's formula check.
     name: Homebrew formula
     needs: changes
@@ -200,7 +267,7 @@ jobs:
     # succeeded or was skipped because the change did not need it.
     name: ci
     if: always()
-    needs: [changes, static, macos, formula]
+    needs: [changes, static, rust, macos, windows, formula]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}

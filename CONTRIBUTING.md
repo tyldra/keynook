@@ -78,7 +78,7 @@ a binary the next build replaces.
    | --- | --- |
    | Format | `cargo fmt --all --check` |
    | Lint | `cargo clippy --workspace --all-targets` with warnings as errors |
-   | Platforms | The same lint for the Linux and Windows targets |
+   | Platforms | The same lint for the other two systems' targets (`scripts/lint-platforms.sh`) |
    | Build | `cargo build --release` |
    | Test | `cargo test --workspace` |
    | Shell | `shellcheck` on every tracked `*.sh` file, then `scripts/ci-scope.test.sh` |
@@ -86,12 +86,16 @@ a binary the next build replaces.
    | Formula | `brew style` and `brew audit` on the Homebrew formula, as the tap's CI runs them |
 
    Fix formatting with `cargo fmt --all`.
-   The test that uses the real login Keychain runs only with
-   `KEYNOOK_KEYCHAIN_TESTS=1 ./scripts/check.sh test`; run it when you change
-   `crates/keynook-core/src/platform/macos.rs`.
+   The test that uses your system's real secret store, under a throwaway
+   prefix, runs only with `KEYNOOK_STORE_TESTS=1 ./scripts/check.sh test`; run
+   it when you change `crates/keynook-core/src/platform/`. On Linux, wrap it
+   in `scripts/with-test-keyring.sh` to use a throwaway GNOME Keyring instead
+   of your own.
 
    CI runs only what your change needs (`scripts/ci-scope.sh` decides): a
-   docs-only pull request finishes in seconds and starts no macOS runner.
+   docs-only pull request finishes in seconds, and the macOS and Windows jobs
+   start only for code that runs on those systems. Linux lints that code for
+   every pull request.
    `./scripts/ci-scope.sh areas origin/main` shows what it will run.
 
 ## Commit messages and pull request titles
