@@ -24,8 +24,16 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- **Profiles you make.** `keynook profiles new`, `rename` and `delete` change your profiles, beyond dev and prod; deleting one keeps its keys. [#55](https://github.com/tyldra/keynook/pull/55)
+- **A Profiles page.** `p` in the full-screen view shows each profile, its keys and which one is on, and switches, makes, renames and deletes profiles and puts keys in or takes them out. [#55](https://github.com/tyldra/keynook/pull/55)
+
 ### Changed
 
+- **A key is in a profile only when you put it there.** A name like `API_KEY_21ST_DEV` no longer fills `API_KEY_21ST` under dev by its ending; `keynook add NAME --profile dev` or `keynook profiles put` puts a key in. Keys that already filled a name this way stay in their profile. [#55](https://github.com/tyldra/keynook/pull/55)
+- **Publishing moved to the ctrl k list**, so `p` opens profiles. [#55](https://github.com/tyldra/keynook/pull/55)
+- **Key names follow your keyboard:** control and option on a Mac, ctrl and alt on Linux and Windows. [#55](https://github.com/tyldra/keynook/pull/55)
 - **One panel for the keys.** The second panel beside the keys in a wide window is gone; the keys take the whole width, with a line under them saying what the selected one does. ([#54](https://github.com/tyldra/keynook/pull/54))
 - **Control keys are spelled out.** The hints say `ctrl k` and `ctrl s` instead of `⌃K` and `⌃S`. ([#54](https://github.com/tyldra/keynook/pull/54))
 
