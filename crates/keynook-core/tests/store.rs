@@ -1,40 +1,39 @@
-//! Talks to the real login Keychain under a throwaway service prefix. Run it with
-//! KEYNOOK_KEYCHAIN_TESTS=1 cargo test -p keynook-core --test keychain.
-#![cfg(target_os = "macos")]
+//! Talks to this system's real secret store (the login Keychain, the Secret Service or
+//! Credential Manager) under a throwaway service prefix. Run it with
+//! KEYNOOK_STORE_TESTS=1 cargo test -p keynook-core --test store.
 
-use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use keynook_core::platform::account_name;
-use keynook_core::platform::command::SystemCommandRunner;
-use keynook_core::platform::macos::KeychainStore;
+use keynook_core::paths::KeynookEnvironment;
 use keynook_core::vault::SecretStore;
-use keynook_core::{KeyName, SecretValue};
+use keynook_core::{KeyName, SecretValue, platform};
 
 #[test]
 fn stores_reads_lists_and_removes_an_item() {
-    if std::env::var("KEYNOOK_KEYCHAIN_TESTS").as_deref() != Ok("1") {
+    if std::env::var("KEYNOOK_STORE_TESTS").as_deref() != Ok("1") {
         return;
     }
+    let folder = tempfile::tempdir().unwrap();
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap()
         .as_nanos();
-    let store = KeychainStore::new(
-        &format!("keynook-test-{nanos}"),
-        &account_name(),
-        Arc::new(SystemCommandRunner),
+    let prefix = format!("keynook-test-{nanos}");
+    let environment = KeynookEnvironment::new(
+        |name| (name == "KEYNOOK_SERVICE_PREFIX").then(|| prefix.clone()),
+        folder.path().to_path_buf(),
     );
+    let store = platform::current(&environment).store;
     let key = KeyName::new("ROUND_TRIP").unwrap();
     let value =
         SecretValue::new(r#"it's "quoted" $HOME \back\slash ключ ✓ # not a comment"#).unwrap();
-    struct Cleanup<'a>(&'a KeychainStore, &'a KeyName);
+    struct Cleanup<'a>(&'a dyn SecretStore, &'a KeyName);
     impl Drop for Cleanup<'_> {
         fn drop(&mut self) {
             let _ = self.0.remove_value(self.1);
         }
     }
-    let _cleanup = Cleanup(&store, &key);
+    let _cleanup = Cleanup(store.as_ref(), &key);
 
     assert!(store.value(&key).unwrap().is_none());
     store.set_value(&value, &key).unwrap();
