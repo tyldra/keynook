@@ -5,11 +5,9 @@
 *.key
 *.p12
 
-# Swift Package Manager and Xcode build output.
-.build/
-.swiftpm/
-*.xcodeproj
-DerivedData/
+# Cargo build output.
+/target/
+
 # Release archives from scripts/package.sh.
 dist/
 

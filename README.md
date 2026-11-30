@@ -81,7 +81,7 @@ To remove Keynook and everything it added or changed, your keys included, run `k
 
 Each release is built by GitHub Actions from its tag, never on a laptop, and comes with a SHA-256 checksum and a build provenance attestation; the release notes show how to check both. The Homebrew formula pins the checksum, and installs shell completions for zsh, bash and fish.
 
-To build it yourself instead, you need Xcode 27 (Swift 6.4) or later:
+To build it yourself instead, you need [rustup](https://rustup.rs), which installs the Rust version the repository names:
 
 ```sh
 git clone https://github.com/tyldra/keynook.git

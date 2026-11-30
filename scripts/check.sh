@@ -10,9 +10,9 @@
 #   --list           Print the stages and their commands, then exit.
 #   -h, --help       Show this help.
 #
-# Stages: format lint build test shell workflows formula.
+# Stages: format lint platforms build test shell workflows formula.
 # Override a stage command with CHECK_<STAGE>_CMD, for example
-# CHECK_TEST_CMD='cargo test --locked'. Set it to an empty string to disable a
+# CHECK_TEST_CMD='cargo test --workspace --locked'. Set it to an empty string to disable a
 # stage that does not apply to this project.
 #
 # CHECK_TESTS picks the tests, as scripts/ci-scope.sh prints them: unset or
@@ -25,20 +25,21 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$ROOT"
 
-FORMAT_CMD=${CHECK_FORMAT_CMD-'swift format lint --strict --recursive Package.swift Sources Tests'}
-# Lint: every target, dependencies included, built with warnings as errors and with
-# soft-deprecated API reported, in its own build folder so it does not
-# invalidate the normal build.
-LINT_CMD=${CHECK_LINT_CMD-'swift build --build-tests --scratch-path .build/lint -Xswiftc -warnings-as-errors -Xswiftc -Xfrontend -Xswiftc -warn-soft-deprecated'}
-BUILD_CMD=${CHECK_BUILD_CMD-'swift build -c release'}
-TEST_CMD=${CHECK_TEST_CMD-'swift test'}
-TEST_BUILD_CMD=${CHECK_TEST_BUILD_CMD-'swift build --build-tests'}
-# ci-scope.sh selects all tests for every code change (the suite runs in about a
-# second), so this only runs when CHECK_TESTS names suites by hand.
-SELECTED_TEST_CMD=${CHECK_SELECTED_TEST_CMD-'for suite in "$@"; do swift test --filter "$suite"; done'}
+FORMAT_CMD=${CHECK_FORMAT_CMD-'cargo fmt --all --check'}
+# Lint: every crate and its tests, with warnings as errors.
+LINT_CMD=${CHECK_LINT_CMD-'cargo clippy --workspace --all-targets --locked -- -D warnings'}
+# The Linux and Windows code compiles on any machine: lint it for both targets,
+# so a change made on a Mac can't break the other systems unseen.
+PLATFORMS_CMD=${CHECK_PLATFORMS_CMD-'for target in x86_64-unknown-linux-gnu x86_64-pc-windows-msvc; do cargo clippy --workspace --all-targets --locked --target "$target" -- -D warnings; done'}
+BUILD_CMD=${CHECK_BUILD_CMD-'cargo build --release --locked'}
+TEST_CMD=${CHECK_TEST_CMD-'cargo test --workspace --locked'}
+TEST_BUILD_CMD=${CHECK_TEST_BUILD_CMD-'cargo test --workspace --locked --no-run'}
+# ci-scope.sh selects all tests for every code change (the suite runs in a few
+# seconds), so this only runs when CHECK_TESTS names tests by hand.
+SELECTED_TEST_CMD=${CHECK_SELECTED_TEST_CMD-'for name in "$@"; do cargo test --workspace --locked -- "$name"; done'}
 TESTS=${CHECK_TESTS:-all}
 
-ALL_STAGES="format lint build test shell workflows formula"
+ALL_STAGES="format lint platforms build test shell workflows formula"
 
 strict=false
 stages=()
@@ -85,6 +86,7 @@ stage_command() {
   case $1 in
     format) printf '%s' "$FORMAT_CMD" ;;
     lint) printf '%s' "$LINT_CMD" ;;
+    platforms) printf '%s' "$PLATFORMS_CMD" ;;
     build) printf '%s' "$BUILD_CMD" ;;
     test)
       case $TESTS in
@@ -232,7 +234,7 @@ run_formula_stage() {
 
 for stage in "${stages[@]}"; do
   case $stage in
-    format | lint | build | test) run_command_stage "$stage" ;;
+    format | lint | platforms | build | test) run_command_stage "$stage" ;;
     shell) run_shell_stage ;;
     workflows) run_workflows_stage ;;
     formula) run_formula_stage ;;

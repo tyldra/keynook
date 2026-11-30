@@ -16,7 +16,10 @@ This guide explains how to propose a change and what makes it easy to accept.
 
 ## Set up
 
-You need macOS 15 or later and Xcode 27 (Swift 6.4) or later.
+You need [rustup](https://rustup.rs). It installs the Rust version that
+`rust-toolchain.toml` names on the first build. Keynook's releases are for
+macOS 15 or later; the Linux and Windows code builds there too, but has no
+release yet.
 
 ```sh
 git clone https://github.com/tyldra/keynook.git
@@ -24,8 +27,7 @@ cd keynook
 ./scripts/check.sh
 ```
 
-Swift Package Manager fetches the one dependency, swift-argument-parser, on
-the first build.
+Cargo fetches the dependencies that `Cargo.lock` pins on the first build.
 
 ### Keep your own keys out of it
 
@@ -36,7 +38,7 @@ and a separate set of Keychain items:
 ```sh
 export KEYNOOK_CONFIG_DIR="$(mktemp -d)"
 export KEYNOOK_SERVICE_PREFIX=keynook-dev
-swift run keynook add EXAMPLE_KEY
+cargo run -q -p keynook -- add EXAMPLE_KEY
 ```
 
 Use made-up names and values. `publish`, `add`, `set` and `rename` still
@@ -54,8 +56,9 @@ a binary the next build replaces.
 2. Keep the change focused on one purpose. Split unrelated work into separate
    pull requests.
 3. Add or update tests that prove the change. The rules live in
-   `Sources/KeynookCore` and are tested in `Tests/KeynookCoreTests` with an
-   in-memory store and session, so most tests never touch the Keychain.
+   `crates/keynook-core` and are tested with an in-memory store and session
+   (`src/memory.rs`), so most tests never touch the Keychain. The full-screen
+   manager's tests are in `crates/keynook-tui/tests/screen.rs`.
 4. Update documentation, and add a line to `CHANGELOG.md` under `Unreleased`
    when behavior visible to users changes. Write what a user now sees, not how
    the code changed: "`keynook list` shows keys in the order you added them",
@@ -73,19 +76,19 @@ a binary the next build replaces.
 
    | Stage | Command |
    | --- | --- |
-   | Format | `swift format lint --strict --recursive Package.swift Sources Tests` |
-   | Lint | `swift build --build-tests` with warnings as errors and soft-deprecated API reported |
-   | Build | `swift build -c release` |
-   | Test | `swift test` |
+   | Format | `cargo fmt --all --check` |
+   | Lint | `cargo clippy --workspace --all-targets` with warnings as errors |
+   | Platforms | The same lint for the Linux and Windows targets |
+   | Build | `cargo build --release` |
+   | Test | `cargo test --workspace` |
    | Shell | `shellcheck` on every tracked `*.sh` file, then `scripts/ci-scope.test.sh` |
    | Workflows | `actionlint` and `zizmor` |
    | Formula | `brew style` and `brew audit` on the Homebrew formula, as the tap's CI runs them |
 
-   Fix formatting with
-   `swift format format --in-place --recursive Package.swift Sources Tests`.
+   Fix formatting with `cargo fmt --all`.
    The test that uses the real login Keychain runs only with
    `KEYNOOK_KEYCHAIN_TESTS=1 ./scripts/check.sh test`; run it when you change
-   `SecretStore.swift`.
+   `crates/keynook-core/src/platform/macos.rs`.
 
    CI runs only what your change needs (`scripts/ci-scope.sh` decides): a
    docs-only pull request finishes in seconds and starts no macOS runner.

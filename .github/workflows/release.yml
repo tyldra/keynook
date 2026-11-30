@@ -2,7 +2,7 @@
 #
 #   git tag -s v0.1.0 -m "Keynook 0.1.0" && git push origin v0.1.0
 #
-# The tag must match Keynook.version (scripts/version.sh), and CHANGELOG.md must
+# The tag must match the workspace version in Cargo.toml (scripts/version.sh), and CHANGELOG.md must
 # have a section for that version. verify, build and formula run side by side on
 # separate runners; publish runs only once all three passed, so an unchecked
 # build is never published:
@@ -46,6 +46,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/select-xcode
+      # rustup installs the toolchain rust-toolchain.toml names, with its
+      # components and targets.
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
       - name: Check the tag against the version and CHANGELOG.md
         env:
           EVENT: ${{ github.event_name }}
@@ -53,7 +57,7 @@ jobs:
         run: |
           version=$(./scripts/version.sh)
           if [[ "$EVENT" == push && "$TAG" != "v$version" ]]; then
-            echo "::error::Tag $TAG does not match Keynook.version $version."
+            echo "::error::Tag $TAG does not match the version in Cargo.toml, $version."
             exit 1
           fi
           ./scripts/release-notes.sh "$version" > /dev/null
@@ -65,7 +69,7 @@ jobs:
         run: ./scripts/credits.sh "$(./scripts/version.sh)"
       # No caches: the release is checked from scratch.
       - name: Check
-        run: ./scripts/check.sh --all format lint test
+        run: ./scripts/check.sh --all format lint platforms test
 
   build:
     # No needs: verify. It starts at once; publish waits for all three.
@@ -84,6 +88,10 @@ jobs:
         with:
           persist-credentials: false
       - uses: $/.github/actions/select-xcode
+      # rustup installs the toolchain rust-toolchain.toml names, with its
+      # components and targets.
+      - name: Install Rust
+        run: rustup show active-toolchain || rustup toolchain install
       # From scratch, without any cache: what is published is built only from
       # this commit.
       - name: Build and package

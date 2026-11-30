@@ -27,18 +27,18 @@ is_full() {
 }
 # Source code and what builds it: format, lint, build and test.
 is_code() {
-  case $1 in Sources/* | Tests/* | Package.swift | Package.resolved | .swift-format) return 0 ;; esac
+  case $1 in crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml) return 0 ;; esac
   return 1
 }
 # What every test depends on: the lockfile, the toolchain pin, build and test
 # configuration, shared fixtures and helpers. A change here runs every test.
 is_test_global() {
-  case $1 in Package.swift | Package.resolved | .swift-format | Tests/KeynookCoreTests/Fakes.swift) return 0 ;; esac
+  case $1 in Cargo.toml | Cargo.lock | rust-toolchain.toml | crates/*/Cargo.toml | crates/keynook-core/src/memory.rs) return 0 ;; esac
   return 1
 }
 # What the Homebrew formula is made from: brew style and audit.
 is_formula() {
-  case $1 in scripts/formula.sh | scripts/check-formula.sh | scripts/version.sh | Sources/keynook/Keynook.swift) return 0 ;; esac
+  case $1 in scripts/formula.sh | scripts/check-formula.sh | scripts/version.sh | Cargo.toml) return 0 ;; esac
   return 1
 }
 is_shell() {
@@ -79,7 +79,7 @@ classify() {
 }
 
 # affected_tests <file>...: the tests that changed code files reach. The whole
-# suite runs in about a second, less than selecting would save, so every code
+# suite runs in a few seconds, less than selecting would save, so every code
 # change runs every test.
 affected_tests() {
   echo all

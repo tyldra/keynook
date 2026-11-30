@@ -13,10 +13,17 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$root"
 out="${1:-$root/dist}"
 version=$(scripts/version.sh)
-arches=(--arch arm64 --arch x86_64)
+targets=(aarch64-apple-darwin x86_64-apple-darwin)
 
-swift build -c release --product keynook "${arches[@]}" >&2
-binary="$(swift build -c release --product keynook "${arches[@]}" --show-bin-path)/keynook"
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+slices=()
+for target in "${targets[@]}"; do
+  cargo build --release --locked -p keynook --target "$target" >&2
+  slices+=("target/$target/release/keynook")
+done
+binary="$stage/keynook-universal"
+lipo -create -output "$binary" "${slices[@]}"
 for arch in arm64 x86_64; do lipo "$binary" -verify_arch "$arch"; done
 built=$("$binary" --version)
 if [[ "$built" != "$version" ]]; then
@@ -24,9 +31,7 @@ if [[ "$built" != "$version" ]]; then
   exit 1
 fi
 
-stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
-cp "$binary" "$stage/keynook"
+mv "$binary" "$stage/keynook"
 cp LICENSE "$stage/LICENSE"
 codesign --force --sign - --options runtime --identifier com.tyldra.keynook "$stage/keynook"
 codesign --verify --strict "$stage/keynook"
