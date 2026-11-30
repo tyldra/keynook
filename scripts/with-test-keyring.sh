@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Runs a command with a throwaway Secret Service: GNOME Keyring on a private
-# D-Bus session, keeping an unlocked, unencrypted login keyring in a temporary
-# folder. Your own keyring and session are never touched. CI runs the Linux
+# D-Bus session, keeping an encrypted login keyring in a temporary folder,
+# made and unlocked with a throwaway password on stdin, so nothing prompts.
+# Your own keyring and session are never touched. CI runs the Linux
 # tests in it, so the test against the real store (KEYNOOK_STORE_TESTS=1)
 # reaches a Secret Service. Needs gnome-keyring and dbus-run-session.
 #
@@ -14,11 +15,9 @@ fi
 data=$(mktemp -d)
 trap 'rm -rf "$data"' EXIT
 mkdir -m 700 "$data/keyrings"
-# An unencrypted keyring opens without a password prompt, which needs a display.
-printf '[keyring]\ndisplay-name=login\nctime=0\nmtime=0\nlock-on-idle=false\nlock-after=false\n' \
-  >"$data/keyrings/login.keyring"
-printf login >"$data/keyrings/default"
-chmod 600 "$data/keyrings/"*
 export XDG_DATA_HOME="$data"
+# Encrypted, as a real login keyring is. An unencrypted one is a text file that
+# GNOME Keyring reads back wrongly: a value with a backslash, such as the
+# end-to-end test's, comes back empty whenever the daemon reloads the file.
 # shellcheck disable=SC2016 # Expanded by the inner shell.
-dbus-run-session -- sh -c 'gnome-keyring-daemon --start --components=secrets >/dev/null && exec "$@"' sh "$@"
+dbus-run-session -- sh -c 'printf %s throwaway | gnome-keyring-daemon --unlock --components=secrets >/dev/null && exec "$@"' sh "$@"
