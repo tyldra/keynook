@@ -24,6 +24,15 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Changed
+
+- **One panel for the keys.** The second panel beside the keys in a wide window is gone; the keys take the whole width, with a line under them saying what the selected one does. ([#54](https://github.com/tyldra/keynook/pull/54))
+- **Control keys are spelled out.** The hints say `ctrl k` and `ctrl s` instead of `⌃K` and `⌃S`. ([#54](https://github.com/tyldra/keynook/pull/54))
+
+### Fixed
+
+- **No more lines through a dialog under the mouse.** Pointing at the chosen option, or a focused button, no longer underlines it. ([#54](https://github.com/tyldra/keynook/pull/54))
+
 ## [0.8.0] - 2026-11-29
 
 **Keynook for Linux and Windows, rewritten in Rust.**

@@ -31,7 +31,7 @@ impl Style {
     pub const LINE: Style = Style(1 << 9);
     /// What sits behind an open dialog.
     pub const FAINT: Style = Style(1 << 10);
-    /// Under the pointer: a soft surface, or an underline where there's no room for one.
+    /// Under the pointer: a soft surface, or an underline without colours.
     pub const HOVERED: Style = Style(1 << 11);
     /// Drawn in one accent colour whatever the chosen one is, for the colour choices themselves.
     pub const SWATCH_TERMINAL: Style = Style(1 << 12);
@@ -85,11 +85,9 @@ impl Style {
     pub fn codes(self, palette: &Palette) -> Vec<String> {
         let tones = palette.tones.as_ref();
         let mut codes: Vec<String> = Vec::new();
-        // Under the pointer: a surface where it shows; on a bar or a button that already has
-        // one, or without colours, an underline.
-        if self.contains(Self::HOVERED)
-            && (tones.is_none() || self.contains(Self::SELECTED) || self.contains(Self::FOCUSED))
-        {
+        // Under the pointer: a surface where it shows, or without colours an underline. A
+        // selected row or a focused button already stands out, so it stays as it is.
+        if self.contains(Self::HOVERED) && tones.is_none() {
             codes.push("4".into());
         }
         if self.contains(Self::STRONG) {

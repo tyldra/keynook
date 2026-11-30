@@ -110,8 +110,8 @@ Run `./scripts/check.sh` once before saying the work is done.
 - Values reach `/usr/bin/security` on stdin, never in its arguments.
 - The full-screen manager draws values only while tab has them shown, and
   always opens with them hidden; `tests/screen.rs` checks both. A header line
-  names the profile; the keys panel (search at its top) and, from 96 columns,
-  the detail panel sit under it, with the hints on the last line. Settings
+  names the profile; the keys panel (search at its top, a sentence about the
+  selected key at its bottom) sits under it, with the hints on the last line. Settings
   replace the panels; anything that asks for input or confirmation opens as a
   centred `Panel` dialog (`Style::RAISED`, with a shadow) over the dimmed screen
   and closes with escape. Never let colour alone carry state: the

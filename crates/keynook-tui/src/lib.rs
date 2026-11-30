@@ -69,7 +69,7 @@ pub fn run(
     let mut pointer = Pointer::Default;
     loop {
         let (width, height) = terminal.size();
-        screen.prepare(height, width);
+        screen.prepare(height);
         if colors && palette.accent != screen.accent {
             palette = palette.with_accent(screen.accent);
         }

@@ -18,7 +18,7 @@ pub enum ProfileSource {
     FileDefault,
 }
 
-/// The profile on where the screen opened, and the project there, as the header and the detail
+/// The profile on where the screen opened, and the project there, as the header and the list
 /// panel show them. The keynook command works it out; the screen only shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct ProfileView {

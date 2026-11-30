@@ -196,7 +196,7 @@ pub enum Mode {
     },
     /// Everything that can be done with one key, from space or a right click.
     Actions(KeyName, usize),
-    /// Every action and every key, found by typing part of its name: ⌃K.
+    /// Every action and every key, found by typing part of its name: ctrl k.
     Palette(Field, usize),
     /// Which profile fills the names, and how far the switch reaches: P.
     Profile(ProfileForm),
@@ -299,7 +299,7 @@ pub struct PaletteCommand {
 /// with them hidden.
 ///
 /// A header line names the profile on and the project. The keys sit in one panel with the
-/// search box above them, and on a wide screen the selected key's detail sits beside them; the
+/// search box above them, and a line under them says what the selected one does; the
 /// hints for the keys that work now run along the bottom. Settings take the panels' place.
 /// Anything that asks for input or confirmation opens as a dialog in the middle of the screen,
 /// over the dimmed screen, and closes with escape.
@@ -500,10 +500,9 @@ impl KeynookScreen {
         self.clamp_cursor();
     }
 
-    /// Scrolls so the selection is on screen in a window `height` lines tall and `width` wide;
-    /// with a width of 0, as if the detail panel were off.
-    pub fn prepare(&mut self, height: usize, width: usize) {
-        self.page_size = Self::list_height(height, !self.shows_detail(width));
+    /// Scrolls so the selection is on screen in a window `height` lines tall.
+    pub fn prepare(&mut self, height: usize) {
+        self.page_size = Self::list_height(height, true);
         self.clamp_cursor();
         if self.cursor < self.scroll {
             self.scroll = self.cursor;
