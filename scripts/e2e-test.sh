@@ -93,7 +93,7 @@ expect_lacks() { # <what> <text> <needle>
 export KEYNOOK_CONFIG_DIR="$work/config"
 export KEYNOOK_SERVICE_PREFIX="keynook-e2e-$RANDOM$RANDOM"
 export KEYNOOK_NO_UPDATE_CHECK=1
-names=(E2E_SHELLS E2E_DEMAND E2E_PROF E2E_PROF_DEV E2E_RENAMED E2E_IMPORTED E2E_EXPORTED)
+names=(E2E_SHELLS E2E_DEMAND E2E_PROF E2E_PROF_DEV E2E_LOOSE_DEV E2E_RENAMED E2E_IMPORTED E2E_EXPORTED)
 cleanup() {
   for name in "${names[@]}"; do kn remove "$name" --yes >/dev/null 2>&1 || true; done
   if [ -n "${tmux_socket:-}" ]; then tmux -L "$tmux_socket" kill-server >/dev/null 2>&1 || true; fi
@@ -152,6 +152,18 @@ expect_eq "run --only passes an on-demand key" "$(kn run --only E2E_DEMAND -- sh
 expect_eq "run without --only leaves it out" "$(kn run -- sh -c 'printf %s "${E2E_DEMAND-unset}"')" "unset"
 expect_eq "run passes shells keys" "$(kn run -- sh -c 'printf %s "$E2E_PROF"')" "prof-base"
 expect_eq "run --profile dev fills NAME from NAME_DEV" "$(kn run --profile dev -- sh -c 'printf %s "$E2E_PROF"')" "prof-dev"
+loose() { kn run --profile dev -- sh -c 'printf %s "${E2E_LOOSE-unset}"'; }
+printf 'loose' | kn add E2E_LOOSE_DEV --scope shells >/dev/null 2>&1
+expect_eq "a key ending in _DEV isn't in dev until you put it there" "$(loose)" "unset"
+kn profiles put E2E_LOOSE_DEV dev >/dev/null 2>&1
+expect_eq "profiles put makes it fill its name" "$(loose)" "loose"
+kn profiles take E2E_LOOSE_DEV >/dev/null 2>&1
+expect_eq "profiles take takes it out" "$(loose)" "unset"
+kn profiles new e2eqa >/dev/null 2>&1
+kn profiles rename e2eqa e2estage >/dev/null 2>&1
+expect_has "profiles new and rename" "$(kn profiles)" "e2estage"
+kn profiles delete e2estage >/dev/null 2>&1
+expect_lacks "profiles delete" "$(kn profiles)" "e2estage"
 
 kn scope E2E_SHELLS on-demand >/dev/null 2>&1
 expect_lacks "scope on-demand takes a key out of env" "$(kn env)" "E2E_SHELLS"

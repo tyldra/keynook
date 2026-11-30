@@ -21,6 +21,8 @@ pub struct SettingsState {
     pub accent: Accent,
     /// The profile on everywhere; none for none.
     pub profile: Option<String>,
+    /// The person's profiles, which Settings offers to turn on everywhere.
+    pub profiles: Vec<String>,
     /// Whether this system gives apps keys (not on Windows).
     pub gives_apps: bool,
 }
@@ -39,6 +41,7 @@ impl SettingsState {
             key_count: 0,
             accent: Accent::Terminal,
             profile: None,
+            profiles: vec!["dev".into(), "prod".into()],
             gives_apps: true,
         }
     }
@@ -96,9 +99,6 @@ pub enum SettingsRow {
     Uninstall,
 }
 
-/// The profiles Settings offers for everywhere; any other name is set with the command.
-pub const PROFILE_CHOICES: [&str; 3] = ["off", "dev", "prod"];
-
 impl SettingsRow {
     pub const ALL: [SettingsRow; 8] = [
         Self::Terminals,
@@ -138,13 +138,15 @@ impl SettingsRow {
         }
     }
 
-    pub fn choices(self) -> Vec<String> {
+    pub fn choices(self, state: &SettingsState) -> Vec<String> {
         match self {
             Self::Terminals | Self::OpenAtLogin | Self::AutomaticUpdates => {
                 vec!["on".into(), "off".into()]
             }
             Self::Clipboard => CLIPBOARD_CHOICES.iter().map(|s| format!("{s} s")).collect(),
-            Self::Profile => PROFILE_CHOICES.iter().map(|s| (*s).to_owned()).collect(),
+            Self::Profile => std::iter::once("off".to_owned())
+                .chain(state.profiles.iter().cloned())
+                .collect(),
             Self::Accent => Accent::ALL.iter().map(|a| a.raw().to_owned()).collect(),
             Self::CheckUpdates | Self::Uninstall => Vec::new(),
         }
@@ -162,9 +164,9 @@ impl SettingsRow {
                 .unwrap_or(2),
             Self::Profile => {
                 let wanted = state.profile.as_deref().unwrap_or("off");
-                PROFILE_CHOICES
+                self.choices(state)
                     .iter()
-                    .position(|p| *p == wanted)
+                    .position(|p| p == wanted)
                     .unwrap_or(0)
             }
             Self::Accent => Accent::ALL
@@ -175,15 +177,16 @@ impl SettingsRow {
         }
     }
 
-    pub fn change(self, choice: usize) -> Option<SettingsChange> {
+    pub fn change(self, choice: usize, state: &SettingsState) -> Option<SettingsChange> {
         Some(match self {
             Self::Terminals => SettingsChange::Terminals(choice == 0),
             Self::OpenAtLogin => SettingsChange::OpenAtLogin(choice == 0),
             Self::AutomaticUpdates => SettingsChange::AutomaticUpdates(choice == 0),
             Self::Clipboard => SettingsChange::ClipboardSeconds(*CLIPBOARD_CHOICES.get(choice)?),
-            Self::Profile => SettingsChange::Profile(
-                (choice != 0).then(|| PROFILE_CHOICES[choice.min(2)].to_owned()),
-            ),
+            Self::Profile => SettingsChange::Profile(match choice {
+                0 => None,
+                n => Some(state.profiles.get(n - 1)?.clone()),
+            }),
             Self::Accent => SettingsChange::Accent(*Accent::ALL.get(choice)?),
             Self::CheckUpdates | Self::Uninstall => return None,
         })

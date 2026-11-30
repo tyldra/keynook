@@ -139,35 +139,35 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
 ╭─ Keys ───────────────────────────────────────────────────────────────────────────────── 12 keys ─╮
 │ / Search keys                                                                                    │
 │                                                                                                  │
-│   Name                        Value      Goes to                                                 │
-│ ▎ DEMO_OPENAI_API_KEY         ••••a0Vo   ● everywhere                                            │
-│   DEMO_ANTHROPIC_API_KEY      ••••x9Qa   ● everywhere                                            │
-│   DEMO_GEMINI_API_KEY         ••••0Lc4   ● not in apps yet                                       │
-│   DEMO_GITHUB_TOKEN           ••••T3bk   ◐ shells                                                │
-│   DEMO_DATABASE_PASSWORD      ••••aple   ◐ shells                                                │
-│  ▾DEMO_STRIPE_SECRET_KEY      ••••0dLe   ○ on demand                                             │
-│   ├─  dev  _DEV               ••••2dEv   ◆ in use                                                │
-│   └─  prod  _PROD             ••••5pRd   ○ on demand                                             │
-│   DEMO_AWS_SECRET_ACCESS_KEY  ••••2Rq9   ○ on demand                                             │
-│  ▾DEMO_DATABASE_URL           2 profiles                                                         │
-│   ├─  dev  _DEV               ••••_dev   ◆ in use                                                │
-│   └─  prod  _PROD             ••••shop   ○ on demand                                             │
-│   DEMO_SENTRY_LIVE_DSN        ••••id/1   ○ on demand                                             │
+│   Name                                  Value      Goes to                                       │
+│ ▎ DEMO_OPENAI_API_KEY                   ••••a0Vo   ● everywhere                                  │
+│   DEMO_ANTHROPIC_API_KEY                ••••x9Qa   ● everywhere                                  │
+│   DEMO_GEMINI_API_KEY                   ••••0Lc4   ● not in apps yet                             │
+│   DEMO_GITHUB_TOKEN                     ••••T3bk   ◐ shells                                      │
+│   DEMO_DATABASE_PASSWORD                ••••aple   ◐ shells                                      │
+│  ▾DEMO_STRIPE_SECRET_KEY                ••••0dLe   ○ on demand                                   │
+│   ├─  dev  DEMO_STRIPE_SECRET_KEY_DEV   ••••2dEv   ◆ in use                                      │
+│   └─  prod  DEMO_STRIPE_SECRET_KEY_PROD ••••5pRd   ○ on demand                                   │
+│   DEMO_AWS_SECRET_ACCESS_KEY            ••••2Rq9   ○ on demand                                   │
+│  ▾DEMO_DATABASE_URL                     2 profiles                                               │
+│   ├─  dev  DEMO_DATABASE_URL_DEV        ••••_dev   ◆ in use                                      │
+│   └─  prod  DEMO_DATABASE_URL_PROD      ••••shop   ○ on demand                                   │
+│   DEMO_SENTRY_LIVE_DSN                  ••••id/1   ○ on demand                                   │
 │   Every new terminal, and every app you open from now on, gets it.                               │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
- ⏎ copy   / search   space actions   tab show values   P profile        ctrl k commands   ? help   q quit
+ ⏎ copy   / search   space actions   tab show values   p profiles       ctrl k commands   ? help   q quit
 ```
 
-The header names the profile on (◆ dev), where it was chosen and the project you're in; while prod is on, the whole header turns red. The keys sit in one panel with the search box at its top: press `/` and type to filter. A key's profile values, like `NAME_DEV` and `NAME_PROD`, sit under its name with ◆ on the one in use here, and the left and right arrows fold them. A line under the keys says what the selected one does, and the keys that work now run along the bottom.
+The header names the profile on (◆ dev), where it was chosen and the project you're in; while prod is on, the whole header turns red. The keys sit in one panel with the search box at its top: press `/` and type to filter. A key you put in a profile sits under the name it fills, with its profile and ◆ on the one in use here, and the left and right arrows fold them. A key in no profile stands on its own, whatever its name ends in. A line under the keys says what the selected one does, and the keys that work now run along the bottom.
 
-Move with the arrow keys (or `j` and `k`) and press enter to copy a value, or tab to show or hide every value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen, over the dimmed screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes, to its profile (none, dev or prod, which saves `NAME_DEV` or `NAME_PROD`) and on to its buttons; the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. ctrl s adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. Import suggests the `.env`, `.json` and `.csv` files in the folder, and tab completes the first. `P`, or a click on the profile in the header, switches the profile for this folder or everywhere and lists the names that change before you do. ctrl k opens every command and every key, found by typing part of its name. The mouse works too: what the pointer is over lights up (the selected row and a focused button stay as they are), and terminals that let a program choose the pointer show a hand. Click a key to select it, double-click to copy, right-click it for its actions, scroll to move through the list or a dialog's choices, or click a button, an option or one of the hints at the bottom. Space opens the same actions menu from the keyboard: copy, show values, a new value, where it goes, the profile, rename and delete, each with its key. `,` opens Settings in place of the panels: Terminals (the marked line in your shell startup file), Open at login (the login item, Run at logon on Windows), the profile everywhere, how long a copied value stays on the clipboard, the accent colour (your terminal's own, blue, violet or pink, each made readable on your terminal's background) and automatic updates, each changed with the arrow keys as you go, then Check for updates and Uninstall Keynook…. When a new version is out, the view opens on a dialog that offers it, once per version: Update now installs it and opens Keynook again. `x` exports your keys to a `.env`, `.json` or `.csv` file. `p` publishes to apps, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
+Move with the arrow keys (or `j` and `k`) and press enter to copy a value, or tab to show or hide every value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen, over the dimmed screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes, to its profile (none, or one of yours: prod saves `NAME_PROD` and puts it in prod) and on to its buttons; the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. ctrl s adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. Import suggests the `.env`, `.json` and `.csv` files in the folder, and tab completes the first. `p` (or `P`, or a click on the profile in the header) opens the Profiles page in place of the keys: each profile, the keys in it and which one is on. Enter on a profile switches to it for this folder or everywhere, listing the names that change first; `n` makes a profile, `r` renames one, `d` deletes one (its keys stay, as keys of their own), `a` puts a key in and `t` takes one out. ctrl k opens every command and every key, found by typing part of its name. The hints name keys the way your keyboard does: control and option on a Mac, ctrl and alt elsewhere. The mouse works too: what the pointer is over lights up (the selected row and a focused button stay as they are), and terminals that let a program choose the pointer show a hand. Click a key to select it, double-click to copy, right-click it for its actions, scroll to move through the list or a dialog's choices, or click a button, an option or one of the hints at the bottom. Space opens the same actions menu from the keyboard: copy, show values, a new value, where it goes, the profile, rename and delete, each with its key. `,` opens Settings in place of the panels: Terminals (the marked line in your shell startup file), Open at login (the login item, Run at logon on Windows), the profile everywhere, how long a copied value stays on the clipboard, the accent colour (your terminal's own, blue, violet or pink, each made readable on your terminal's background) and automatic updates, each changed with the arrow keys as you go, then Check for updates and Uninstall Keynook…. When a new version is out, the view opens on a dialog that offers it, once per version: Update now installs it and opens Keynook again. `x` exports your keys to a `.env`, `.json` or `.csv` file. Publish keys to apps is in the ctrl k list, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `keynook add NAME` | Store a new key. Asks with your typing hidden; also takes a pipe (`pbpaste \| keynook add NAME`) or `--paste`. `--profile prod` stores it as `NAME_PROD` |
-| `keynook set NAME` | Replace a key's value; `--profile prod` replaces `NAME_PROD` |
+| `keynook add NAME` | Store a new key. Asks with your typing hidden; also takes a pipe (`pbpaste \| keynook add NAME`) or `--paste`. `--profile prod` stores it as `NAME_PROD`, in the prod profile |
+| `keynook set NAME` | Replace a key's value; `--profile prod` replaces the key that fills `NAME` in prod |
 | `keynook scope NAME [SCOPE]` | Show or change where a key goes: `everywhere`, `shells` or `on-demand` |
 | `keynook rename OLD NEW` | Rename a key and keep its value |
 | `keynook remove NAME` | Delete a key from the secret store and from apps |
@@ -182,6 +182,7 @@ Move with the arrow keys (or `j` and `k`) and press enter to copy a value, or ta
 | `keynook project` | Show the project here, its profile and the key that fills each name. `project init NAME…` starts a `.keynook` |
 | `keynook allow`, `keynook deny` | Let the project here load its names in this folder, or stop it |
 | `keynook profile [NAME]` | Show or switch the project's profile, like `dev` or `prod`; `--here` switches only this terminal, `--global` every terminal and app, and `--reset` undoes it |
+| `keynook profiles` | List your profiles and the keys in each; `new`, `rename` and `delete` change them, `put KEY PROFILE` puts a key in one and `take KEY` takes it out |
 | `keynook publish` | Give apps you open next exactly the keys whose scope includes apps |
 | `keynook doctor` | Check the registry, the secret store, apps, the login item, the shell and plain-text copies, with a fix for each problem |
 | `keynook update` | Install the newest Keynook: `brew upgrade` for a Homebrew install, a checked download otherwise. `--check` only says whether one is out. New versions install at each login unless you turn that off with `--auto off` or in Settings |
@@ -234,7 +235,7 @@ OPENAI_API_KEY
 DATABASE_URL = NEON_PROD_URL
 ```
 
-Your code reads `STRIPE_SECRET_KEY` whichever profile is on. With `prod` on, `STRIPE_SECRET_KEY_PROD` fills it, and a name with no `_PROD` key, like `OPENAI_API_KEY`, gets the plain key. A `NAME = KEY` line under a profile fills a name from a key named any other way. The first profile is the default; a file without profiles uses `dev`.
+Your code reads `STRIPE_SECRET_KEY` whichever profile is on. With `prod` on, the key you put in prod for it, `STRIPE_SECRET_KEY_PROD`, fills it, and a name with no key in prod, like `OPENAI_API_KEY`, gets the plain key. A `NAME = KEY` line under a profile fills a name from a key named any other way. The first profile is the default; a file without profiles uses `dev`.
 
 - **Terminals load the project when you `cd` in**, after you allow it once with `keynook allow`. Leaving the folder drops its names and keeps your other keys. Keynook asks again after the file changes, so a repository you clone can't ask for your keys by itself: read the file, then allow it. `keynook deny` stops it.
 - **`keynook profile prod`** switches the profile for that folder, and terminals in it switch at their next command. `keynook profile` on its own shows each name and the key that fills it, with the command that adds a missing one.
@@ -250,7 +251,8 @@ Your code reads `STRIPE_SECRET_KEY` whichever profile is on. With `prod` on, `ST
   `--reset` with `--here`, with nothing, or with `--global` undoes that level.
 - **`keynook run`** passes the project's names too, so a `package.json` script such as `"dev": "keynook run -- next dev"` also works from an editor's task runner or any script, with no shell set up. `keynook run --profile prod -- …` picks a profile for one command, in a project or not.
 - **Apps you open from the Dock, the Finder or your desktop's launcher** get keys from the login session, which is one for the whole computer (on macOS and Linux; Windows apps get none). They follow the profile on everywhere: with prod on, an app reads `STRIPE_SECRET_KEY` and gets the `STRIPE_SECRET_KEY_PROD` value. Quit and reopen an app after a switch, since a program reads its environment when it starts. A key kept to shells stays out of apps whatever its profile keys say, and apps never see a project's own names or profile. A program the project starts through `keynook run`, such as a `package.json` script, an editor task or a launch configuration, gets them, and so does anything you start from an editor's built-in terminal.
-- **Profile values are ordinary keys** named `NAME_PROFILE`. `keynook add NAME --profile prod` stores `NAME_PROD` and keeps it to commands that name it, so a production key never sits in every shell. You can see, copy and change it like any other key.
+- **Your profiles are yours to shape.** You start with dev and prod. `keynook profiles new staging`, `rename` and `delete`, or the Profiles page (`p` in the full-screen view), change them. Deleting a profile keeps its keys, as keys of their own.
+- **A key is in a profile only when you put it there.** `keynook add NAME --profile prod` stores `NAME_PROD`, puts it in prod and keeps it to commands that name it, so a production key never sits in every shell. `keynook profiles put KEY prod` puts a key you already have in, and `keynook profiles take KEY` takes it out. A name alone never decides: `API_KEY_21ST_DEV` stays a key of its own until you put it in dev. Keys that already filled a name through a `_DEV` or `_PROD` ending when you updated stay in that profile.
 
 ## How it works
 
@@ -258,6 +260,7 @@ Your code reads `STRIPE_SECRET_KEY` whichever profile is on. With `prod` on, `ST
   - **macOS:** generic passwords in the login Keychain, read and written through `/usr/bin/security`. Items are trusted by that program, so reading never prompts, even though a self-built `keynook` gets a new code signature on every build. Values reach `security` on stdin, not in its arguments.
   - **Linux:** items in the Secret Service's default collection (your login keyring), labelled `Keynook: NAME`, reached over D-Bus.
   - **Windows:** generic credentials in Credential Manager, kept on this computer only.
+- **Profiles** and the keys in each are listed in `profiles.json` next to the keys list, written the first time a key or profile changes.
 - **Names** and scopes are listed in `~/.config/keynook/keys` (`%APPDATA%\keynook\keys` on Windows), one per line, readable only by you. It holds no values.
 - **Apps** get keys from the session environment, which every app opened afterwards inherits. `keynook publish` fills it with the keys whose scope is `everywhere` and takes the others out, and the login item runs that at each login. Apps already running keep the values they started with.
   - **macOS:** the launchd session (`launchctl setenv`).

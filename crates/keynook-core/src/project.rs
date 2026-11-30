@@ -8,6 +8,7 @@ use sha2::{Digest, Sha256};
 use crate::KeyName;
 use crate::error::{KeynookError, Result};
 use crate::private_files::write_private;
+use crate::profile_book::{Member, ProfileBook};
 
 /// A set of values for the same names, such as dev or prod. A key stored as `NAME_PROD` is the
 /// prod value of `NAME`, so a program reads `NAME` whichever profile is on.
@@ -179,7 +180,7 @@ impl ProjectFile {
 /// Where a resolved name's key comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// `NAME_PROFILE`.
+    /// A key the person put in the profile for the name, usually `NAME_PROFILE`.
     Variant,
     /// `NAME` itself.
     Same,
@@ -205,26 +206,32 @@ pub struct Resolution {
 }
 
 impl Resolution {
-    /// Every key named `NAME_PROFILE` fills `NAME`. The project's names come next: from their
-    /// line in the profile's section, else `NAME_PROFILE`, else `NAME`.
-    pub fn new(profile: Profile, project: Option<&ProjectFile>, registered: &[KeyName]) -> Self {
+    /// Every key in the profile fills its name. The project's names come next: from their line
+    /// in the profile's section, else the profile's key for the name, else `NAME`.
+    pub fn new(
+        profile: Profile,
+        project: Option<&ProjectFile>,
+        registered: &[KeyName],
+        book: &ProfileBook,
+    ) -> Self {
         let known: HashSet<&KeyName> = registered.iter().collect();
         let mut entries: Vec<ResolutionEntry> = Vec::new();
         let mut put = |entry: ResolutionEntry| {
             entries.retain(|e| e.variable != entry.variable);
             entries.push(entry);
         };
-        let mut sorted = registered.to_vec();
-        sorted.sort();
-        for key in sorted {
-            if let Some(base) = profile.base(&key) {
-                put(ResolutionEntry {
-                    variable: base,
-                    key: Some(key.clone()),
-                    source: Source::Variant,
-                    wanted: key,
-                });
-            }
+        let mut members: Vec<&Member> = book
+            .members_of(&profile)
+            .filter(|m| known.contains(&m.key))
+            .collect();
+        members.sort_by(|a, b| a.key.cmp(&b.key));
+        for member in members {
+            put(ResolutionEntry {
+                variable: member.fills.clone(),
+                key: Some(member.key.clone()),
+                source: Source::Variant,
+                wanted: member.key.clone(),
+            });
         }
         if let Some(project) = project {
             let empty = Vec::new();
@@ -236,7 +243,6 @@ impl Resolution {
                 }
             }
             for variable in variables {
-                let variant = profile.variant(&variable);
                 if let Some(key) = lines
                     .iter()
                     .find(|l| l.variable == variable)
@@ -248,17 +254,22 @@ impl Resolution {
                         source: Source::Line,
                         wanted: key,
                     });
-                } else if let Some(variant) = variant.clone().filter(|v| known.contains(v)) {
+                } else if let Some(key) = book
+                    .key_for(&variable, &profile)
+                    .filter(|k| known.contains(k))
+                {
                     put(ResolutionEntry {
                         variable,
-                        key: Some(variant.clone()),
+                        key: Some(key.clone()),
                         source: Source::Variant,
-                        wanted: variant,
+                        wanted: key.clone(),
                     });
                 } else {
                     put(ResolutionEntry {
                         key: known.contains(&variable).then(|| variable.clone()),
-                        wanted: variant.unwrap_or_else(|| variable.clone()),
+                        wanted: profile
+                            .variant(&variable)
+                            .unwrap_or_else(|| variable.clone()),
                         variable,
                         source: Source::Same,
                     });
@@ -490,8 +501,20 @@ mod tests {
     #[test]
     fn resolves_from_the_line_then_the_variant_then_the_name() {
         let file = ProjectFile::parse("A\nB\nC\n[prod]\nC = OTHER\nD\n").unwrap();
-        let registered = vec![name("A_PROD"), name("B"), name("OTHER"), name("E_PROD")];
-        let resolution = Resolution::new(Profile::prod(), Some(&file), &registered);
+        let registered = vec![
+            name("A_PROD"),
+            name("B"),
+            name("OTHER"),
+            name("E_PROD"),
+            name("B_PROD"),
+        ];
+        let mut book = ProfileBook::starting(&[], &[]);
+        book.put(&name("A_PROD"), &name("A"), &Profile::prod())
+            .unwrap();
+        book.put(&name("E_PROD"), &name("E"), &Profile::prod())
+            .unwrap();
+        // B_PROD ends like a prod key, but nobody put it in prod, so B fills B.
+        let resolution = Resolution::new(Profile::prod(), Some(&file), &registered, &book);
         let shown: Vec<(String, Option<String>, Source)> = resolution
             .entries
             .iter()

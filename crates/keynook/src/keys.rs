@@ -1,11 +1,12 @@
 use std::io::Read;
 
 use keynook_core::key_file::KeyFileFormat;
+use keynook_core::project::Profile;
 use keynook_core::vault::{KeyStatus, SessionState, Stored};
 use keynook_core::{KeyName, KeyScope, KeynookError, Publication};
 use serde::Serialize;
 
-use crate::context::{Context, key_name, profiled_name};
+use crate::context::{Context, key_name};
 use crate::input::{ValueInput, report_publication};
 use crate::terminal::{self, Style, out};
 use crate::{Failure, Outcome};
@@ -161,9 +162,10 @@ fn place_text(status: &KeyStatus, gives_apps: bool) -> (&'static str, Style) {
 /// --scope shells keeps the key out of apps; --scope on-demand gives it only to commands that name
 /// it, like keynook run --only NAME.
 ///
-/// --profile prod stores the prod value of NAME as NAME_PROD, kept to commands that name it unless
-/// --scope says otherwise. Programs still read NAME: with prod on in a project, or with
-/// keynook run --profile prod, NAME_PROD fills it.
+/// --profile prod stores the prod value of NAME as NAME_PROD and puts it in the prod profile
+/// (made if you have none of that name), kept to commands that name it unless --scope says
+/// otherwise. Programs still read NAME: with prod on, NAME_PROD fills it. A key only joins a
+/// profile this way, or with keynook profiles put; its name alone never puts it in one.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct Add {
@@ -172,7 +174,7 @@ pub struct Add {
     /// Where the key goes: everywhere (the default), shells, or on-demand (the default with --profile).
     #[arg(long, value_parser = parse_scope)]
     scope: Option<KeyScope>,
-    /// Store the value for this profile, like prod, as NAME_PROD.
+    /// Store the value for this profile, like prod, as NAME_PROD, in that profile.
     #[arg(long)]
     profile: Option<String>,
     #[command(flatten)]
@@ -186,18 +188,50 @@ pub fn parse_scope(raw: &str) -> Result<KeyScope, String> {
 
 impl Add {
     pub fn run(&self) -> Outcome {
-        let name = profiled_name(&self.name, self.profile.as_deref())?;
-        let scope = self.scope.unwrap_or(if self.profile.is_none() {
+        let name = key_name(&self.name)?;
+        let profile = self.profile.as_deref().map(Profile::new).transpose()?;
+        let scope = self.scope.unwrap_or(if profile.is_none() {
             KeyScope::Everywhere
         } else {
             KeyScope::OnDemand
         });
         let context = Context::current();
-        // Check before asking, so nobody pastes a key only to hear the name is taken.
-        context.vault.require_unregistered(&name)?;
-        let value = self.input.read(&name)?;
-        let publication = context.vault.add(&name, &value, scope)?;
-        terminal::say(&format!("Added {name} ({}).", value.hint()));
+        let Some(profile) = profile else {
+            // Check before asking, so nobody pastes a key only to hear the name is taken.
+            context.vault.require_unregistered(&name)?;
+            let value = self.input.read(&name)?;
+            let publication = context.vault.add(&name, &value, scope)?;
+            terminal::say(&format!("Added {name} ({}).", value.hint()));
+            report_publication(&publication);
+            return Ok(());
+        };
+        let key = profile.variant(&name).ok_or_else(|| {
+            KeynookError::new(format!(
+                "{name}{} isn't a name Keynook can store.",
+                profile.suffix()
+            ))
+        })?;
+        context.vault.require_unregistered(&key)?;
+        let book = context.vault.profile_book()?;
+        if let Some(other) = book.key_for(&name, &profile) {
+            return Err(KeynookError::with_hint(
+                format!("{other} already fills {name} in {profile}."),
+                format!("Change its value with: keynook set {name} --profile {profile}"),
+            )
+            .into());
+        }
+        let made = !book.has(&profile);
+        let value = self.input.read(&key)?;
+        let (key, publication) = context
+            .vault
+            .add_to_profile(&name, &profile, &value, scope)?;
+        if made {
+            terminal::say(&format!("Made the profile {profile}."));
+        }
+        terminal::say(&format!(
+            "Added {key}, the {profile} value of {name} ({}).",
+            value.hint()
+        ));
         report_publication(&publication);
         Ok(())
     }
@@ -208,7 +242,7 @@ impl Add {
 pub struct Set {
     /// The key to change.
     name: String,
-    /// Change the value for this profile, like prod: NAME_PROD.
+    /// Change the value NAME has in this profile, like prod.
     #[arg(long)]
     profile: Option<String>,
     #[command(flatten)]
@@ -217,8 +251,21 @@ pub struct Set {
 
 impl Set {
     pub fn run(&self) -> Outcome {
-        let name = profiled_name(&self.name, self.profile.as_deref())?;
         let context = Context::current();
+        let name = match self.profile.as_deref() {
+            None => key_name(&self.name)?,
+            Some(raw) => {
+                let base = key_name(&self.name)?;
+                let profile = Profile::new(raw)?;
+                let book = context.vault.profile_book()?;
+                book.key_for(&base, &profile).cloned().ok_or_else(|| {
+                    KeynookError::with_hint(
+                        format!("{base} has no {profile} value."),
+                        format!("Add one with: keynook add {base} --profile {profile}"),
+                    )
+                })?
+            }
+        };
         context.vault.require_registered(&name)?;
         let value = self.input.read(&name)?;
         let publication = context.vault.update(&name, &value)?;
