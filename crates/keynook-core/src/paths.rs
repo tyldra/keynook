@@ -49,6 +49,15 @@ impl KeynookEnvironment {
         self.service_prefix != DEFAULT_SERVICE_PREFIX
     }
 
+    /// `$XDG_CONFIG_HOME`, else `~/.config`: where Linux keeps autostart entries.
+    pub fn config_home(&self) -> PathBuf {
+        std::env::var("XDG_CONFIG_HOME")
+            .ok()
+            .filter(|xdg| Path::new(xdg).is_absolute())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| self.home.join(".config"))
+    }
+
     pub fn registry_file(&self) -> PathBuf {
         self.config_directory.join("keys")
     }

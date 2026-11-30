@@ -5,6 +5,7 @@
 //! without touching the system.
 
 pub mod apps_profile;
+pub mod doctor;
 pub mod dotenv;
 pub mod env_format;
 pub mod error;
@@ -14,6 +15,7 @@ pub mod key_name;
 pub mod memory;
 pub mod paths;
 pub mod plain_text_scan;
+pub mod platform;
 pub mod preferences;
 mod private_files;
 pub mod project;
@@ -21,6 +23,7 @@ pub mod quoting;
 pub mod registry;
 pub mod scope;
 pub mod secret;
+pub mod shell;
 pub mod vault;
 
 pub use error::KeynookError;
