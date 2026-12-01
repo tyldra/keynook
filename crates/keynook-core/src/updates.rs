@@ -180,9 +180,13 @@ impl Installation {
                 let after = &text[index + "/apps/keynook/".len()..];
                 let version = after.split('/').next().unwrap_or_default();
                 let record = format!("{root}/apps/keynook/{version}/install.json");
+                // Scoop writes its record from PowerShell, which may start it with a byte order mark.
                 let bucket = system
                     .read(Path::new(&record))
-                    .and_then(|data| serde_json::from_slice::<serde_json::Value>(&data).ok())
+                    .and_then(|data| {
+                        let data = data.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&data);
+                        serde_json::from_slice::<serde_json::Value>(data).ok()
+                    })
                     .and_then(|record| record.get("bucket")?.as_str().map(str::to_owned))
                     .filter(|bucket| !bucket.is_empty());
                 return Self::Scoop { scoop, bucket };
@@ -461,7 +465,7 @@ mod tests {
                 ("C:/Users/me/scoop/shims/scoop.cmd", ""),
                 (
                     "C:/Users/me/scoop/apps/keynook/0.10.0/install.json",
-                    r#"{"bucket": "tyldra", "architecture": "64bit"}"#,
+                    "\u{feff}{\"bucket\": \"tyldra\", \"architecture\": \"64bit\"}",
                 ),
             ],
             rpm: false,

@@ -220,14 +220,18 @@ fn scoop_uninstall_script(scoop: &str, bucket: Option<&str>) -> String {
     {
         let bucket = powershell_quote(bucket);
         script.push_str(&format!(
-            r#"$apps = Join-Path (Split-Path -Parent (Split-Path -Parent {quoted})) 'apps'
+            r#"'The bucket keynook came from: ' + {bucket}
+$apps = Join-Path (Split-Path -Parent (Split-Path -Parent {quoted})) 'apps'
 $others = @(Get-ChildItem -LiteralPath $apps -Directory -ErrorAction SilentlyContinue | Where-Object {{
   $record = Join-Path $_.FullName 'current\install.json'
   (Test-Path -LiteralPath $record) -and ((Get-Content -LiteralPath $record -Raw | ConvertFrom-Json).bucket -eq {bucket})
 }})
-if ($others.Count -eq 0) {{ & {quoted} bucket rm {bucket} }}
+if ($others.Count -eq 0) {{ & {quoted} bucket rm {bucket} }} else {{ 'Other apps from it: ' + ($others.Name -join ', ') }}
 "#
         ));
+    } else {
+        script
+            .push_str("'Scoop recorded no bucket of tyldra''s for keynook, so none is removed.'\n");
     }
     script
 }
