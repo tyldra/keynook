@@ -105,11 +105,8 @@ pub const SYSTEM_PROGRAM: &str = "/usr/bin/keynook";
 pub enum Installation {
     /// By Homebrew: `brew upgrade keynook` updates it.
     Homebrew { brew: PathBuf },
-    /// By Scoop, from `bucket` when Scoop's record names one: `scoop update keynook`.
-    Scoop {
-        scoop: PathBuf,
-        bucket: Option<String>,
-    },
+    /// By Scoop, whose `scoop` command is in its root's shims: `scoop update keynook`.
+    Scoop { scoop: PathBuf },
     /// By winget, as the portable package [`WINGET_ID`]: `winget upgrade`. `package` is its
     /// folder's name, `Tyldra.Keynook_<source>`, which is also the product code winget gave it.
     Winget { package: String },
@@ -124,7 +121,6 @@ pub enum Installation {
 /// What telling installations apart asks of the system, so tests can answer instead.
 trait Probe {
     fn exists(&self, path: &Path) -> bool;
-    fn read(&self, path: &Path) -> Option<Vec<u8>>;
     /// Whether the RPM database lists a keynook package.
     fn rpm_has_keynook(&self) -> bool;
 }
@@ -134,10 +130,6 @@ struct System;
 impl Probe for System {
     fn exists(&self, path: &Path) -> bool {
         path.exists()
-    }
-
-    fn read(&self, path: &Path) -> Option<Vec<u8>> {
-        std::fs::read(path).ok()
     }
 
     fn rpm_has_keynook(&self) -> bool {
@@ -177,19 +169,7 @@ impl Installation {
             let root = &text[..index];
             let scoop = PathBuf::from(format!("{root}/shims/scoop.cmd"));
             if system.exists(&scoop) {
-                let after = &text[index + "/apps/keynook/".len()..];
-                let version = after.split('/').next().unwrap_or_default();
-                let record = format!("{root}/apps/keynook/{version}/install.json");
-                // Scoop writes its record from PowerShell, which may start it with a byte order mark.
-                let bucket = system
-                    .read(Path::new(&record))
-                    .and_then(|data| {
-                        let data = data.strip_prefix("\u{feff}".as_bytes()).unwrap_or(&data);
-                        serde_json::from_slice::<serde_json::Value>(data).ok()
-                    })
-                    .and_then(|record| record.get("bucket")?.as_str().map(str::to_owned))
-                    .filter(|bucket| !bucket.is_empty());
-                return Self::Scoop { scoop, bucket };
+                return Self::Scoop { scoop };
             }
         }
         let prefix = format!("{}_", WINGET_ID.to_ascii_lowercase());
@@ -439,13 +419,6 @@ mod tests {
             self.files.iter().any(|(name, _)| Path::new(name) == path)
         }
 
-        fn read(&self, path: &Path) -> Option<Vec<u8>> {
-            self.files
-                .iter()
-                .find(|(name, _)| Path::new(name) == path)
-                .map(|(_, data)| data.as_bytes().to_vec())
-        }
-
         fn rpm_has_keynook(&self) -> bool {
             self.rpm
         }
@@ -459,15 +432,9 @@ mod tests {
     }
 
     #[test]
-    fn scoop_installs_are_found_with_their_bucket() {
+    fn scoop_installs_are_found_with_their_scoop() {
         let system = Fake {
-            files: vec![
-                ("C:/Users/me/scoop/shims/scoop.cmd", ""),
-                (
-                    "C:/Users/me/scoop/apps/keynook/0.10.0/install.json",
-                    "\u{feff}{\"bucket\": \"tyldra\", \"architecture\": \"64bit\"}",
-                ),
-            ],
+            files: vec![("C:/Users/me/scoop/shims/scoop.cmd", "")],
             rpm: false,
         };
         assert_eq!(
@@ -477,10 +444,9 @@ mod tests {
             ),
             Installation::Scoop {
                 scoop: PathBuf::from("C:/Users/me/scoop/shims/scoop.cmd"),
-                bucket: Some("tyldra".into()),
             }
         );
-        // Installed from a manifest file, Scoop records no bucket.
+        // Scoop kept somewhere else, in any case.
         let system = Fake {
             files: vec![("D:/tools/scoop/shims/scoop.cmd", "")],
             rpm: false,
@@ -492,7 +458,6 @@ mod tests {
             ),
             Installation::Scoop {
                 scoop: PathBuf::from("D:/tools/scoop/shims/scoop.cmd"),
-                bucket: None,
             }
         );
         // A folder named like Scoop's, without Scoop, is an install by hand.

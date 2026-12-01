@@ -83,11 +83,8 @@ pub fn uninstall(installation: &Installation) -> Result<String, KeynookError> {
             homebrew_uninstall(brew)?;
             Ok("Uninstalled keynook with Homebrew.".into())
         }
-        Installation::Scoop { scoop, bucket } => {
-            after_exit(&scoop_uninstall_script(
-                &scoop.to_string_lossy(),
-                bucket.as_deref(),
-            ))?;
+        Installation::Scoop { scoop } => {
+            after_exit(&scoop_uninstall_script(&scoop.to_string_lossy()))?;
             Ok("Keynook goes with scoop uninstall as soon as this keynook ends.".into())
         }
         Installation::Winget { package } => {
@@ -210,30 +207,30 @@ if (-not (Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinu
     ))
 }
 
-/// The PowerShell that removes keynook with Scoop, its cached download, and the bucket when
-/// nothing else installed comes from it. Scoop's own buckets stay.
-fn scoop_uninstall_script(scoop: &str, bucket: Option<&str>) -> String {
-    let quoted = powershell_quote(scoop);
-    let mut script = format!("& {quoted} uninstall keynook\n& {quoted} cache rm keynook\n");
-    if let Some(bucket) =
-        bucket.filter(|b| !["main", "extras", "versions", "nonportable"].contains(b))
-    {
-        let bucket = powershell_quote(bucket);
-        script.push_str(&format!(
-            r#"'The bucket keynook came from: ' + {bucket}
-$apps = Join-Path (Split-Path -Parent (Split-Path -Parent {quoted})) 'apps'
-$others = @(Get-ChildItem -LiteralPath $apps -Directory -ErrorAction SilentlyContinue | Where-Object {{
-  $record = Join-Path $_.FullName 'current\install.json'
-  (Test-Path -LiteralPath $record) -and ((Get-Content -LiteralPath $record -Raw | ConvertFrom-Json).bucket -eq {bucket})
-}})
-if ($others.Count -eq 0) {{ & {quoted} bucket rm {bucket} }} else {{ 'Other apps from it: ' + ($others.Name -join ', ') }}
+/// The PowerShell that removes keynook with Scoop, its cached download, and the bucket it came
+/// from when nothing else installed comes from it. Scoop's own buckets stay. The bucket is read
+/// from Scoop's record before the uninstall deletes it, with PowerShell's own JSON reader, since
+/// Scoop writes the record from PowerShell.
+fn scoop_uninstall_script(scoop: &str) -> String {
+    let scoop = powershell_quote(scoop);
+    format!(
+        r#"$root = Split-Path -Parent (Split-Path -Parent {scoop})
+$apps = Join-Path $root 'apps'
+$record = Join-Path $apps 'keynook\current\install.json'
+$bucket = $null
+if (Test-Path -LiteralPath $record) {{ $bucket = (Get-Content -LiteralPath $record -Raw | ConvertFrom-Json).bucket }}
+'The bucket keynook came from: ' + $bucket
+& {scoop} uninstall keynook
+& {scoop} cache rm keynook
+if ($bucket -and ($bucket -notin 'main', 'extras', 'versions', 'nonportable')) {{
+  $others = @(Get-ChildItem -LiteralPath $apps -Directory -ErrorAction SilentlyContinue | Where-Object {{
+    $other = Join-Path $_.FullName 'current\install.json'
+    (Test-Path -LiteralPath $other) -and ((Get-Content -LiteralPath $other -Raw | ConvertFrom-Json).bucket -eq $bucket)
+  }})
+  if ($others.Count -eq 0) {{ & {scoop} bucket rm $bucket }} else {{ 'Other apps from it: ' + ($others.Name -join ', ') }}
+}}
 "#
-        ));
-    } else {
-        script
-            .push_str("'Scoop recorded no bucket of tyldra''s for keynook, so none is removed.'\n");
-    }
-    script
+    )
 }
 
 /// Whether a package other than keynook names Tyldra, from `tool`'s list of name and
@@ -455,16 +452,16 @@ mod tests {
     }
 
     #[test]
-    fn scoop_removes_the_bucket_only_when_it_is_ours() {
-        let ours = scoop_uninstall_script("C:/Users/me/scoop/shims/scoop.cmd", Some("tyldra"));
-        assert!(ours.contains("& 'C:/Users/me/scoop/shims/scoop.cmd' uninstall keynook"));
-        assert!(ours.contains("cache rm keynook"));
-        assert!(ours.contains("bucket rm 'tyldra'"));
-        assert!(ours.contains(".bucket -eq 'tyldra'"));
-        for bucket in [None, Some("main"), Some("extras")] {
-            let script = scoop_uninstall_script("C:/scoop/shims/scoop.cmd", bucket);
-            assert!(!script.contains("bucket rm"), "{bucket:?}");
-        }
+    fn scoop_reads_the_bucket_before_removing_keynook() {
+        let script = scoop_uninstall_script("C:/Users/O'Neil/scoop/shims/scoop.cmd");
+        let read = script.find("ConvertFrom-Json).bucket").unwrap();
+        let uninstall = script
+            .find("& 'C:/Users/O''Neil/scoop/shims/scoop.cmd' uninstall keynook")
+            .unwrap();
+        assert!(read < uninstall);
+        assert!(script.contains("cache rm keynook"));
+        assert!(script.contains("bucket rm $bucket"));
+        assert!(script.contains("-notin 'main', 'extras', 'versions', 'nonportable'"));
     }
 
     #[test]
