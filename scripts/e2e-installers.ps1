@@ -74,8 +74,11 @@ try {
   git -C $bucket init --quiet
   git -C $bucket add bucket
   git -C $bucket -c user.name=e2e -c user.email=e2e@example.invalid commit --quiet -m 'Keynook'
-  scoop bucket add tyldra-e2e $bucket | Out-Null
+  # Scoop clones a bucket, and takes a folder only as a file:/// address.
+  scoop bucket add tyldra-e2e "file:///$(Unix $bucket)" | Out-Null
+  if (-not ((scoop bucket list).Name -contains 'tyldra-e2e')) { Fail "Scoop didn't add the test bucket" }
   scoop install tyldra-e2e/keynook | Out-Null
+  if (-not (Test-Path (Join-Path $scoopRoot 'apps\keynook\current\keynook.exe'))) { Fail "Scoop didn't install keynook" }
   $shim = Join-Path $scoopRoot 'shims\keynook.exe'
   $installed = (& $shim --version).Trim()
   if ($installed -ne $version) { Fail "Scoop's keynook says $installed, not $version" }
