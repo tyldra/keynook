@@ -24,6 +24,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Settings line up.** Each setting's explanation sits under it, at the same indent for every row, and the spacing within rows is the same everywhere. ([#58](https://github.com/tyldra/keynook/pull/58))
+
 ## [0.9.0] - 2026-11-30
 
 **Profiles are yours now: make, rename and delete them, and choose which keys are in each, from the command line or a Profiles page.**
