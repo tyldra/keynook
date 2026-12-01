@@ -1650,3 +1650,46 @@ fn publishing_moved_to_the_command_list() {
     press(&mut screen, &[Key::Enter]);
     assert!(!text(&mut screen).contains("╭─ Profiles"));
 }
+
+#[test]
+fn each_setting_explains_itself_under_its_row_at_the_same_indent() {
+    let f = fixture();
+    let saved = SavedSettings::new();
+    let mut screen = f.settings_screen(&saved);
+    press(&mut screen, &[ch(',')]);
+    // Wide enough that a column beside the rows would fit: the explanation still goes under.
+    let lines_at = |screen: &mut KeynookScreen| -> Vec<String> {
+        text_at(screen, 160, 44)
+            .split('\n')
+            .map(str::to_owned)
+            .collect()
+    };
+    let shown = lines_at(&mut screen);
+    let row = shown.iter().position(|l| l.contains("Terminals")).unwrap();
+    assert!(!shown[row].contains("New terminals") && !shown[row].contains("untouched"));
+    let explained = &shown[row + 1];
+    let indent = explained.find(|c: char| c != ' ' && c != '│').unwrap();
+    // Down to Version: its explanation sits under it, apart from the button.
+    for _ in 0..6 {
+        press(&mut screen, &[Key::Down]);
+    }
+    let shown = lines_at(&mut screen);
+    let row = shown.iter().position(|l| l.contains("Version")).unwrap();
+    assert!(!shown[row].contains("Asks GitHub") && !shown[row].contains("installs"));
+    assert_eq!(
+        shown[row + 1].find(|c: char| c != ' ' && c != '│').unwrap(),
+        indent
+    );
+    // And Uninstall, at the same indent.
+    press(&mut screen, &[Key::Down]);
+    let shown = lines_at(&mut screen);
+    let row = shown
+        .iter()
+        .position(|l| l.contains("Uninstall Keynook…"))
+        .unwrap();
+    assert!(shown[row + 1].contains("Removes everything Keynook"));
+    assert_eq!(
+        shown[row + 1].find(|c: char| c != ' ' && c != '│').unwrap(),
+        indent
+    );
+}

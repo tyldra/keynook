@@ -984,9 +984,6 @@ impl KeynookScreen {
         panel.title_style = Style::ACCENT | Style::STRONG;
         let inner = panel.inner();
         let roomy = height >= 28;
-        let column = 25;
-        let why_column = column + 35;
-        let inline = inner >= why_column + 28;
         let sections: [(&str, &[SettingsRow]); 5] = [
             (
                 "Where keys go",
@@ -1000,145 +997,155 @@ impl KeynookScreen {
                 &[SettingsRow::AutomaticUpdates, SettingsRow::CheckUpdates],
             ),
         ];
-        // The focused setting's explanation runs down beside the rows from its own; in a narrow
-        // window it goes under the row instead.
-        let mut beside: Vec<String> = Vec::new();
-        let add = |panel: &mut Panel, beside: &mut Vec<String>, mut line: Line| {
-            if inline && !beside.is_empty() {
-                line.pad(why_column);
-                line.add(beside.remove(0), Style::QUIET);
+        let built: Vec<(SettingsRow, Line, Marks)> = sections
+            .iter()
+            .flat_map(|(_, rows)| rows.iter())
+            .map(|&row| {
+                let (line, marks) = self.settings_row(row, &state, row == focused);
+                (row, line, marks)
+            })
+            .collect();
+        let shell_line = settings_shells(&state);
+        let (uninstall, uninstall_marks) =
+            self.settings_uninstall(&state, focused == SettingsRow::Uninstall);
+        let why = wrap(
+            &focused.meaning(&state),
+            inner.saturating_sub(SETTINGS_INDENT),
+        );
+        // Each line with the columns a click on it reaches.
+        let add = |panel: &mut Panel, line: Line, marks: &Marks| {
+            for (columns, click) in marks {
+                panel.mark(columns.clone(), click.clone());
             }
             panel.push(line);
         };
-        for (number, (title, rows)) in sections.iter().enumerate() {
-            if number > 0 && roomy {
-                add(&mut panel, &mut beside, Line::new());
-            }
-            add(
-                &mut panel,
-                &mut beside,
-                Line::text(*title, Style::QUIET | Style::STRONG),
-            );
-            for &row in rows.iter() {
-                let is_focused = row == focused;
-                let mut line = Line::new();
-                line.add(if is_focused { "▎ " } else { "  " }, Style::ACCENT);
-                let title = if row == SettingsRow::CheckUpdates {
-                    "Version"
-                } else {
-                    row.title(&state)
-                };
-                line.add(
-                    title,
-                    if is_focused {
-                        Style::ACCENT | Style::STRONG
-                    } else {
-                        Style::NONE
-                    },
-                );
-                line.pad(column);
-                panel.mark(0..column, Click::Part(row.index()));
-                if row == SettingsRow::CheckUpdates {
-                    line.add(state.version.clone(), Style::STRONG);
-                    match &state.newer_version {
-                        Some(newer) => line.add(format!("  {newer} is out"), Style::ACCENT),
-                        None => line.add("  up to date", Style::QUIET),
-                    }
-                    line.add("   ", Style::NONE);
-                    let start = line.width();
-                    let label = match &state.newer_version {
-                        Some(newer) => format!("  Update to {newer}…  "),
-                        None => "  Check for updates  ".into(),
-                    };
-                    line.add(label, primary(is_focused));
-                    panel.mark(start..line.width(), Click::Part(row.index()));
-                } else {
-                    let chosen = row.choice(&state);
-                    for (index, choice) in row.choices(&state).iter().enumerate() {
-                        let start = line.width();
-                        // The colour choices show their own colour.
-                        if row == SettingsRow::Accent {
-                            let chip = if index == chosen {
-                                Style::CHIP
-                            } else {
-                                Style::NONE
-                            };
-                            line.add(" ■", Style::swatch(Accent::ALL[index]) | chip);
-                        }
-                        let (text, style) = self.segment(choice, index == chosen, is_focused);
-                        line.add(text, style);
-                        panel.mark(start..line.width(), Click::Option(row.index() * 10 + index));
-                        line.add(" ", Style::NONE);
-                    }
-                }
-                let why = if is_focused {
-                    wrap(
-                        &row.meaning(&state),
-                        if inline {
-                            inner - why_column
-                        } else {
-                            inner - 4
-                        },
-                    )
-                } else {
-                    Vec::new()
-                };
-                if inline {
-                    if is_focused {
-                        beside = why;
-                    }
-                    add(&mut panel, &mut beside, line);
-                } else {
-                    panel.push(line);
-                    for piece in why {
-                        panel.push(Line::text(format!("    {piece}"), Style::QUIET));
-                    }
+        // A row, and under the focused one its explanation, indented the same for every row.
+        let explain = |panel: &mut Panel, line: Line, marks: &Marks, is_focused: bool| {
+            add(panel, line, marks);
+            if is_focused {
+                for piece in &why {
+                    let mut under = Line::new();
+                    under.pad(SETTINGS_INDENT);
+                    under.add(piece.as_str(), Style::QUIET);
+                    panel.push(under);
                 }
             }
-        }
-        add(&mut panel, &mut beside, Line::new());
-        let shells = match (state.terminals, state.shell_ready) {
-            (_, true) => "This terminal gets your keys.",
-            (true, false) => "Open a new terminal to get your keys there.",
-            (false, false) => "Not connected: turn Terminals on above.",
         };
-        let mut shell_line = Line::text("Shells", Style::QUIET | Style::STRONG);
-        shell_line.pad(column);
-        shell_line.add(
-            if state.shell_ready { "✓ " } else { "○ " },
-            if state.shell_ready {
-                Style::GOOD
-            } else {
-                Style::QUIET
-            },
-        );
-        shell_line.add(
-            shells,
-            if state.shell_ready {
-                Style::NONE
-            } else {
-                Style::QUIET
-            },
-        );
-        add(&mut panel, &mut beside, shell_line);
-        add(&mut panel, &mut beside, Line::new());
-        let mut uninstall = Line::text("  ", Style::NONE);
-        let start = uninstall.width();
-        uninstall.add(
-            format!("  {}  ", SettingsRow::Uninstall.title(&state)),
-            danger(focused == SettingsRow::Uninstall),
-        );
-        panel.mark(
-            start..uninstall.width(),
-            Click::Part(SettingsRow::Uninstall.index()),
-        );
-        panel.push(uninstall);
-        if focused == SettingsRow::Uninstall {
-            for piece in wrap(&SettingsRow::Uninstall.meaning(&state), inner - 4) {
-                panel.push(Line::text(format!("    {piece}"), Style::QUIET));
+        let none: Marks = Vec::new();
+        let mut rows = built.into_iter();
+        for (number, (title, section)) in sections.iter().enumerate() {
+            if number > 0 && roomy {
+                panel.push(Line::new());
+            }
+            panel.push(Line::text(*title, Style::QUIET | Style::STRONG));
+            for _ in section.iter() {
+                let Some((row, line, marks)) = rows.next() else {
+                    break;
+                };
+                explain(&mut panel, line, &marks, row == focused);
             }
         }
+        if roomy {
+            panel.push(Line::new());
+        }
+        add(&mut panel, shell_line, &none);
+        panel.push(Line::new());
+        explain(
+            &mut panel,
+            uninstall,
+            &uninstall_marks,
+            focused == SettingsRow::Uninstall,
+        );
         Some(panel)
+    }
+
+    /// One setting: the focus bar, its title, and its choices or what it shows, with where each
+    /// part is clicked.
+    fn settings_row(
+        &self,
+        row: SettingsRow,
+        state: &SettingsState,
+        is_focused: bool,
+    ) -> (Line, Marks) {
+        let mut marks: Marks = vec![(0..SETTINGS_COLUMN, Click::Part(row.index()))];
+        let mut line = Line::new();
+        line.add(if is_focused { "▎ " } else { "  " }, Style::ACCENT);
+        let title = if row == SettingsRow::CheckUpdates {
+            "Version"
+        } else {
+            row.title(state)
+        };
+        line.add(
+            title,
+            if is_focused {
+                Style::ACCENT | Style::STRONG
+            } else {
+                Style::NONE
+            },
+        );
+        line.pad(SETTINGS_COLUMN);
+        if row == SettingsRow::CheckUpdates {
+            line.add(state.version.clone(), Style::STRONG);
+            line.pad(line.width() + SETTINGS_GAP);
+            match &state.newer_version {
+                Some(newer) => line.add(format!("{newer} is out"), Style::ACCENT),
+                None => line.add("up to date", Style::QUIET),
+            }
+            line.pad(line.width() + SETTINGS_GAP);
+            let start = line.width();
+            let label = match &state.newer_version {
+                Some(newer) => format!("  Update to {newer}…  "),
+                None => "  Check for updates  ".into(),
+            };
+            line.add(label, primary(is_focused));
+            marks.push((start..line.width(), Click::Part(row.index())));
+            return (line, marks);
+        }
+        let chosen = row.choice(state);
+        for (index, choice) in row.choices(state).iter().enumerate() {
+            if index > 0 {
+                line.add(" ", Style::NONE);
+            }
+            let start = line.width();
+            let (text, style) = self.segment(choice, index == chosen, is_focused);
+            if row == SettingsRow::Accent {
+                // The colour choices show their own colour inside the choice, " ■ blue " or
+                // "[■ blue]": the square after the choice's first character.
+                let (text, style) =
+                    self.segment(&format!("■ {choice}"), index == chosen, is_focused);
+                let swatch = if style.contains(Style::FOCUSED) {
+                    style
+                } else {
+                    Style::swatch(Accent::ALL[index]) | style.intersection(Style::CHIP)
+                };
+                let mut characters = text.chars();
+                let first = characters.next().map(String::from).unwrap_or_default();
+                characters.next();
+                line.add(first, style);
+                line.add("■", swatch);
+                line.add(characters.as_str(), style);
+            } else {
+                line.add(text, style);
+            }
+            marks.push((start..line.width(), Click::Option(row.index() * 10 + index)));
+        }
+        (line, marks)
+    }
+
+    /// The uninstall button, under the settings, where the rows' titles start.
+    fn settings_uninstall(&self, state: &SettingsState, is_focused: bool) -> (Line, Marks) {
+        let mut line = Line::new();
+        line.add(if is_focused { "▎ " } else { "  " }, Style::ACCENT);
+        let start = line.width();
+        line.add(
+            format!("  {}  ", SettingsRow::Uninstall.title(state)),
+            danger(is_focused),
+        );
+        let marks = vec![(
+            start..line.width(),
+            Click::Part(SettingsRow::Uninstall.index()),
+        )];
+        (line, marks)
     }
 
     /// One choice of a row of choices: tinted, and the chosen one in the accent; without
@@ -1996,6 +2003,41 @@ pub fn printable(value: &str) -> String {
         .chars()
         .map(|c| if c.is_control() { '?' } else { c })
         .collect()
+}
+
+/// Where Settings puts what a row shows, after its title.
+const SETTINGS_COLUMN: usize = 25;
+/// The space between the parts of a row.
+const SETTINGS_GAP: usize = 2;
+/// Where the focused setting's explanation starts, under its row.
+const SETTINGS_INDENT: usize = 4;
+
+/// Whether this terminal gets the keys, in Settings.
+fn settings_shells(state: &SettingsState) -> Line {
+    let shells = match (state.terminals, state.shell_ready) {
+        (_, true) => "This terminal gets your keys.",
+        (true, false) => "Open a new terminal to get your keys there.",
+        (false, false) => "Not connected: turn Terminals on above.",
+    };
+    let mut line = Line::text("Shells", Style::QUIET | Style::STRONG);
+    line.pad(SETTINGS_COLUMN);
+    line.add(
+        if state.shell_ready { "✓ " } else { "○ " },
+        if state.shell_ready {
+            Style::GOOD
+        } else {
+            Style::QUIET
+        },
+    );
+    line.add(
+        shells,
+        if state.shell_ready {
+            Style::NONE
+        } else {
+            Style::QUIET
+        },
+    );
+    line
 }
 
 fn checks_body(checks: &[DoctorCheck], width: usize) -> Vec<Line> {
