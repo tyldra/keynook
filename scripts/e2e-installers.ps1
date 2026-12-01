@@ -103,9 +103,9 @@ try {
 
   # --- winget --------------------------------------------------------------
   if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-    # Windows Server has no winget; Microsoft's module installs it.
-    Install-PackageProvider -Name NuGet -Force -Scope CurrentUser | Out-Null
-    Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
+    # Some runner images have no winget; Microsoft's module installs it.
+    Install-PSResource -Name Microsoft.WinGet.Client -Repository PSGallery -TrustRepository -Scope CurrentUser -Quiet
+    Import-Module Microsoft.WinGet.Client
     Repair-WinGetPackageManager -AllUsers -Latest
     $env:Path = "$env:Path;$(Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps')"
   }
