@@ -24,19 +24,20 @@
 #   formula   the Homebrew tap's own checks on the formula
 #   publish   the GitHub release with the archives, packages, their checksums
 #             and the formula
-#   homebrew  a pull request with the new formula in tyldra/homebrew-tools, which
-#             merges itself once the tap's CI passes
-#   scoop     the same for the manifest in tyldra/scoop-bucket
-#   packages  asks tyldra/packages to rebuild its APT and DNF repositories,
-#             which take the new .deb and .rpm from this release
-#   winget    a pull request with the new manifests in microsoft/winget-pkgs,
-#             which Microsoft reviews; skipped without the WINGET_TOKEN secret
+#   files     the Homebrew formula, the Scoop manifest and the winget manifests
+#   homebrew, scoop, winget, packages
+#             tyldra/.github's shared workflows: pull requests in
+#             tyldra/homebrew-tools and tyldra/scoop-bucket that merge
+#             themselves once their CI passes, one in microsoft/winget-pkgs
+#             that Microsoft reviews (skipped without WINGET_TOKEN), and the
+#             event that makes tyldra/packages rebuild its APT and DNF
+#             repositories with the new .deb and .rpm
 # Each of the last four can be rerun on its own; the release stays published.
 #
 # Run it by hand (Actions > Release > Run workflow) for a dry run: the same
-# checks, builds and end-to-end tests for the version in the source, without
-# attesting, publishing or touching the tap, the bucket, the repositories or
-# winget.
+# checks, builds and end-to-end tests for the version in the source, and the
+# shared workflows' checks of the package managers' files, without attesting,
+# publishing or touching the tap, the bucket, the repositories or winget.
 name: Release
 
 on:
@@ -306,231 +307,125 @@ jobs:
             done
           } >> "$GITHUB_OUTPUT"
 
-  homebrew:
-    name: Update the Homebrew tap
-    needs: publish
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    # The tap's key lives in this environment, which only v* tags can use.
-    environment: release
-    permissions: {}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
 
-      # The tyldra-release GitHub App can write to the tap and open pull
-      # requests there; nothing else.
-      - name: Get a token for the tap
-        id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.TAP_APP_CLIENT_ID }}
-          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
-          owner: tyldra
-          repositories: homebrew-tools
-          # Only what opening and auto-merging the pull request needs, not every
-          # permission of the app's installation.
-          permission-contents: write
-          permission-pull-requests: write
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: tyldra/homebrew-tools
-          token: ${{ steps.token.outputs.token }}
-          path: tap
-          # The git push below uses these credentials; nothing in this job uploads the folder.
-          persist-credentials: true # zizmor: ignore[artipacked]
-
-      - name: Open a pull request with the new formula
-        working-directory: tap
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          VERSION: ${{ needs.publish.outputs.version }}
-          MACOS: ${{ needs.publish.outputs.macos }}
-          LINUX_X86_64: ${{ needs.publish.outputs.linux-x86_64 }}
-          LINUX_AARCH64: ${{ needs.publish.outputs.linux-aarch64 }}
-          BOT: ${{ steps.token.outputs.app-slug }}[bot]
-        run: |
-          branch="keynook-$VERSION"
-          title="feat(keynook): update to $VERSION"
-          git switch -c "$branch"
-          mkdir -p Formula
-          ../scripts/formula.sh "$VERSION" "$MACOS" "$LINUX_X86_64" "$LINUX_AARCH64" > Formula/keynook.rb
-          git add Formula/keynook.rb
-          # Keynook was a cask until 0.1.0; a formula and a cask of one name
-          # would make brew install ambiguous.
-          git rm -q --ignore-unmatch Casks/keynook.rb
-          if git diff --cached --quiet; then
-            echo "The tap already has Keynook $VERSION."
-            exit 0
-          fi
-          user_id=$(gh api "/users/$BOT" --jq .id)
-          git config user.name "$BOT"
-          git config user.email "$user_id+$BOT@users.noreply.github.com"
-          git commit -q -m "$title"
-          git push --force origin "$branch"
-          cat > "$RUNNER_TEMP/body.md" <<BODY
-          ## What changed
-
-          \`Formula/keynook.rb\` at $VERSION, from the [v$VERSION release](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION).
-
-          ## Why
-
-          A new Keynook release.
-
-          ## Evidence
-
-          - tested: the release workflow built, attested and checksummed the macOS and Linux archives, and ran each on its own system; this formula pins their checksums. This pull request's CI audits it.
-
-          ## What's left
-
-          Nothing. It merges by itself when CI passes.
-          BODY
-          # Only an open pull request counts: earlier releases left merged
-          # ones behind on reused branch names.
-          url=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // empty')
-          if [[ -z "$url" ]]; then
-            url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md")
-          fi
-          gh pr merge "$url" --auto --squash
-          echo "Pull request: $url"
-
-  scoop:
-    name: Update the Scoop bucket
-    needs: publish
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    # The app's key lives in this environment, which only v* tags can use.
-    environment: release
-    permissions: {}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      # The tyldra-release GitHub App, as for the tap.
-      - name: Get a token for the bucket
-        id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.TAP_APP_CLIENT_ID }}
-          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
-          owner: tyldra
-          repositories: scoop-bucket
-          permission-contents: write
-          permission-pull-requests: write
-
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: tyldra/scoop-bucket
-          token: ${{ steps.token.outputs.token }}
-          path: bucket
-          # The git push below uses these credentials; nothing in this job uploads the folder.
-          persist-credentials: true # zizmor: ignore[artipacked]
-
-      - name: Open a pull request with the new manifest
-        working-directory: bucket
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          VERSION: ${{ needs.publish.outputs.version }}
-          WINDOWS_X86_64: ${{ needs.publish.outputs.windows-x86_64 }}
-          WINDOWS_AARCH64: ${{ needs.publish.outputs.windows-aarch64 }}
-          BOT: ${{ steps.token.outputs.app-slug }}[bot]
-        run: |
-          branch="keynook-$VERSION"
-          title="feat(keynook): update to $VERSION"
-          git switch -c "$branch"
-          mkdir -p bucket
-          ../scripts/scoop-manifest.sh "$VERSION" "$WINDOWS_X86_64" "$WINDOWS_AARCH64" > bucket/keynook.json
-          git add bucket/keynook.json
-          if git diff --cached --quiet; then
-            echo "The bucket already has Keynook $VERSION."
-            exit 0
-          fi
-          user_id=$(gh api "/users/$BOT" --jq .id)
-          git config user.name "$BOT"
-          git config user.email "$user_id+$BOT@users.noreply.github.com"
-          git commit -q -m "$title"
-          git push --force origin "$branch"
-          cat > "$RUNNER_TEMP/body.md" <<BODY
-          ## What changed
-
-          \`bucket/keynook.json\` at $VERSION, from the [v$VERSION release](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION).
-
-          ## Why
-
-          A new Keynook release.
-
-          ## Evidence
-
-          - tested: the release workflow built, attested and checksummed the Windows archives, and installed each with Scoop and winget on its own system, then removed it with keynook uninstall. This manifest pins their checksums. This pull request's CI installs it again.
-
-          ## What's left
-
-          Nothing. It merges by itself when CI passes.
-          BODY
-          url=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // empty')
-          if [[ -z "$url" ]]; then
-            url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md")
-          fi
-          gh pr merge "$url" --auto --squash
-          echo "Pull request: $url"
-
-  packages:
-    name: Update the APT and DNF repositories
-    needs: publish
+  # Each package manager's files, in a dry run too, so the jobs below check
+  # them: the Homebrew formula, the Scoop manifest and the winget manifests.
+  files:
+    name: Write the package managers' files
+    needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    environment: release
-    permissions: {}
-    steps:
-      # tyldra/packages rebuilds its repositories from the releases it lists,
-      # so it only needs telling that one is out.
-      - name: Get a token for the repositories
-        id: token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.TAP_APP_CLIENT_ID }}
-          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
-          owner: tyldra
-          repositories: packages
-          # A repository_dispatch event needs write access to the repository's contents.
-          permission-contents: write
-
-      - name: Ask tyldra/packages to publish the release
-        env:
-          GH_TOKEN: ${{ steps.token.outputs.token }}
-          TAG: ${{ github.ref_name }}
-        run: |
-          gh api repos/tyldra/packages/dispatches -f event_type=release \
-            -f "client_payload[repository]=$GITHUB_REPOSITORY" -f "client_payload[tag]=$TAG"
-
-  winget:
-    name: Submit to winget
-    needs: publish
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    # WINGET_TOKEN lives in this environment: a classic token with only the
-    # public_repo scope, from the account whose fork of microsoft/winget-pkgs
-    # opens the pull request. An app can't open pull requests outside tyldra.
-    # It expires; when it does, this job fails until the secret is replaced.
-    environment: release
-    permissions: {}
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.files.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      - name: Open a pull request in microsoft/winget-pkgs
-        env:
-          GH_TOKEN: ${{ secrets.WINGET_TOKEN }}
-          VERSION: ${{ needs.publish.outputs.version }}
-          WINDOWS_X86_64: ${{ needs.publish.outputs.windows-x86_64 }}
-          WINDOWS_AARCH64: ${{ needs.publish.outputs.windows-aarch64 }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/dist
+      - name: Write the files
+        id: files
         run: |
-          if [[ -z "$GH_TOKEN" ]]; then
-            echo "::warning::No WINGET_TOKEN secret in the release environment, so winget isn't updated."
-            exit 0
-          fi
-          ./scripts/winget-submit.sh "$VERSION" "$WINDOWS_X86_64" "$WINDOWS_AARCH64"
+          version=$(./scripts/version.sh)
+          dist="$RUNNER_TEMP/dist"
+          sha() { awk '{ print $1 }' "$dist/keynook-$version-$1.sha256"; }
+          out="$RUNNER_TEMP/files"
+          mkdir -p "$out/homebrew/Formula" "$out/scoop/bucket" "$out/winget"
+          ./scripts/formula.sh "$version" "$(sha macos.tar.gz)" "$(sha linux-x86_64.tar.gz)" "$(sha linux-aarch64.tar.gz)" \
+            > "$out/homebrew/Formula/keynook.rb"
+          ./scripts/scoop-manifest.sh "$version" "$(sha windows-x86_64.zip)" "$(sha windows-aarch64.zip)" \
+            > "$out/scoop/bucket/keynook.json"
+          ./scripts/winget-manifest.sh "$version" "$(sha windows-x86_64.zip)" "$(sha windows-aarch64.zip)" "$out/winget"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: homebrew
+          path: ${{ runner.temp }}/files/homebrew/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: scoop
+          path: ${{ runner.temp }}/files/scoop/
+          if-no-files-found: error
+          retention-days: 7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: winget
+          path: ${{ runner.temp }}/files/winget/
+          if-no-files-found: error
+          retention-days: 7
+
+  # tyldra/.github's shared workflows, the same for every tyldra tool. A tag
+  # publishes; a dry run (no publish job) checks the same files and steps
+  # without a token, a push or a pull request.
+  homebrew:
+    name: Homebrew
+    needs: [files, publish]
+    if: ${{ !cancelled() && needs.files.result == 'success' && (needs.publish.result == 'success' || github.event_name != 'push') }}
+    permissions:
+      actions: read
+    uses: tyldra/.github/.github/workflows/distribute.yml@e59dade91ba81de87b67a336be916f12d6c8a97b # main
+    with:
+      repository: homebrew-tools
+      artifact: homebrew
+      name: keynook
+      version: ${{ needs.files.outputs.version }}
+      # Keynook was a cask until 0.1.0; a formula and a cask of one name would
+      # make brew install ambiguous.
+      remove: Casks/keynook.rb
+      app-client-id: ${{ vars.TAP_APP_CLIENT_ID }}
+      dry-run: ${{ github.event_name != 'push' }}
+    secrets:
+      app-private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+
+  scoop:
+    name: Scoop
+    needs: [files, publish]
+    if: ${{ !cancelled() && needs.files.result == 'success' && (needs.publish.result == 'success' || github.event_name != 'push') }}
+    permissions:
+      actions: read
+    uses: tyldra/.github/.github/workflows/distribute.yml@e59dade91ba81de87b67a336be916f12d6c8a97b # main
+    with:
+      repository: scoop-bucket
+      artifact: scoop
+      name: keynook
+      version: ${{ needs.files.outputs.version }}
+      app-client-id: ${{ vars.TAP_APP_CLIENT_ID }}
+      dry-run: ${{ github.event_name != 'push' }}
+    secrets:
+      app-private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+
+  winget:
+    name: winget
+    needs: [files, publish]
+    if: ${{ !cancelled() && needs.files.result == 'success' && (needs.publish.result == 'success' || github.event_name != 'push') }}
+    permissions:
+      actions: read
+    uses: tyldra/.github/.github/workflows/winget.yml@e59dade91ba81de87b67a336be916f12d6c8a97b # main
+    with:
+      identifier: Tyldra.Keynook
+      version: ${{ needs.files.outputs.version }}
+      artifact: winget
+      dry-run: ${{ github.event_name != 'push' }}
+    secrets:
+      # A classic token with only public_repo, shared by the organization;
+      # without it, winget is skipped with a warning.
+      token: ${{ secrets.WINGET_TOKEN }}
+
+  packages:
+    name: APT and DNF
+    needs: [files, publish]
+    if: ${{ !cancelled() && needs.files.result == 'success' && (needs.publish.result == 'success' || github.event_name != 'push') }}
+    permissions: {}
+    uses: tyldra/.github/.github/workflows/packages.yml@e59dade91ba81de87b67a336be916f12d6c8a97b # main
+    with:
+      app-client-id: ${{ vars.TAP_APP_CLIENT_ID }}
+      dry-run: ${{ github.event_name != 'push' }}
+    secrets:
+      app-private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
