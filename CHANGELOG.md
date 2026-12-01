@@ -24,6 +24,8 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-11-30
+
 ### Fixed
 
 - **Settings line up.** Each setting's explanation sits under it, at the same indent for every row, and the spacing within rows is the same everywhere. ([#58](https://github.com/tyldra/keynook/pull/58))
@@ -225,7 +227,8 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/tyldra/keynook/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/tyldra/keynook/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/tyldra/keynook/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/tyldra/keynook/compare/v0.6.0...v0.7.0
