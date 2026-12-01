@@ -22,13 +22,20 @@
   <a href="SECURITY.md">Security</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/keys-dark.png">
+    <img alt="Keynook's full-screen view: eleven keys with the last four characters of each value, where each goes (everywhere, shells or on demand), and Stripe and database keys with dev and prod values, the dev profile on" src="docs/assets/screenshots/keys-light.png" width="880">
+  </picture>
+</p>
+
 ---
 
 Keynook keeps your API keys in your system's own secret store and gives them to the programs that need them: your shells, the apps you open, or only the one command you name. The store is the login Keychain on macOS, the Secret Service (GNOME Keyring or KWallet) on Linux and Credential Manager on Windows. The values never sit in a dotfile, and Keynook doesn't print one unless you ask.
 
 Run `keynook` on its own for a full-screen manager in your terminal, or use the commands below in scripts.
 
-Install it with `brew install tyldra/tools/keynook` on macOS or Linux, or from the [release page](https://github.com/tyldra/keynook/releases/latest) on any of the three, then run `keynook`: the first run connects your terminals and apps and helps you bring your keys in.
+Install it with `brew install tyldra/tools/keynook` on macOS or Linux, or from the release page on any of the three ([below](#install)), then run `keynook`: the first run connects your terminals and apps and helps you bring your keys in.
 
 ```sh
 keynook add OPENAI_API_KEY                  # asks for the value, typing hidden
@@ -41,29 +48,6 @@ ANTHROPIC_API_KEY  …x9Qa, 108 characters  shells and apps
 OPENAI_API_KEY     …T3bk, 164 characters  shells and apps
 STRIPE_SECRET      …0dLe, 107 characters  on demand
 ```
-
-## What it's for
-
-- **MCP servers without keys in their config.** An MCP config usually wants the key written into its `env`, in a file that ends up in dotfiles, backups or a repository. Start the server through Keynook instead, and the config holds only the name:
-
-  ```json
-  {
-    "mcpServers": {
-      "github": {
-        "command": "/opt/homebrew/bin/keynook",
-        "args": ["run", "--only", "GITHUB_TOKEN", "--", "npx", "-y", "@modelcontextprotocol/server-github"]
-      }
-    }
-  }
-  ```
-
-  Give the full path to `keynook`, since apps don't search your shell's `PATH`. In Claude Code, a project's `.mcp.json` can also say `"env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}`, which Claude Code fills from the terminal it started in.
-- **CLIs and SDKs that look for a key in the environment.** `gh` reads `GH_TOKEN`, the OpenAI and Anthropic SDKs read `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`, and the AWS, Stripe and Vercel CLIs read theirs. Every new terminal has them, with no login step and no value in `~/.zshrc`.
-- **Editors and apps.** On macOS and Linux, keys that go everywhere reach VS Code, Cursor, Zed and the other apps you open after login, so extensions that read environment variables find them. The `shells` scope keeps a key out of apps. On Windows, apps don't get keys (see [On Linux and Windows](#on-linux-and-windows)); start one from a terminal, or through `keynook run`, to give it keys.
-- **One safe place for keys, even if you use nothing else.** Move them out of plain-text `export` lines and `.env` files into your secret store. Copy one to a clipboard that clears itself, press tab in the full-screen view to read them, and export a backup to bring them to a new computer.
-- **Projects with dev and prod values.** A project's `.keynook` file lists the names its programs read. Your code reads `STRIPE_SECRET_KEY` and `keynook profile prod` decides which value it gets. See [Projects and profiles](#projects-and-profiles).
-- **AI coding agents and chats: share names, not values.** Tell an agent to use `OPENAI_API_KEY`, or to run a command with `keynook run --only OPENAI_API_KEY`, without pasting the key into the chat. An agent that runs commands in your shell can still read any key that shell has, or run `keynook get`. On-demand keys aren't in the shell, but Keynook doesn't stop an agent that sets out to read one.
-- **Change a key in one place.** `keynook set NAME`, or `e` in the full-screen view, changes it for every new terminal and app, instead of every file that had a copy.
 
 ## Install
 
@@ -130,33 +114,51 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
 
 `keynook doctor` lists keys still written out in your shell startup files.
 
+## What it's for
+
+- **MCP servers without keys in their config.** An MCP config usually wants the key written into its `env`, in a file that ends up in dotfiles, backups or a repository. Start the server through Keynook instead, and the config holds only the name:
+
+  ```json
+  {
+    "mcpServers": {
+      "github": {
+        "command": "/opt/homebrew/bin/keynook",
+        "args": ["run", "--only", "GITHUB_TOKEN", "--", "npx", "-y", "@modelcontextprotocol/server-github"]
+      }
+    }
+  }
+  ```
+
+  Give the full path to `keynook`, since apps don't search your shell's `PATH`. In Claude Code, a project's `.mcp.json` can also say `"env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}`, which Claude Code fills from the terminal it started in.
+- **CLIs and SDKs that look for a key in the environment.** `gh` reads `GH_TOKEN`, the OpenAI and Anthropic SDKs read `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`, and the AWS, Stripe and Vercel CLIs read theirs. Every new terminal has them, with no login step and no value in `~/.zshrc`.
+- **Editors and apps.** On macOS and Linux, keys that go everywhere reach VS Code, Cursor, Zed and the other apps you open after login, so extensions that read environment variables find them. The `shells` scope keeps a key out of apps. On Windows, apps don't get keys (see [On Linux and Windows](#on-linux-and-windows)); start one from a terminal, or through `keynook run`, to give it keys.
+- **One safe place for keys, even if you use nothing else.** Move them out of plain-text `export` lines and `.env` files into your secret store. Copy one to a clipboard that clears itself, press tab in the full-screen view to read them, and export a backup to bring them to a new computer.
+- **Projects with dev and prod values.** A project's `.keynook` file lists the names its programs read. Your code reads `STRIPE_SECRET_KEY` and `keynook profile prod` decides which value it gets. See [Projects and profiles](#projects-and-profiles).
+- **AI coding agents and chats: share names, not values.** Tell an agent to use `OPENAI_API_KEY`, or to run a command with `keynook run --only OPENAI_API_KEY`, without pasting the key into the chat. An agent that runs commands in your shell can still read any key that shell has, or run `keynook get`. On-demand keys aren't in the shell, but Keynook doesn't stop an agent that sets out to read one.
+- **Change a key in one place.** `keynook set NAME`, or `e` in the full-screen view, changes it for every new terminal and app, instead of every file that had a copy.
+
 ## The screen
 
 `keynook` with no command opens a full-screen view of your keys in the terminal. It takes its colours from your terminal's theme, dark or light, and shows only the last four characters of a long value until you press tab. Tab shows every value in the list, tab again hides them, and the view always opens with them hidden.
 
-```text
- keynook   ◆ dev  this folder  in demo-shop                                                  v0.6.0
-╭─ Keys ───────────────────────────────────────────────────────────────────────────────── 12 keys ─╮
-│ / Search keys                                                                                    │
-│                                                                                                  │
-│   Name                                  Value      Goes to                                       │
-│ ▎ DEMO_OPENAI_API_KEY                   ••••a0Vo   ● everywhere                                  │
-│   DEMO_ANTHROPIC_API_KEY                ••••x9Qa   ● everywhere                                  │
-│   DEMO_GEMINI_API_KEY                   ••••0Lc4   ● not in apps yet                             │
-│   DEMO_GITHUB_TOKEN                     ••••T3bk   ◐ shells                                      │
-│   DEMO_DATABASE_PASSWORD                ••••aple   ◐ shells                                      │
-│  ▾DEMO_STRIPE_SECRET_KEY                ••••0dLe   ○ on demand                                   │
-│   ├─  dev  DEMO_STRIPE_SECRET_KEY_DEV   ••••2dEv   ◆ in use                                      │
-│   └─  prod  DEMO_STRIPE_SECRET_KEY_PROD ••••5pRd   ○ on demand                                   │
-│   DEMO_AWS_SECRET_ACCESS_KEY            ••••2Rq9   ○ on demand                                   │
-│  ▾DEMO_DATABASE_URL                     2 profiles                                               │
-│   ├─  dev  DEMO_DATABASE_URL_DEV        ••••_dev   ◆ in use                                      │
-│   └─  prod  DEMO_DATABASE_URL_PROD      ••••shop   ○ on demand                                   │
-│   DEMO_SENTRY_LIVE_DSN                  ••••id/1   ○ on demand                                   │
-│   Every new terminal, and every app you open from now on, gets it.                               │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
- ⏎ copy   / search   space actions   tab show values   p profiles       ctrl k commands   ? help   q quit
-```
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/profiles-dark.png">
+    <img alt="The Profiles page: dev, on everywhere, puts STRIPE_SECRET_KEY_DEV and DATABASE_URL_DEV in the names they fill; prod has the PROD keys; New profile" src="docs/assets/screenshots/profiles-light.png" width="420">
+  </picture><br>
+      <sub>Profiles (p): turn one on, put keys in, rename or delete</sub>
+    </td>
+    <td align="center" width="50%">
+      <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/settings-dark.png">
+    <img alt="Settings: terminals and the login item, the profile everywhere, how long the clipboard keeps a value, the accent colour, automatic updates, and Uninstall Keynook" src="docs/assets/screenshots/settings-light.png" width="420">
+  </picture><br>
+      <sub>Settings (,): where keys go, the clipboard, updates and uninstall</sub>
+    </td>
+  </tr>
+</table>
 
 The header names the profile on (◆ dev), where it was chosen and the project you're in; while prod is on, the whole header turns red. The keys sit in one panel with the search box at its top: press `/` and type to filter. A key you put in a profile sits under the name it fills, with its profile and ◆ on the one in use here, and the left and right arrows fold them. A key in no profile stands on its own, whatever its name ends in. A line under the keys says what the selected one does, and the keys that work now run along the bottom.
 
