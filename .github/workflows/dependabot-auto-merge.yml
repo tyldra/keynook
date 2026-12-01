@@ -64,6 +64,7 @@ jobs:
             done < <(sed -nE 's/.*[Ff]rom v?([0-9]+)\.([0-9]+)[^ ]* to v?([0-9]+)\.([0-9]+).*/\1 \2 \3 \4/p' <<<"$1")
             return 1
           }
+          failed=false
           mapfile -t open < <(gh pr list --base "$BASE" --author "app/dependabot" --state open \
             --json number,headRefName,headRefOid --jq '.[] | "\(.number) \(.headRefName) \(.headRefOid)"')
           for line in "${open[@]}"; do
@@ -73,11 +74,16 @@ jobs:
             message=$(gh api "repos/$GH_REPO/commits/$sha" --jq .commit.message)
             if breaking "$message"; then
               work="deps/major/${branch#dependabot/}"
-              if gh api "repos/$GH_REPO/git/ref/heads/$work" --silent 2>/dev/null; then
-                echo "#$number: a major update; its work is on $work."
+              # The branch alone isn't enough: a run that made it and then failed to open
+              # the pull request (the setting below off) must open it next time.
+              existing=$(gh pr list --head "$work" --state all --json url --jq '.[0].url // empty' </dev/null)
+              if [ -n "$existing" ]; then
+                echo "#$number: a major update; its work is in $existing."
                 continue
               fi
-              gh api "repos/$GH_REPO/git/refs" -f ref="refs/heads/$work" -f sha="$sha" --silent
+              if ! gh api "repos/$GH_REPO/git/ref/heads/$work" --silent 2>/dev/null; then
+                gh api "repos/$GH_REPO/git/refs" -f ref="refs/heads/$work" -f sha="$sha" --silent
+              fi
               title=$(gh pr view "$number" --json title --jq .title)
               {
                 echo "Dependabot's #$number is a major update. A major version can remove or change what this project uses, so it doesn't merge by itself; this draft starts from the same commit, for the changes the update needs. Dependabot's description in #$number links the release notes."
@@ -92,8 +98,14 @@ jobs:
                 echo "- [ ] Push a commit: that starts this pull request's checks."
                 echo "- [ ] Merge when the checks pass. Dependabot then closes #$number."
               } >"$RUNNER_TEMP/body.md"
-              url=$(gh pr create --base "$BASE" --head "$work" --draft --title "$title" \
-                --body-file "$RUNNER_TEMP/body.md" </dev/null)
+              # GITHUB_TOKEN opens pull requests only with Settings > Actions > General >
+              # "Allow GitHub Actions to create and approve pull requests" on.
+              if ! url=$(gh pr create --base "$BASE" --head "$work" --draft --title "$title" \
+                --body-file "$RUNNER_TEMP/body.md" </dev/null); then
+                echo "::error::#$number: couldn't open the pull request for $work. Turn on Settings > Actions > General > Allow GitHub Actions to create and approve pull requests."
+                failed=true
+                continue
+              fi
               gh pr comment "$number" --body "A major update, so it doesn't merge by itself. The changes it needs go in $url; this pull request closes when that one merges." </dev/null
               echo "#$number: a major update; opened $url."
               continue
@@ -107,3 +119,5 @@ jobs:
             gh pr merge "$number" --squash --delete-branch --match-head-commit "$sha" </dev/null ||
               echo "::warning::#$number did not merge"
           done
+          # A pull request that couldn't be opened fails the run, so it shows.
+          [ "$failed" = false ]
