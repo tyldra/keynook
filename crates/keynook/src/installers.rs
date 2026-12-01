@@ -208,25 +208,18 @@ if (-not (Get-ChildItem -LiteralPath $folder -Force -ErrorAction SilentlyContinu
 }
 
 /// The PowerShell that removes keynook with Scoop, its cached download, and the bucket it came
-/// from when nothing else installed comes from it. Scoop's own buckets stay. The bucket is read
-/// from Scoop's record before the uninstall deletes it, with PowerShell's own JSON reader, since
-/// Scoop writes the record from PowerShell.
+/// from when nothing else installed comes from it. Scoop's own buckets stay. `scoop export`
+/// says which bucket each installed app came from; it runs before the uninstall.
 fn scoop_uninstall_script(scoop: &str) -> String {
     let scoop = powershell_quote(scoop);
     format!(
-        r#"$root = Split-Path -Parent (Split-Path -Parent {scoop})
-$apps = Join-Path $root 'apps'
-$record = Join-Path $apps 'keynook\current\install.json'
-$bucket = $null
-if (Test-Path -LiteralPath $record) {{ $bucket = (Get-Content -LiteralPath $record -Raw | ConvertFrom-Json).bucket }}
+        r#"$installed = @((& {scoop} export | Out-String | ConvertFrom-Json).apps)
+$bucket = ($installed | Where-Object {{ $_.Name -eq 'keynook' }} | Select-Object -First 1).Source
 'The bucket keynook came from: ' + $bucket
 & {scoop} uninstall keynook
 & {scoop} cache rm keynook
 if ($bucket -and ($bucket -notin 'main', 'extras', 'versions', 'nonportable')) {{
-  $others = @(Get-ChildItem -LiteralPath $apps -Directory -ErrorAction SilentlyContinue | Where-Object {{
-    $other = Join-Path $_.FullName 'current\install.json'
-    (Test-Path -LiteralPath $other) -and ((Get-Content -LiteralPath $other -Raw | ConvertFrom-Json).bucket -eq $bucket)
-  }})
+  $others = @($installed | Where-Object {{ $_.Name -ne 'keynook' -and $_.Source -eq $bucket }})
   if ($others.Count -eq 0) {{ & {scoop} bucket rm $bucket }} else {{ 'Other apps from it: ' + ($others.Name -join ', ') }}
 }}
 "#
@@ -454,7 +447,9 @@ mod tests {
     #[test]
     fn scoop_reads_the_bucket_before_removing_keynook() {
         let script = scoop_uninstall_script("C:/Users/O'Neil/scoop/shims/scoop.cmd");
-        let read = script.find("ConvertFrom-Json).bucket").unwrap();
+        let read = script
+            .find("export | Out-String | ConvertFrom-Json")
+            .unwrap();
         let uninstall = script
             .find("& 'C:/Users/O''Neil/scoop/shims/scoop.cmd' uninstall keynook")
             .unwrap();
