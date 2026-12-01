@@ -6,11 +6,9 @@
 #
 #   GH_TOKEN=<token> ./scripts/winget-submit.sh <version> <windows-x86_64 sha256> <windows-aarch64 sha256>
 #
-# The token is a classic one with the public_repo scope only. The branch starts
-# from Microsoft's newest commit, which the fork shares, so the fork itself is
-# never synced: syncing can bring in workflow changes, which would need the
-# workflow scope too. The first submission adds the package, later ones a
-# version. Run again for a version with an open pull request, it stops.
+# The token is a classic one with the public_repo scope. The first submission
+# adds the package, later ones a version. Run again for a version with an open
+# pull request, it stops.
 set -euo pipefail
 if [[ $# -ne 3 ]]; then
   echo 'Usage: winget-submit.sh <version> <windows-x86_64 sha256> <windows-aarch64 sha256>' >&2
@@ -39,19 +37,20 @@ else
   title="New package: $id version $version"
 fi
 
-# The fork, made once.
+# The fork, made once, its default branch brought up to date with Microsoft's.
 if ! gh api "repos/$fork" --silent 2>/dev/null; then
   gh api "repos/$upstream/forks" -X POST -f default_branch_only=true --silent
   for _ in $(seq 30); do gh api "repos/$fork" --silent 2>/dev/null && break; sleep 5; done
 fi
 default=$(gh api "repos/$upstream" --jq .default_branch)
+gh api "repos/$fork/merge-upstream" -f branch="$default" --silent
 
 manifests=$(mktemp -d)
 trap 'rm -rf "$manifests"' EXIT
 "$root/scripts/winget-manifest.sh" "$version" "$2" "$3" "$manifests"
 
-base=$(gh api "repos/$upstream/git/ref/heads/$default" --jq .object.sha)
-base_tree=$(gh api "repos/$upstream/git/commits/$base" --jq .tree.sha)
+base=$(gh api "repos/$fork/git/ref/heads/$default" --jq .object.sha)
+base_tree=$(gh api "repos/$fork/git/commits/$base" --jq .tree.sha)
 tree=$(
   for file in "$manifests"/*.yaml; do
     jq -n --arg path "$folder/$version/$(basename "$file")" --rawfile content "$file" \

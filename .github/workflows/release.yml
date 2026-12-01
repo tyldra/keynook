@@ -511,10 +511,9 @@ jobs:
     needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # WINGET_TOKEN lives in this environment: a classic token with only the
+    # WINGET_TOKEN lives in this environment: a classic token with the
     # public_repo scope, from the account whose fork of microsoft/winget-pkgs
     # opens the pull request. An app can't open pull requests outside tyldra.
-    # It expires; when it does, this job fails until the secret is replaced.
     environment: release
     permissions: {}
     steps:
