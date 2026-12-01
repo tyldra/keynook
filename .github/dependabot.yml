@@ -15,12 +15,18 @@ updates:
       default-days: 7
     labels:
       - dependencies
+    # Minor and patch updates come as one pull request a week, which merges by
+    # itself; each major update comes on its own and doesn't
+    # (dependabot-auto-merge.yml).
     groups:
       github-actions:
         patterns:
           - "*"
+        update-types:
+          - minor
+          - patch
 
-  - package-ecosystem: swift
+  - package-ecosystem: cargo
     directory: /
     schedule:
       interval: weekly

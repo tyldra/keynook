@@ -143,7 +143,8 @@ Run `./scripts/check.sh` once before saying the work is done.
 - A pull request closes an issue: find or open it first and put
   `Closes #<n>` in the body. The `linked-issue` check fails without one, except
   for Markdown-only changes and pull requests from the maintainers in
-  `.github/MAINTAINERS` or Dependabot.
+  `.github/MAINTAINERS`, Dependabot, or `dependabot-auto-merge`'s working pull
+  request for a major update.
 - Keep changes focused; do not reformat or refactor unrelated code.
 - Pin GitHub Actions to full commit SHAs with the tag in a trailing comment.
 - Add a `CHANGELOG.md` entry under `Unreleased` for user-visible changes: what a

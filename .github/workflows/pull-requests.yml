@@ -65,6 +65,13 @@ jobs:
               exit 0
             fi
           done <<< "$maintainers"
+          # A working pull request for a major Dependabot update, which
+          # dependabot-auto-merge opens with GITHUB_TOKEN: only a workflow in this
+          # repository can open one, and only people with write access push to it.
+          if [ "$AUTHOR" = 'github-actions[bot]' ]; then
+            echo "Opened by $AUTHOR from a workflow here: any file may change."
+            exit 0
+          fi
           dependabot=0
           if [ "$AUTHOR" = 'dependabot[bot]' ]; then dependabot=1; fi
           protected() {
@@ -131,6 +138,12 @@ jobs:
           case $AUTHOR in
             'dependabot[bot]')
               echo "Opened by $AUTHOR: no issue needed."
+              exit 0
+              ;;
+            # dependabot-auto-merge's working pull request for a major update,
+            # which links Dependabot's.
+            'github-actions[bot]')
+              echo "Opened by $AUTHOR for a major Dependabot update: no issue needed."
               exit 0
               ;;
           esac

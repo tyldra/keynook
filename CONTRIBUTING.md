@@ -157,6 +157,10 @@ issue describing the change instead.
   without one, unless the pull request changes Markdown files only, such as a
   typo fix. Pull requests from the maintainers in
   [`.github/MAINTAINERS`](.github/MAINTAINERS) and from Dependabot need none.
+- Dependabot's pull requests merge by themselves once the checks pass, except a
+  major update: for one of those, `dependabot-auto-merge` opens a draft pull
+  request on `deps/major/…` from the same commit, where the changes the update
+  needs are made. Dependabot's own pull request closes when that one merges.
 - Link the issue your change fixes, maintainers included: `Fixes #<number>`,
   or `Refs #<number>` when it fixes part of it. If it continues someone
   else's pull request, say `Based on #<number>` (or `Supersedes` or
