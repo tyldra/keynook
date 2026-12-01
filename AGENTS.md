@@ -15,13 +15,11 @@ Stack: Rust, edition 2024, a Cargo workspace of three crates: `keynook-core`,
 pinned in `rust-toolchain.toml`. Releases ship macOS 15 or later only so far;
 the Linux and Windows code compiles and is linted, but isn't released yet.
 
-## Skill routing
+## Skills
 
-Before the first action of any task, find the rows below that match the work
-and load those skills first, from the global `~/.agents/skills/` installation.
-Do not start reading code, editing or running commands until they are loaded.
-When several rows match, load each; when the work changes mid-task, load the
-newly matching skills before continuing. Human contributors do not need them.
+Before working in an area below, load its skill from `~/.agents/skills/`.
+Everyday skills (Git, GitHub, CI and releases, writing, this file) come from
+your own setup, not this table. Human contributors do not need them.
 
 | Work | Skill |
 | --- | --- |
@@ -29,12 +27,6 @@ newly matching skills before continuing. Human contributors do not need them.
 | Rust code, tests, Cargo | `rust-development` |
 | The full-screen manager (`crates/keynook-tui/`): layout, dialogs, colour, keys, mouse, on-screen wording | `design` plus `rust-development` |
 | Reviewing a diff, branch or pull request | `code-review` plus `rust-development` |
-| CI and release workflows, `.github/actions/`, `scripts/check.sh`, `scripts/ci-scope.sh`, the release and packaging scripts | `ci-and-releases` |
-| README, CONTRIBUTING, SECURITY, GitHub settings | `open-source-repo` |
-| Any Git command | `git` |
-| GitHub work: issues, pull requests, Actions, releases | `github` |
-| This file | `agents-md` |
-| Commit messages, PR text, docs | `unslop` |
 
 ## Commands
 
