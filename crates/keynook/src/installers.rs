@@ -338,61 +338,87 @@ fn powershell_quote(text: &str) -> String {
 
 /// The script `after_exit` runs: wait for this keynook to end, then the steps. Started
 /// through Scoop's shim, keynook's parent is that shim, a keynook.exe that waits for it and
-/// holds its own file open a moment longer, so the script waits for it too.
+/// holds its own file open a moment longer, so the script waits for it too. Everything it does
+/// goes to %TEMP%\keynook-after-exit.log, the one place to see why a step failed, since
+/// nothing shows on screen.
 fn waiting_script(pid: u32, steps: &str) -> String {
     format!(
         r#"$ErrorActionPreference = 'Continue'
-$parent = (Get-CimInstance Win32_Process -Filter "ProcessId = {pid}" -ErrorAction SilentlyContinue).ParentProcessId
-Wait-Process -Id {pid} -ErrorAction SilentlyContinue
-if ($parent) {{
-  $shim = Get-Process -Id $parent -ErrorAction SilentlyContinue
-  if ($shim -and $shim.ProcessName -eq 'keynook') {{ $shim | Wait-Process -ErrorAction SilentlyContinue }}
-}}
-{steps}"#
+$log = Join-Path $env:TEMP 'keynook-after-exit.log'
+& {{
+  Get-Date -Format o
+  $parent = (Get-CimInstance Win32_Process -Filter "ProcessId = {pid}" -ErrorAction SilentlyContinue).ParentProcessId
+  Wait-Process -Id {pid} -ErrorAction SilentlyContinue
+  if ($parent) {{
+    $shim = Get-Process -Id $parent -ErrorAction SilentlyContinue
+    if ($shim -and $shim.ProcessName -eq 'keynook') {{ $shim | Wait-Process -ErrorAction SilentlyContinue }}
+  }}
+  'keynook {pid} has ended.'
+{steps}  'Done.'
+}} *>&1 | Out-File -FilePath $log -Encoding utf8
+"#
     )
 }
 
-/// Starts a hidden PowerShell, outside this process's console and job, that runs `steps`
-/// once this keynook has ended.
+/// The PowerShell command that asks WMI to start `script` in a hidden PowerShell. WMI's
+/// process is the new one's parent, so it runs outside keynook's process tree and job: Scoop's
+/// shim runs keynook in a job that ends every process in it when the shim exits, and the
+/// script has to outlive both.
+fn launcher(script: &str) -> String {
+    // -EncodedCommand takes the script as base64 of UTF-16LE: no quoting reaches the command line.
+    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
+    let encoded = base64_encode(&utf16);
+    format!(
+        "$startup = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{{ ShowWindow = [uint16]0 }}; \
+         $result = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{{ \
+         CommandLine = 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -EncodedCommand {encoded}'; \
+         ProcessStartupInformation = $startup }}; exit $result.ReturnValue"
+    )
+}
+
+#[cfg(windows)]
+fn base64_encode(data: &[u8]) -> String {
+    base64::Engine::encode(&base64::engine::general_purpose::STANDARD, data)
+}
+
+#[cfg(not(windows))]
+fn base64_encode(data: &[u8]) -> String {
+    // Only the tests run this outside Windows; they check the shape, not the encoding.
+    format!("<{} bytes>", data.len())
+}
+
+/// Starts `steps` in a hidden PowerShell that runs once this keynook has ended.
 #[cfg(windows)]
 fn after_exit(steps: &str) -> Result<(), KeynookError> {
     use std::os::windows::process::CommandExt;
-    const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-    const CREATE_BREAKAWAY_FROM_JOB: u32 = 0x0100_0000;
-    let script = waiting_script(std::process::id(), steps);
-    // -EncodedCommand takes the script as base64 of UTF-16LE, so no quoting reaches the command line.
-    let utf16: Vec<u8> = script.encode_utf16().flat_map(u16::to_le_bytes).collect();
-    let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, utf16);
-    let start = |flags: u32| {
-        Command::new("powershell.exe")
-            .args([
-                "-NoProfile",
-                "-NonInteractive",
-                "-ExecutionPolicy",
-                "Bypass",
-                "-WindowStyle",
-                "Hidden",
-                "-EncodedCommand",
-                &encoded,
-            ])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(flags)
-            .spawn()
-    };
-    let flags = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW;
-    // A job that doesn't allow breaking away refuses the flag; then the PowerShell stays in it.
-    start(flags | CREATE_BREAKAWAY_FROM_JOB)
-        .or_else(|_| start(flags))
-        .map(drop)
-        .map_err(|e| KeynookError::new(format!("Couldn't start PowerShell: {e}")))
+    let status = Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-ExecutionPolicy",
+            "Bypass",
+            "-Command",
+        ])
+        .arg(launcher(&waiting_script(std::process::id(), steps)))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status()
+        .map_err(|e| KeynookError::new(format!("Couldn't start PowerShell: {e}")))?;
+    if status.success() {
+        return Ok(());
+    }
+    Err(KeynookError::new(format!(
+        "Windows didn't start the PowerShell that finishes this (WMI returned {}).",
+        status.code().unwrap_or(-1)
+    )))
 }
 
 #[cfg(not(windows))]
 fn after_exit(steps: &str) -> Result<(), KeynookError> {
-    let _ = waiting_script(std::process::id(), steps);
+    let _ = launcher(&waiting_script(std::process::id(), steps));
     Err(KeynookError::new("Scoop and winget run only on Windows."))
 }
 
@@ -406,6 +432,15 @@ mod tests {
             powershell_quote(r"C:\Users\O'Neil\scoop"),
             r"'C:\Users\O''Neil\scoop'"
         );
+    }
+
+    #[test]
+    fn wmi_starts_the_script_hidden_and_reports_how_it_went() {
+        let command = launcher("winget uninstall");
+        assert!(command.contains("Win32_Process -MethodName Create"));
+        assert!(command.contains("ShowWindow = [uint16]0"));
+        assert!(command.contains("-WindowStyle Hidden -EncodedCommand "));
+        assert!(command.ends_with("exit $result.ReturnValue"));
     }
 
     #[test]

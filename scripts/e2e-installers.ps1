@@ -29,7 +29,13 @@ function Fail([string] $what) {
 function Wait-Until([scriptblock] $done, [string] $what, [int] $seconds = 180) {
   $deadline = (Get-Date).AddSeconds($seconds)
   while (-not (& $done)) {
-    if ((Get-Date) -gt $deadline) { Fail "$what took over $seconds seconds" }
+    if ((Get-Date) -gt $deadline) {
+      # What the PowerShell keynook left behind did, and whether it still runs.
+      $log = Join-Path $env:TEMP 'keynook-after-exit.log'
+      if (Test-Path $log) { Get-Content $log | ForEach-Object { Write-Host "after-exit: $_" } } else { Write-Host "after-exit: no log at $log" }
+      Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe'" | ForEach-Object { Write-Host "running: $($_.ProcessId) $($_.CommandLine.Substring(0, [Math]::Min(120, $_.CommandLine.Length)))" }
+      Fail "$what took over $seconds seconds"
+    }
     Start-Sleep -Seconds 2
   }
 }
