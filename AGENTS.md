@@ -86,7 +86,7 @@ Run `./scripts/check.sh` once before saying the work is done.
   `gh release create`, `gh secret`, `gh api -X POST|PUT|PATCH|DELETE`),
   unless the user asks.
 - Commands that create tags or publish anything, including running the
-  Release workflow by hand, and
+  Release workflow by hand, `scripts/winget-submit.sh`, and
   `scripts/e2e-installers.ps1` outside a CI runner.
 - Edits to the files CONTRIBUTING lists under "Files only maintainers change",
   unless you work as the maintainer: the `protected-files` check fails them.
