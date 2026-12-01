@@ -24,6 +24,17 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+**Keynook installs with Scoop, winget, APT and DNF, and updates and uninstalls through them.**
+
+### Added
+
+- **Scoop, winget, APT and DNF.** On Windows, `scoop install keynook` from tyldra's bucket, or `winget install Tyldra.Keynook`; on Debian, Ubuntu and Fedora, Tyldra's signed APT and DNF repositories. Each release also has a `.deb` and an `.rpm` for Linux on x86_64 and aarch64, with shell completions. ([#65](https://github.com/tyldra/keynook/pull/65))
+- **Updates and uninstall go through the package manager that installed Keynook.** `keynook update` runs `scoop update`, `winget upgrade`, or APT or DNF (which ask for your password, so the login item leaves those to you). `keynook uninstall` removes Keynook with the same manager, then the bucket, tap or repository and its key once nothing else installed needs them. On Windows, Scoop and winget finish as soon as Keynook has ended. ([#65](https://github.com/tyldra/keynook/pull/65))
+
+### Fixed
+
+- **Uninstall on Windows leaves nothing behind.** A copy installed by hand left `keynook.old` in its folder for good; uninstall now deletes it once Keynook has ended, with the folder and its `Path` entry when nothing else is in it. ([#65](https://github.com/tyldra/keynook/pull/65))
+
 ## [0.9.1] - 2026-11-30
 
 ### Fixed

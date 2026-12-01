@@ -12,8 +12,9 @@ Windows) and hands them to shells, apps and single commands.
 
 Stack: Rust, edition 2024, a Cargo workspace of three crates: `keynook-core`,
 `keynook-tui` (crossterm) and the `keynook` binary (clap). The toolchain is
-pinned in `rust-toolchain.toml`. Releases ship macOS 15 or later only so far;
-the Linux and Windows code compiles and is linted, but isn't released yet.
+pinned in `rust-toolchain.toml`. Releases ship for macOS 15 or later,
+Linux (x86_64 and aarch64, as archives, .deb and .rpm) and Windows (x86_64 and
+Arm), through Homebrew, Scoop, winget and Tyldra's APT and DNF repositories.
 
 ## Skill routing
 
@@ -49,6 +50,8 @@ newly matching skills before continuing. Human contributors do not need them.
 | What CI will run for your branch | `./scripts/ci-scope.sh areas origin/main` |
 | Check that a version's changelog entries credit everyone who did real work: authors, reporters, co-authors, earlier pull requests | `./scripts/credits.sh <version>` |
 | Build the release archive locally | `./scripts/package.sh "$(mktemp -d)"` |
+| Build the .deb and .rpm from a Linux archive, then test them in Ubuntu, Debian and Fedora containers (needs nfpm and Docker; run on Linux, or build the archive in a container) | `./scripts/linux-packages.sh <archive> <dir>`, then `./scripts/package-test.sh <dir>/<package>` |
+| Print the Homebrew formula, Scoop manifest or winget manifests for a release | `./scripts/formula.sh`, `./scripts/scoop-manifest.sh`, `./scripts/winget-manifest.sh` |
 | Test a release archive end to end, every command against the real store under a throwaway prefix | `./scripts/e2e-test.sh <archive>`; on Linux inside `scripts/with-test-keyring.sh`. Its setup-and-uninstall part runs only with `CI=true KEYNOOK_E2E_REAL=1`: never set those on a real machine |
 | Run the tool against scratch data | `KEYNOOK_CONFIG_DIR="$(mktemp -d)" KEYNOOK_SERVICE_PREFIX=keynook-dev cargo run -q -p keynook -- <command>` |
 
@@ -83,7 +86,8 @@ Run `./scripts/check.sh` once before saying the work is done.
   `gh release create`, `gh secret`, `gh api -X POST|PUT|PATCH|DELETE`),
   unless the user asks.
 - Commands that create tags or publish anything, including running the
-  Release workflow by hand.
+  Release workflow by hand, `scripts/winget-submit.sh`, and
+  `scripts/e2e-installers.ps1` outside a CI runner.
 - Edits to the files CONTRIBUTING lists under "Files only maintainers change",
   unless you work as the maintainer: the `protected-files` check fails them.
 

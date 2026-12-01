@@ -22,13 +22,20 @@
   <a href="SECURITY.md">Security</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/keys-dark.png">
+    <img alt="Keynook's full-screen view: eleven keys with the last four characters of each value, where each goes (everywhere, shells or on demand), and Stripe and database keys with dev and prod values, the dev profile on" src="docs/assets/screenshots/keys-light.png" width="880">
+  </picture>
+</p>
+
 ---
 
 Keynook keeps your API keys in your system's own secret store and gives them to the programs that need them: your shells, the apps you open, or only the one command you name. The store is the login Keychain on macOS, the Secret Service (GNOME Keyring or KWallet) on Linux and Credential Manager on Windows. The values never sit in a dotfile, and Keynook doesn't print one unless you ask.
 
 Run `keynook` on its own for a full-screen manager in your terminal, or use the commands below in scripts.
 
-Install it with `brew install tyldra/tools/keynook` on macOS or Linux, or from the [release page](https://github.com/tyldra/keynook/releases/latest) on any of the three, then run `keynook`: the first run connects your terminals and apps and helps you bring your keys in.
+Install it with Homebrew, Scoop, winget, APT or DNF ([below](#install)), then run `keynook`: the first run connects your terminals and apps and helps you bring your keys in.
 
 ```sh
 keynook add OPENAI_API_KEY                  # asks for the value, typing hidden
@@ -42,29 +49,6 @@ OPENAI_API_KEY     …T3bk, 164 characters  shells and apps
 STRIPE_SECRET      …0dLe, 107 characters  on demand
 ```
 
-## What it's for
-
-- **MCP servers without keys in their config.** An MCP config usually wants the key written into its `env`, in a file that ends up in dotfiles, backups or a repository. Start the server through Keynook instead, and the config holds only the name:
-
-  ```json
-  {
-    "mcpServers": {
-      "github": {
-        "command": "/opt/homebrew/bin/keynook",
-        "args": ["run", "--only", "GITHUB_TOKEN", "--", "npx", "-y", "@modelcontextprotocol/server-github"]
-      }
-    }
-  }
-  ```
-
-  Give the full path to `keynook`, since apps don't search your shell's `PATH`. In Claude Code, a project's `.mcp.json` can also say `"env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}`, which Claude Code fills from the terminal it started in.
-- **CLIs and SDKs that look for a key in the environment.** `gh` reads `GH_TOKEN`, the OpenAI and Anthropic SDKs read `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`, and the AWS, Stripe and Vercel CLIs read theirs. Every new terminal has them, with no login step and no value in `~/.zshrc`.
-- **Editors and apps.** On macOS and Linux, keys that go everywhere reach VS Code, Cursor, Zed and the other apps you open after login, so extensions that read environment variables find them. The `shells` scope keeps a key out of apps. On Windows, apps don't get keys (see [On Linux and Windows](#on-linux-and-windows)); start one from a terminal, or through `keynook run`, to give it keys.
-- **One safe place for keys, even if you use nothing else.** Move them out of plain-text `export` lines and `.env` files into your secret store. Copy one to a clipboard that clears itself, press tab in the full-screen view to read them, and export a backup to bring them to a new computer.
-- **Projects with dev and prod values.** A project's `.keynook` file lists the names its programs read. Your code reads `STRIPE_SECRET_KEY` and `keynook profile prod` decides which value it gets. See [Projects and profiles](#projects-and-profiles).
-- **AI coding agents and chats: share names, not values.** Tell an agent to use `OPENAI_API_KEY`, or to run a command with `keynook run --only OPENAI_API_KEY`, without pasting the key into the chat. An agent that runs commands in your shell can still read any key that shell has, or run `keynook get`. On-demand keys aren't in the shell, but Keynook doesn't stop an agent that sets out to read one.
-- **Change a key in one place.** `keynook set NAME`, or `e` in the full-screen view, changes it for every new terminal and app, instead of every file that had a copy.
-
 ## Install
 
 Keynook runs on macOS 15 or later (Apple silicon and Intel), on Linux (x86_64 and aarch64) and on Windows (x86_64 and Arm).
@@ -75,7 +59,25 @@ Keynook runs on macOS 15 or later (Apple silicon and Intel), on Linux (x86_64 an
 brew install tyldra/tools/keynook
 ```
 
-**Linux without Homebrew:** each release has a static binary that runs on any distribution. Download the archive for your machine from the [release page](https://github.com/tyldra/keynook/releases/latest) and put `keynook` in a folder on your `PATH`:
+**Debian and Ubuntu**, from Tyldra's APT repository, which `apt upgrade` then keeps up to date:
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://tyldra.github.io/packages/tyldra.asc | sudo tee /etc/apt/keyrings/tyldra.asc >/dev/null
+curl -fsSL https://tyldra.github.io/packages/tyldra.sources | sudo tee /etc/apt/sources.list.d/tyldra.sources >/dev/null
+sudo apt update && sudo apt install keynook
+```
+
+**Fedora**, from Tyldra's DNF repository, which `dnf upgrade` then keeps up to date:
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/tyldra.repo https://tyldra.github.io/packages/tyldra.repo
+sudo dnf install keynook
+```
+
+Each release also has the `.deb` and `.rpm` files on its [release page](https://github.com/tyldra/keynook/releases/latest), for a one-off install without the repository.
+
+**Any other Linux:** each release has a static binary that runs on any distribution. Download the archive for your machine from the [release page](https://github.com/tyldra/keynook/releases/latest) and put `keynook` in a folder on your `PATH`:
 
 ```sh
 tar -xzf keynook-*-linux-x86_64.tar.gz -C ~/.local/bin keynook
@@ -83,7 +85,20 @@ tar -xzf keynook-*-linux-x86_64.tar.gz -C ~/.local/bin keynook
 
 Keynook needs a Secret Service, which GNOME and KDE desktops run: GNOME Keyring or KWallet. On a system without one, install `gnome-keyring`; `keynook doctor` says when it can't reach one.
 
-**Windows:** download `keynook-<version>-windows-x86_64.zip` (or `-aarch64` for Arm) from the [release page](https://github.com/tyldra/keynook/releases/latest), then in PowerShell:
+**Windows**, with [Scoop](https://scoop.sh):
+
+```powershell
+scoop bucket add tyldra https://github.com/tyldra/scoop-bucket
+scoop install keynook
+```
+
+or with winget, once Microsoft has accepted the package:
+
+```powershell
+winget install Tyldra.Keynook
+```
+
+**Windows by hand:** download `keynook-<version>-windows-x86_64.zip` (or `-aarch64` for Arm) from the [release page](https://github.com/tyldra/keynook/releases/latest), then in PowerShell:
 
 ```powershell
 $folder = "$env:LOCALAPPDATA\Programs\keynook"
@@ -97,9 +112,9 @@ Then run `keynook`. The first time, it offers to connect your terminals (one mar
 
 Would you rather Keynook left `~/.zshrc` alone? Untick Terminals (or run `keynook setup --no-terminals`). On macOS and Linux, terminal apps you open after login still get the keys that go everywhere, through the login item, like any other app. A changed key reaches them only after you quit and reopen the terminal app, and keys for shells only need the line.
 
-To remove Keynook and everything it added or changed, your keys included, run `keynook uninstall` (or Settings › Uninstall Keynook… in the full-screen view) rather than `brew uninstall`. `keynook export keys.env` saves your keys first.
+To remove Keynook and everything it added or changed, your keys included, run `keynook uninstall` (or Settings › Uninstall Keynook… in the full-screen view) rather than your package manager's uninstall: it removes the program with the package manager that installed it, and that manager's bucket, tap or repository once nothing else installed needs it. `keynook export keys.env` saves your keys first.
 
-Each release is built by GitHub Actions from its tag, never on a laptop, each archive on its own system, where it is also run before it is published. Each comes with a SHA-256 checksum and a build provenance attestation; the release notes show how to check both. The Homebrew formula pins the checksums, and installs shell completions for zsh, bash and fish.
+Each release is built by GitHub Actions from its tag, never on a laptop, each archive on its own system, where it is also run before it is published. Each comes with a SHA-256 checksum and a build provenance attestation; the release notes show how to check both. The Homebrew formula, the Scoop and winget manifests pin the checksums; the APT and DNF repositories are signed. Homebrew, the `.deb` and the `.rpm` install shell completions for zsh, bash and fish.
 
 To build it yourself instead, you need [rustup](https://rustup.rs), which installs the Rust version the repository names:
 
@@ -130,33 +145,51 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
 
 `keynook doctor` lists keys still written out in your shell startup files.
 
+## What it's for
+
+- **MCP servers without keys in their config.** An MCP config usually wants the key written into its `env`, in a file that ends up in dotfiles, backups or a repository. Start the server through Keynook instead, and the config holds only the name:
+
+  ```json
+  {
+    "mcpServers": {
+      "github": {
+        "command": "/opt/homebrew/bin/keynook",
+        "args": ["run", "--only", "GITHUB_TOKEN", "--", "npx", "-y", "@modelcontextprotocol/server-github"]
+      }
+    }
+  }
+  ```
+
+  Give the full path to `keynook`, since apps don't search your shell's `PATH`. In Claude Code, a project's `.mcp.json` can also say `"env": {"GITHUB_TOKEN": "${GITHUB_TOKEN}"}`, which Claude Code fills from the terminal it started in.
+- **CLIs and SDKs that look for a key in the environment.** `gh` reads `GH_TOKEN`, the OpenAI and Anthropic SDKs read `OPENAI_API_KEY` and `ANTHROPIC_API_KEY`, and the AWS, Stripe and Vercel CLIs read theirs. Every new terminal has them, with no login step and no value in `~/.zshrc`.
+- **Editors and apps.** On macOS and Linux, keys that go everywhere reach VS Code, Cursor, Zed and the other apps you open after login, so extensions that read environment variables find them. The `shells` scope keeps a key out of apps. On Windows, apps don't get keys (see [On Linux and Windows](#on-linux-and-windows)); start one from a terminal, or through `keynook run`, to give it keys.
+- **One safe place for keys, even if you use nothing else.** Move them out of plain-text `export` lines and `.env` files into your secret store. Copy one to a clipboard that clears itself, press tab in the full-screen view to read them, and export a backup to bring them to a new computer.
+- **Projects with dev and prod values.** A project's `.keynook` file lists the names its programs read. Your code reads `STRIPE_SECRET_KEY` and `keynook profile prod` decides which value it gets. See [Projects and profiles](#projects-and-profiles).
+- **AI coding agents and chats: share names, not values.** Tell an agent to use `OPENAI_API_KEY`, or to run a command with `keynook run --only OPENAI_API_KEY`, without pasting the key into the chat. An agent that runs commands in your shell can still read any key that shell has, or run `keynook get`. On-demand keys aren't in the shell, but Keynook doesn't stop an agent that sets out to read one.
+- **Change a key in one place.** `keynook set NAME`, or `e` in the full-screen view, changes it for every new terminal and app, instead of every file that had a copy.
+
 ## The screen
 
 `keynook` with no command opens a full-screen view of your keys in the terminal. It takes its colours from your terminal's theme, dark or light, and shows only the last four characters of a long value until you press tab. Tab shows every value in the list, tab again hides them, and the view always opens with them hidden.
 
-```text
- keynook   ◆ dev  this folder  in demo-shop                                                  v0.6.0
-╭─ Keys ───────────────────────────────────────────────────────────────────────────────── 12 keys ─╮
-│ / Search keys                                                                                    │
-│                                                                                                  │
-│   Name                                  Value      Goes to                                       │
-│ ▎ DEMO_OPENAI_API_KEY                   ••••a0Vo   ● everywhere                                  │
-│   DEMO_ANTHROPIC_API_KEY                ••••x9Qa   ● everywhere                                  │
-│   DEMO_GEMINI_API_KEY                   ••••0Lc4   ● not in apps yet                             │
-│   DEMO_GITHUB_TOKEN                     ••••T3bk   ◐ shells                                      │
-│   DEMO_DATABASE_PASSWORD                ••••aple   ◐ shells                                      │
-│  ▾DEMO_STRIPE_SECRET_KEY                ••••0dLe   ○ on demand                                   │
-│   ├─  dev  DEMO_STRIPE_SECRET_KEY_DEV   ••••2dEv   ◆ in use                                      │
-│   └─  prod  DEMO_STRIPE_SECRET_KEY_PROD ••••5pRd   ○ on demand                                   │
-│   DEMO_AWS_SECRET_ACCESS_KEY            ••••2Rq9   ○ on demand                                   │
-│  ▾DEMO_DATABASE_URL                     2 profiles                                               │
-│   ├─  dev  DEMO_DATABASE_URL_DEV        ••••_dev   ◆ in use                                      │
-│   └─  prod  DEMO_DATABASE_URL_PROD      ••••shop   ○ on demand                                   │
-│   DEMO_SENTRY_LIVE_DSN                  ••••id/1   ○ on demand                                   │
-│   Every new terminal, and every app you open from now on, gets it.                               │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
- ⏎ copy   / search   space actions   tab show values   p profiles       ctrl k commands   ? help   q quit
-```
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/profiles-dark.png">
+    <img alt="The Profiles page: dev, on everywhere, puts STRIPE_SECRET_KEY_DEV and DATABASE_URL_DEV in the names they fill; prod has the PROD keys; New profile" src="docs/assets/screenshots/profiles-light.png" width="420">
+  </picture><br>
+      <sub>Profiles (p): turn one on, put keys in, rename or delete</sub>
+    </td>
+    <td align="center" width="50%">
+      <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/settings-dark.png">
+    <img alt="Settings: terminals and the login item, the profile everywhere, how long the clipboard keeps a value, the accent colour, automatic updates, and Uninstall Keynook" src="docs/assets/screenshots/settings-light.png" width="420">
+  </picture><br>
+      <sub>Settings (,): where keys go, the clipboard, updates and uninstall</sub>
+    </td>
+  </tr>
+</table>
 
 The header names the profile on (◆ dev), where it was chosen and the project you're in; while prod is on, the whole header turns red. The keys sit in one panel with the search box at its top: press `/` and type to filter. A key you put in a profile sits under the name it fills, with its profile and ◆ on the one in use here, and the left and right arrows fold them. A key in no profile stands on its own, whatever its name ends in. A line under the keys says what the selected one does, and the keys that work now run along the bottom.
 
@@ -185,10 +218,10 @@ Move with the arrow keys (or `j` and `k`) and press enter to copy a value, or ta
 | `keynook profiles` | List your profiles and the keys in each; `new`, `rename` and `delete` change them, `put KEY PROFILE` puts a key in one and `take KEY` takes it out |
 | `keynook publish` | Give apps you open next exactly the keys whose scope includes apps |
 | `keynook doctor` | Check the registry, the secret store, apps, the login item, the shell and plain-text copies, with a fix for each problem |
-| `keynook update` | Install the newest Keynook: `brew upgrade` for a Homebrew install, a checked download otherwise. `--check` only says whether one is out. New versions install at each login unless you turn that off with `--auto off` or in Settings |
+| `keynook update` | Install the newest Keynook with the package manager that installed it (Homebrew, Scoop, winget, APT or DNF), or a checked download for a copy installed by hand. `--check` only says whether one is out. New versions install at each login unless you turn that off with `--auto off` or in Settings |
 | `keynook news` | Messages from the maintainers that apply to this computer, such as steps after a change. Keynook reads them from a signed file in this repository with its update check and shows a new one after a command, at most once a day |
 | `keynook setup` | Connect new terminals (one marked line in your shell's startup file that loads Keynook's shell file; see [How it works](#how-it-works)) and install the login item. `--no-terminals` or `--no-apps` for one |
-| `keynook uninstall` | Remove everything Keynook added or changed, your keys included, then Keynook itself (with `brew uninstall` for a Homebrew install). Asks first; `--yes` doesn't |
+| `keynook uninstall` | Remove everything Keynook added or changed, your keys included, then Keynook itself, with the package manager that installed it. Asks first; `--yes` doesn't |
 | `keynook init zsh` | The shell code itself, for people who load it their own way: `zsh`, `bash` or `powershell` |
 | `keynook agent install` | The login item that runs `keynook publish` at each login: a LaunchAgent on macOS, an autostart entry on Linux, a logon task on Windows |
 
@@ -293,7 +326,8 @@ Your code reads `STRIPE_SECRET_KEY` whichever profile is on. With `prod` on, the
 | The key list, settings, update state, cached messages, allowed projects and shell files | `~/.config/keynook/` | `~/.config/keynook/` | `%APPDATA%\keynook\` |
 | The line that connects terminals | A `# >>> keynook >>>` block in `~/.zshrc` or `~/.bash_profile` | The same block in `~/.zshrc` or `~/.bashrc` | The same block in your PowerShell `$PROFILE` |
 | The login item | `~/Library/LaunchAgents/keynook.publish.plist`, and its log `~/Library/Logs/keynook.log` | `~/.config/autostart/keynook-publish.desktop` | The Task Scheduler task `Keynook\Publish` |
-| The program | `brew uninstall keynook` for a Homebrew install, or the `keynook` file you installed | The same | The `keynook.exe` you installed |
+| The program | `brew uninstall keynook` for a Homebrew install, or the `keynook` file you installed | `brew`, `apt-get remove` or `dnf remove` for those installs, or the `keynook` file you installed | `scoop uninstall` or `winget uninstall` for those installs, once `keynook` has ended; or the `keynook.exe` you installed, with its folder and its `Path` entry when nothing else is in it |
+| Where the package manager got it | The `tyldra/tools` tap, when nothing else installed comes from it | The tap, or Tyldra's APT or DNF repository (its source file, signing key and downloaded lists), when no other Tyldra package is installed | The Scoop bucket, when nothing else installed comes from it |
 
 `.keynook` files in your projects stay: they hold names only, and belong to the project.
 

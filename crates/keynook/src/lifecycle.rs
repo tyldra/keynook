@@ -11,6 +11,7 @@ use keynook_core::updates::Installation;
 use keynook_core::{KeyName, KeynookError};
 
 use crate::context::{Context, VERSION};
+use crate::installers;
 use crate::keys::expand_tilde;
 use crate::terminal;
 
@@ -243,67 +244,25 @@ pub fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
             )));
         }
         match Installation::of(Path::new(&context.executable)) {
-            Installation::Homebrew { brew } => {
-                remove_with_homebrew(&brew)?;
-                Ok(Some("Uninstalled keynook with Homebrew.".into()))
-            }
             Installation::Manual(binary) => {
                 remove_program(&binary)?;
                 Ok(Some(format!("Deleted {}.", binary.display())))
             }
+            installation => installers::uninstall(&installation).map(Some),
         }
     });
     (done, problems)
 }
 
-/// Windows can't delete a running program, so it moves aside and goes at the next restart.
+/// Windows can't delete a running program, so it moves aside and goes, with its folder when
+/// nothing else is in it, once this keynook has ended.
 fn remove_program(binary: &Path) -> Result<(), KeynookError> {
     if cfg!(windows) {
         let aside = binary.with_extension("old");
         std::fs::rename(binary, &aside).map_err(|e| KeynookError::new(e.to_string()))?;
-        return Ok(());
+        return installers::remove_by_hand_after_exit(&aside);
     }
     std::fs::remove_file(binary).map_err(|e| KeynookError::new(e.to_string()))
-}
-
-/// brew uninstall and cleanup, and the tap when nothing else installed comes from it.
-fn remove_with_homebrew(brew: &Path) -> Result<(), KeynookError> {
-    let run = |arguments: &[&str]| {
-        std::process::Command::new(brew)
-            .args(arguments)
-            .env("HOMEBREW_NO_AUTO_UPDATE", "1")
-            .env("HOMEBREW_NO_ENV_HINTS", "1")
-            .output()
-    };
-    let result = run(&["uninstall", "--formula", "keynook"])
-        .map_err(|e| KeynookError::new(e.to_string()))?;
-    if !result.status.success() {
-        return Err(KeynookError::new(format!(
-            "brew uninstall keynook failed: {}",
-            String::from_utf8_lossy(&result.stderr).trim()
-        )));
-    }
-    let _ = run(&["cleanup", "--prune=all", "keynook"]);
-    let tap = "tyldra/tools";
-    let Ok(listed) = run(&["info", "--json=v2", "--installed"]) else {
-        return Ok(());
-    };
-    let Ok(info) = serde_json::from_slice::<serde_json::Value>(&listed.stdout) else {
-        return Ok(());
-    };
-    let still = ["formulae", "casks"].iter().any(|kind| {
-        info.get(kind)
-            .and_then(|v| v.as_array())
-            .is_some_and(|items| {
-                items
-                    .iter()
-                    .any(|item| item.get("tap").and_then(|t| t.as_str()) == Some(tap))
-            })
-    });
-    if !still {
-        let _ = run(&["untap", tap]);
-    }
-    Ok(())
 }
 
 pub fn report((done, problems): (Vec<String>, Vec<String>)) {
