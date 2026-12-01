@@ -12,7 +12,6 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
 use crate::context::{Context, VERSION};
-use crate::installers::{self, Done};
 use crate::terminal::{self, Stream};
 
 /// Background checks wait this long after the last one, in seconds.
@@ -89,18 +88,11 @@ pub fn check_now(install: bool) -> Result<(), KeynookError> {
     if !install || !state.automatic || !is_newer(&release.version, VERSION) {
         return Ok(());
     }
-    match install_release(&release, &context.executable, true)? {
-        Some(Done::Now) => terminal::say(&format!(
-            "Updated Keynook from {VERSION} to {}.",
-            release.version
-        )),
-        Some(Done::WhenKeynookEnds) => terminal::say(&format!(
-            "Updating Keynook from {VERSION} to {} once this keynook ends.",
-            release.version
-        )),
-        // APT and DNF ask for a password: keynook update, or the system's updates, install it.
-        None => {}
-    }
+    install_release(&release, &context.executable, true)?;
+    terminal::say(&format!(
+        "Updated Keynook from {VERSION} to {}.",
+        release.version
+    ));
     Ok(())
 }
 
@@ -230,36 +222,31 @@ pub fn after_command() {
     }
 }
 
-/// Installs `release`: a copy installed by hand replaces itself, any other updates through its
-/// package manager. None when it waits for a person: APT and DNF ask for a password, which the
-/// login item's `quiet` update never does.
 pub fn install_release(
     release: &Release,
     executable: &str,
     quiet: bool,
-) -> Result<Option<Done>, KeynookError> {
-    let installation = Installation::of(Path::new(executable));
-    if let Installation::Manual(binary) = &installation {
-        replace(binary, release)?;
-        if !quiet {
-            terminal::say(&format!("Updated Keynook to {}.", release.version));
+) -> Result<(), KeynookError> {
+    match Installation::of(Path::new(executable)) {
+        Installation::Homebrew { brew } => {
+            if !quiet {
+                terminal::say(&format!(
+                    "Updating Keynook to {} with Homebrew…",
+                    release.version
+                ));
+            }
+            // brew upgrade only sees a new version once the tap is up to date.
+            run(&brew, &["update", "--quiet"], quiet)?;
+            run(&brew, &["upgrade", "--formula", "keynook"], quiet)
         }
-        return Ok(Some(Done::Now));
+        Installation::Manual(binary) => {
+            replace(&binary, release)?;
+            if !quiet {
+                terminal::say(&format!("Updated Keynook to {}.", release.version));
+            }
+            Ok(())
+        }
     }
-    let manager = installation.manager().unwrap_or("its package manager");
-    if !quiet {
-        terminal::say(&format!(
-            "Updating Keynook to {} with {manager}…",
-            release.version
-        ));
-    }
-    let done = installers::update(&installation, quiet)?;
-    if !quiet && done == Some(Done::WhenKeynookEnds) {
-        terminal::say(&format!(
-            "{manager} installs it as soon as this keynook ends. Run keynook again after that."
-        ));
-    }
-    Ok(done)
 }
 
 /// Downloads the release, checks it against its published SHA-256 (and on macOS its code
@@ -350,7 +337,7 @@ fn replace(binary: &Path, release: &Release) -> Result<(), KeynookError> {
     result
 }
 
-pub(crate) fn run(tool: &Path, arguments: &[&str], quiet: bool) -> Result<(), KeynookError> {
+fn run(tool: &Path, arguments: &[&str], quiet: bool) -> Result<(), KeynookError> {
     let mut command = Command::new(tool);
     command.args(arguments);
     if quiet {

@@ -18,7 +18,7 @@ use time::OffsetDateTime;
 use crate::context::{Context, VERSION};
 use crate::profile::{ActiveProfile, ProfileSource, current_directory, require_project};
 use crate::profiles_cmd;
-use crate::{Outcome, clipboard, hardening, installers, keys, lifecycle, setup, terminal, updates};
+use crate::{Outcome, clipboard, hardening, keys, lifecycle, setup, terminal, updates};
 
 /// Open the full-screen key manager. Plain keynook opens it too.
 ///
@@ -78,12 +78,7 @@ impl Ui {
             UiExit::Update(_) => {
                 lifecycle::require_real(&context, "the program")?;
                 let release = updates::latest()?;
-                // Scoop and winget install once this keynook ends, so there is nothing to open yet.
-                if updates::install_release(&release, &context.executable, false)?
-                    != Some(installers::Done::Now)
-                {
-                    return Ok(());
-                }
+                updates::install_release(&release, &context.executable, false)?;
                 terminal::say(&format!("Opening Keynook {}…", release.version));
                 reopen(&context.executable);
                 terminal::say("Updated. Run keynook to open the new version.");
