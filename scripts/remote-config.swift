@@ -4,7 +4,7 @@
 //
 //   swift scripts/remote-config.swift keygen          make the key once; prints the public key
 //   swift scripts/remote-config.swift public-key      print the public key again
-//   swift scripts/remote-config.swift sign <file>     write <file>.sig
+//   swift scripts/remote-config.swift sign <file>     raise its "serial" and write <file>.sig
 //   swift scripts/remote-config.swift verify <file> <public-key>
 //
 // The private key never leaves the Keychain except into this process, and is never printed.
@@ -52,6 +52,22 @@ func publicKey(_ key: Curve25519.Signing.PrivateKey) -> String {
   key.publicKey.rawRepresentation.base64EncodedString()
 }
 
+/// The file with "serial" one higher. Apps keep the file with the highest number, so an older one
+/// served again changes nothing; "app" says which app the file is for, since one key signs several.
+func raisingSerial(of data: Data, in name: String) -> Data {
+  func fields(_ data: Data) -> [String: Any]? { (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] }
+  guard var before = fields(data), let serial = before["serial"] as? Int, let app = before["app"] as? String, !app.isEmpty
+  else { fail("\(name) isn't a JSON object with a \"serial\" number and an \"app\" name") }
+  let text = String(decoding: data, as: UTF8.self)
+  guard let range = text.range(of: #""serial"\s*:\s*\d+"#, options: .regularExpression) else { fail("\(name) has no \"serial\"") }
+  let raised = Data(text.replacingCharacters(in: range, with: "\"serial\": \(serial + 1)").utf8)
+  before["serial"] = serial + 1
+  guard let after = fields(raised), NSDictionary(dictionary: after).isEqual(to: before) else {
+    fail("\(name): put the top-level \"serial\" before any other")
+  }
+  return raised
+}
+
 let arguments = Array(CommandLine.arguments.dropFirst())
 switch arguments.first {
 case "keygen":
@@ -70,8 +86,9 @@ case "sign":
   guard let key = storedKey() else { fail("no key in the login Keychain; run keygen") }
   let url = URL(fileURLWithPath: arguments[1])
   guard let data = try? Data(contentsOf: url) else { fail("can't read \(arguments[1])") }
-  guard (try? JSONSerialization.jsonObject(with: data)) != nil else { fail("\(arguments[1]) isn't valid JSON") }
-  let signature = try key.signature(for: data).base64EncodedString()
+  let numbered = raisingSerial(of: data, in: arguments[1])
+  let signature = try key.signature(for: numbered).base64EncodedString()
+  try numbered.write(to: url)
   try Data((signature + "\n").utf8).write(to: url.appendingPathExtension("sig"))
   print("Signed \(arguments[1]) with \(publicKey(key))")
 case "verify":

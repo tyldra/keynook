@@ -9,7 +9,8 @@
 # land feed/app.json and feed/app.json.sig by pull request. Until then no copy
 # installs the release by itself, and a copy from the install script or by hand
 # doesn't install it at all. To take a bad release back, put the previous
-# version's entry back and sign again.
+# version's entry back and sign again: a revert has an older "serial", which
+# copies ignore.
 #
 # An archive counts only when it matches its published checksum and GitHub's
 # attestation that this repository's release workflow built it from this tag.
@@ -34,7 +35,7 @@ done
 (cd "$work" && shasum -a 256 "${archives[@]}") |
   jq --raw-input --null-input '[inputs | split("  ") | {(.[1]): .[0]}] | add' >"$work/sha256.json"
 jq --arg version "$version" --slurpfile sha256 "$work/sha256.json" \
-  '.release = {version: $version, sha256: $sha256[0]}' "$root/feed/app.json" >"$work/app.json"
+  '{serial: 0, app: "keynook"} + . | .release = {version: $version, sha256: $sha256[0]}' "$root/feed/app.json" >"$work/app.json"
 cp "$work/app.json" "$root/feed/app.json"
 swift "$root/scripts/remote-config.swift" sign "$root/feed/app.json"
 key=$(sed -n 's/^pub const PUBLIC_KEY: &str = "\(.*\)";$/\1/p' "$root/crates/keynook-core/src/remote_config.rs")

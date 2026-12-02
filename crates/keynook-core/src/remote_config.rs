@@ -17,6 +17,11 @@ use crate::updates::{Installation, is_newer, parse_rfc3339};
 /// nothing in it runs. A file whose signature doesn't check out is ignored.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 pub struct RemoteConfig {
+    /// Goes up with every signature, so an older file served again can't replace a newer one.
+    #[serde(default)]
+    pub serial: u64,
+    /// The app the file is for: one key signs several apps' files.
+    pub app: Option<String>,
     pub items: Vec<Item>,
     /// Features shipped switched off, or to switch off: name to state.
     #[serde(default)]
@@ -217,6 +222,15 @@ impl Context {
 }
 
 impl RemoteConfig {
+    /// Whether this file is Keynook's. Files from before they named their app count, with no
+    /// number to go by.
+    fn is_ours(&self) -> bool {
+        match &self.app {
+            Some(app) => app == "keynook",
+            None => self.serial == 0,
+        }
+    }
+
     pub fn items_for(&self, context: &Context, placement: Option<Placement>) -> Vec<&Item> {
         self.items
             .iter()
@@ -257,14 +271,16 @@ pub fn public_key() -> String {
 }
 
 /// The file's contents when `signature` (base64 text) is `key`'s signature of exactly these
-/// bytes; none otherwise.
+/// bytes and the file is Keynook's; none otherwise.
 pub fn verify(data: &[u8], signature: &[u8], key: &str) -> Option<RemoteConfig> {
     let key: [u8; 32] = STANDARD.decode(key).ok()?.try_into().ok()?;
     let key = VerifyingKey::from_bytes(&key).ok()?;
     let text = std::str::from_utf8(signature).ok()?.trim();
     let signature: [u8; 64] = STANDARD.decode(text).ok()?.try_into().ok()?;
     key.verify(data, &Signature::from_bytes(&signature)).ok()?;
-    serde_json::from_slice(data).ok()
+    serde_json::from_slice(data)
+        .ok()
+        .filter(RemoteConfig::is_ours)
 }
 
 /// The last copy whose signature checked out, checked again since the file could have changed.
@@ -275,8 +291,18 @@ pub fn cached(directory: &Path) -> Option<RemoteConfig> {
     verify(&data, &signature, &public_key())
 }
 
-/// Keeps a verified copy, readable only by its owner.
-pub fn save(data: &[u8], signature: &[u8], directory: &Path) -> Result<()> {
+/// Keeps a verified copy, readable only by its owner, unless the one kept has a higher serial.
+pub fn keep(data: &[u8], signature: &[u8], directory: &Path) -> Result<()> {
+    let Some(new) = verify(data, signature, &public_key()) else {
+        return Ok(());
+    };
+    if cached(directory).is_some_and(|kept| kept.serial > new.serial) {
+        return Ok(());
+    }
+    save(data, signature, directory)
+}
+
+fn save(data: &[u8], signature: &[u8], directory: &Path) -> Result<()> {
     let folder = directory.join("remote");
     let failed =
         |e: std::io::Error| crate::KeynookError::new(format!("Couldn't save the news: {e}"));
@@ -344,6 +370,21 @@ mod tests {
         let mut changed = data.clone();
         changed.push(b' ');
         assert!(verify(&changed, &signature, PUBLIC_KEY).is_none());
+    }
+
+    #[test]
+    fn a_file_for_another_app_is_not_keynooks() {
+        let key = ed25519_dalek::SigningKey::from_bytes(&[7; 32]);
+        let public = STANDARD.encode(key.verifying_key().as_bytes());
+        let accepted = |text: &str| {
+            use ed25519_dalek::Signer;
+            let signature = STANDARD.encode(key.sign(text.as_bytes()).to_bytes());
+            verify(text.as_bytes(), signature.as_bytes(), &public).is_some()
+        };
+        assert!(accepted(r#"{"serial":4,"app":"keynook","items":[]}"#));
+        assert!(!accepted(r#"{"serial":4,"app":"chargectl","items":[]}"#));
+        assert!(!accepted(r#"{"serial":4,"items":[]}"#));
+        assert!(accepted(r#"{"items":[]}"#));
     }
 
     #[test]

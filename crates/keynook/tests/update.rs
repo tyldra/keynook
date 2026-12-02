@@ -123,9 +123,15 @@ impl Fixture {
 
     fn sign(&self, version: &str, sha256: &str, key: &SigningKey) {
         let name = archive_name(version);
-        let feed = format!(
-            r#"{{"items":[],"release":{{"version":"{version}","sha256":{{"{name}":"{sha256}"}}}}}}"#
+        self.serve_feed(
+            &format!(
+                r#"{{"items":[],"release":{{"version":"{version}","sha256":{{"{name}":"{sha256}"}}}}}}"#
+            ),
+            key,
         );
+    }
+
+    fn serve_feed(&self, feed: &str, key: &SigningKey) {
         let signature = STANDARD.encode(key.sign(feed.as_bytes()).to_bytes());
         std::fs::write(self.root.join("served/app.json"), feed).unwrap();
         std::fs::write(self.root.join("served/app.json.sig"), signature).unwrap();
@@ -234,6 +240,33 @@ fn nothing_changes_when_the_download_is_wrong() {
     let fixture = Fixture::with_release("98.0.0");
     fixture.write_receipt();
     fixture.refuses("isn't Keynook 99.0.0");
+}
+
+#[test]
+fn an_older_signed_file_served_again_changes_nothing() {
+    let fixture = Fixture::with_release(NEWER);
+    fixture.write_receipt();
+    let release = std::fs::read_to_string(fixture.root.join("served/app.json")).unwrap();
+    let numbered = |serial: u32, app: &str| {
+        release.replacen('{', &format!(r#"{{"serial":{serial},"app":"{app}","#), 1)
+    };
+
+    // The release was signed as number 4 and taken back as number 5.
+    fixture.serve_feed(r#"{"serial":5,"app":"keynook","items":[]}"#, &fixture.key);
+    fixture.refuses("haven't signed it for updates yet");
+    for replayed in [
+        release.clone(),
+        numbered(4, "keynook"),
+        numbered(9, "chargectl"),
+    ] {
+        fixture.serve_feed(&replayed, &fixture.key);
+        fixture.refuses("haven't signed it for updates yet");
+    }
+
+    fixture.serve_feed(&numbered(6, "keynook"), &fixture.key);
+    let (succeeded, said) = fixture.update();
+    assert!(succeeded, "{said}");
+    assert!(fixture.says_newer());
 }
 
 #[test]
