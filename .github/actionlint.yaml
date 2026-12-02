@@ -2,6 +2,8 @@
 self-hosted-runner:
   labels:
     - xcode-27
+    # The maintainer's Mac.
+    - tyldra-mac
 # actionlint does not read the $/ self-repository syntax for actions in this
 # repository yet (github.com/rhysd/actionlint/issues/711). Remove this once a
 # release supports it.

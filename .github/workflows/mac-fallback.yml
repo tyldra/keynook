@@ -1,0 +1,36 @@
+# Moves a run's macOS job to GitHub's Mac when the maintainer's Mac didn't take
+# it: cancels the run and re-runs what had not finished. A re-run always uses
+# GitHub's Macs. The mac-watch jobs start it; it checks out no code.
+name: Mac fallback
+
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The ID of the run to move
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  move:
+    name: Move the run
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write # cancel and re-run
+    steps:
+      - name: Cancel and re-run on GitHub's Macs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ inputs.run }}
+        run: |
+          [[ $RUN =~ ^[0-9]+$ ]]
+          gh api -X POST "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/cancel"
+          for _ in $(seq 60); do
+            status=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN" --jq .status)
+            [ "$status" != completed ] || break
+            sleep 5
+          done
+          gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
