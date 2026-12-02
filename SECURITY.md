@@ -46,7 +46,9 @@ come from this repository; report it.
 A maintainer then signs the release's checksums for updates, on their own
 computer and only after checking those attestations
 (`scripts/sign-release.sh`). The private key isn't on GitHub, so a release page
-or workflow alone can't give a copy a new program.
+or workflow alone can't give a copy a new program. Each signed file has a higher
+number than the last, and a copy keeps the highest it has seen, so an older file
+served again can't bring back a release that was withdrawn.
 
 ## Reporting a vulnerability
 

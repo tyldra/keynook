@@ -219,9 +219,7 @@ fn refresh_remote_config(directory: &Path) {
     ) else {
         return;
     };
-    if remote_config::verify(&data, &signature, &remote_config::public_key()).is_some() {
-        let _ = remote_config::save(&data, &signature, directory);
-    }
+    let _ = remote_config::keep(&data, &signature, directory);
 }
 
 /// The remote config in use: the last verified copy on disk.

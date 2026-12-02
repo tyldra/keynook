@@ -30,6 +30,12 @@ Target narrowly, so people who already did the thing never see it.
 
 Nothing in the file runs. A new kind of block or action needs a release.
 
+The file's `serial` goes up with every signature, and `app` is "keynook": Keynook
+keeps the file with the highest number, so an older one served again changes
+nothing. Going back to an earlier file takes a new signature; a revert alone
+does nothing. `sign` raises `serial`. A file without either needs
+`"serial": 0, "app": "keynook",` first; `sign-release.sh` adds them.
+
 After any edit, sign it and commit both files:
 
 ```sh
