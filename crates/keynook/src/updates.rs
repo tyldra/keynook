@@ -6,7 +6,8 @@ use std::process::{Command, Stdio};
 use keynook_core::KeynookError;
 use keynook_core::remote_config::{self, Context as RemoteContext, Item, Placement, RemoteConfig};
 use keynook_core::updates::{
-    Installation, RELEASE_FEED, Release, UpdateStore, archive_name, is_newer,
+    Installation, RELEASE_FEED, Release, UpdateState, UpdateStore, archive_name, is_newer,
+    is_version,
 };
 use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
@@ -24,7 +25,7 @@ pub fn is_disabled() -> bool {
         .any(|name| std::env::var(name).is_ok_and(|v| !v.is_empty()))
 }
 
-/// HTTPS from GitHub only, failing on an HTTP error, within a minute.
+/// HTTPS from GitHub only, failing on an HTTP error, and within 20 seconds when nothing arrives.
 fn fetch(url: &str, accept: Option<&str>) -> Result<Vec<u8>, KeynookError> {
     let allowed = [
         "https://github.com/",
@@ -44,8 +45,14 @@ fn fetch(url: &str, accept: Option<&str>) -> Result<Vec<u8>, KeynookError> {
         "--location",
         "--proto",
         "=https",
+        "--connect-timeout",
+        "15",
+        "--speed-limit",
+        "1000",
+        "--speed-time",
+        "20",
         "--max-time",
-        "60",
+        "600",
     ]);
     if let Some(accept) = accept {
         command.args(["--header", &format!("Accept: {accept}")]);
@@ -68,40 +75,118 @@ fn fetch(url: &str, accept: Option<&str>) -> Result<Vec<u8>, KeynookError> {
 /// The newest release on GitHub.
 pub fn latest() -> Result<Release, KeynookError> {
     Release::parse(&fetch(RELEASE_FEED, Some("application/vnd.github+json"))?).ok_or_else(|| {
-        KeynookError::new(
-            "GitHub didn't list a Keynook release with its archive and checksum for this system.",
-        )
+        KeynookError::new("GitHub didn't list a Keynook release with its archive for this system.")
     })
 }
 
-/// Asks GitHub now and remembers the answer; with `install` and automatic updates on, installs a
-/// newer version. The login item runs this from keynook publish at each login.
-pub fn check_now(install: bool) -> Result<(), KeynookError> {
+/// How this copy was installed.
+pub fn installation(context: &Context) -> Installation {
+    Installation::of(
+        Path::new(&context.executable),
+        &context.environment.config_directory,
+    )
+}
+
+/// Asks GitHub now and remembers the answer; with automatic updates on, installs a newer version
+/// over the install script's copy or through Homebrew, once its release is signed. Any other copy
+/// gets only the notice. This is the check after a command in a terminal, and the login item's, from keynook publish.
+pub fn check_now() -> Result<(), KeynookError> {
     let context = Context::current();
     // The remote config changes without a release, so it is read on the same schedule.
     refresh_remote_config(&context.environment.config_directory);
     let store = UpdateStore::new(&context.environment.config_directory);
     let mut state = store.load();
     let release = latest()?;
-    state.checked = Some(OffsetDateTime::now_utc());
-    state.latest = Some(release.version.clone());
+    state.record(&release, OffsetDateTime::now_utc());
+    let newer = is_newer(&release.version, VERSION);
+    let installation = installation(&context);
+    state.manager_has = if newer {
+        manager_has(&installation)
+    } else {
+        None
+    };
     store.save(&state)?;
-    if !install || !state.automatic || !is_newer(&release.version, VERSION) {
+    if !newer || !state.automatic {
         return Ok(());
     }
-    match install_release(&release, &context.executable, true)? {
-        Some(Done::Now) => terminal::say(&format!(
-            "Updated Keynook from {VERSION} to {}.",
-            release.version
-        )),
-        Some(Done::WhenKeynookEnds) => terminal::say(&format!(
-            "Updating Keynook from {VERSION} to {} once this keynook ends.",
-            release.version
-        )),
-        // Linux packages need a password: keynook update, or the system's updates, install it.
-        None => {}
+    let Some(sha256) = signed_sha256(&context, &release.version) else {
+        return Ok(());
+    };
+    match &installation {
+        Installation::Script(binary) => replace(&context, binary, &release, &sha256)?,
+        Installation::Homebrew { brew }
+            if state.manager_has.as_deref() == Some(release.version.as_str())
+                && !installers::is_pinned(brew)
+                && installed_from_tap(&context) =>
+        {
+            let _lock = lock(&context)?;
+            installers::update_unasked(brew, &sha256)?;
+            newly_installed(&installation, &release.version)?;
+        }
+        _ => return Ok(()),
     }
-    Ok(())
+    // That took a while; a person may have changed a setting meanwhile.
+    let mut state = store.load();
+    state.updated_from = Some(VERSION.into());
+    store.save(&state)
+}
+
+/// Whether Homebrew installed this copy from tyldra's tap, not from someone else's formula.
+fn installed_from_tap(context: &Context) -> bool {
+    RemoteContext::current(VERSION, Path::new(&context.executable))
+        .installed_from
+        .is_some_and(|tap| tap == installers::TAP)
+}
+
+/// The version Homebrew's tap or Scoop's bucket has now, for a copy one of them installed. Both
+/// name it in the address they download from.
+fn manager_has(installation: &Installation) -> Option<String> {
+    let address = match installation {
+        Installation::Homebrew { .. } => installers::FORMULA,
+        Installation::Scoop { .. } => installers::MANIFEST,
+        _ => return None,
+    };
+    let text = String::from_utf8(fetch(address, None).ok()?).ok()?;
+    let (_, rest) = text.split_once("/keynook/releases/download/v")?;
+    let version = rest.split_once('/')?.0;
+    is_version(version).then(|| version.to_owned())
+}
+
+/// The SHA-256 the signed remote config gives this system's archive of `version`; none until the
+/// maintainers have signed that release.
+fn signed_sha256(context: &Context, version: &str) -> Option<String> {
+    remote_config::cached(&context.environment.config_directory)?
+        .release
+        .filter(|release| release.version == version)?
+        .sha256
+        .remove(&archive_name(version))
+}
+
+/// The newer version to tell this person about without being asked, if any.
+pub fn announced(context: &Context, state: &UpdateState) -> Option<String> {
+    // Cheaper than finding how this copy was installed, and usually the end of it.
+    if !is_newer(state.latest.as_deref()?, VERSION) {
+        return None;
+    }
+    let signed = remote_config::cached(&context.environment.config_directory)
+        .and_then(|config| config.release);
+    state
+        .announced(
+            VERSION,
+            &installation(context),
+            signed.as_ref(),
+            OffsetDateTime::now_utc(),
+        )
+        .map(str::to_owned)
+}
+
+/// On Windows, deletes the program an update set aside under its .old name. It stays while a
+/// keynook still runs from it, so each start tries.
+#[cfg(windows)]
+pub fn remove_replaced_program() {
+    if let Ok(program) = std::env::current_exe() {
+        let _ = std::fs::remove_file(program.with_extension("old"));
+    }
 }
 
 /// Starts a background check when the last one is over an hour old, so a command never waits for
@@ -134,9 +219,7 @@ fn refresh_remote_config(directory: &Path) {
     ) else {
         return;
     };
-    if remote_config::verify(&data, &signature, remote_config::PUBLIC_KEY).is_some() {
-        let _ = remote_config::save(&data, &signature, directory);
-    }
+    let _ = remote_config::keep(&data, &signature, directory);
 }
 
 /// The remote config in use: the last verified copy on disk.
@@ -188,17 +271,22 @@ pub fn announcement() -> Option<String> {
     })
 }
 
-/// The line that says a newer version is out, once a day at most. Marks it as said.
+/// The line that says Keynook updated itself, once, or that a newer version is out, once a day at
+/// most. Marks it as said.
 pub fn notice() -> Option<String> {
     if is_disabled() {
         return None;
     }
-    let store = UpdateStore::new(&Context::current().environment.config_directory);
+    let context = Context::current();
+    let store = UpdateStore::new(&context.environment.config_directory);
     let mut state = store.load();
-    let latest = state
-        .latest
-        .clone()
-        .filter(|latest| is_newer(latest, VERSION))?;
+    if let Some(from) = state.updated_from.clone()
+        && is_newer(VERSION, &from)
+    {
+        state.updated_from = None;
+        let _ = store.save(&state);
+        return Some(format!("Keynook updated itself from {from} to {VERSION}."));
+    }
     let now = OffsetDateTime::now_utc();
     if state
         .told
@@ -206,10 +294,12 @@ pub fn notice() -> Option<String> {
     {
         return None;
     }
+    let latest = announced(&context, &state)?;
     state.told = Some(now);
     let _ = store.save(&state);
     Some(format!(
-        "Keynook {latest} is out; you have {VERSION}. Run: keynook update"
+        "Keynook {latest} is out; you have {VERSION}. {}",
+        installation(&context).how_to_update()
     ))
 }
 
@@ -230,41 +320,85 @@ pub fn after_command() {
     }
 }
 
-/// Installs `release`: a copy installed by hand replaces itself, any other updates through its
-/// package manager. None when it waits for a person: Linux packages need a password, which the
-/// login item's `quiet` update never asks for.
-pub fn install_release(
-    release: &Release,
-    executable: &str,
-    quiet: bool,
-) -> Result<Option<Done>, KeynookError> {
-    let installation = Installation::of(Path::new(executable));
-    if let Installation::Manual(binary) = &installation {
-        replace(binary, release)?;
-        if !quiet {
-            terminal::say(&format!("Updated Keynook to {}.", release.version));
-        }
-        return Ok(Some(Done::Now));
+/// Installs `release`, as a person asked: a copy from the install script or by hand replaces
+/// itself, any other updates through its package manager.
+pub fn install_release(release: &Release, context: &Context) -> Result<Done, KeynookError> {
+    let installation = installation(context);
+    if let Installation::Script(binary) | Installation::Manual(binary) = &installation {
+        refresh_remote_config(&context.environment.config_directory);
+        let sha256 = signed_sha256(context, &release.version).ok_or_else(|| {
+            KeynookError::with_hint(
+                format!(
+                    "Keynook {} is out, but its maintainers haven't signed it for updates yet; nothing was changed.",
+                    release.version
+                ),
+                "Try again later.",
+            )
+        })?;
+        replace(context, binary, release, &sha256)?;
+        terminal::say(&format!("Updated Keynook to {}.", release.version));
+        return Ok(Done::Now);
     }
     let manager = installation.manager().unwrap_or("its package manager");
-    if !quiet {
-        terminal::say(&format!(
+    match &installation {
+        // These stop before anything runs.
+        Installation::Pacman | Installation::Other(_) => {}
+        _ => terminal::say(&format!(
             "Updating Keynook to {} with {manager}…",
             release.version
-        ));
+        )),
     }
-    let done = installers::update(&installation, quiet)?;
-    if !quiet && done == Some(Done::WhenKeynookEnds) {
-        terminal::say(&format!(
+    let done = installers::update(&installation)?;
+    match &done {
+        Done::Now => terminal::say(&format!(
+            "Updated Keynook to {}.",
+            newly_installed(&installation, &release.version)?
+        )),
+        Done::WhenKeynookEnds => terminal::say(&format!(
             "{manager} installs it as soon as this keynook ends. Run keynook again after that."
-        ));
+        )),
     }
     Ok(done)
 }
 
-/// Downloads the release, checks it against its published SHA-256 (and on macOS its code
-/// signature), and that it is the version it claims, then moves it over the installed copy.
-fn replace(binary: &Path, release: &Release) -> Result<(), KeynookError> {
+/// The version a package manager just installed, as that program says it. A manager succeeds when
+/// it has nothing newer to install, so its word isn't enough.
+fn newly_installed(installation: &Installation, wanted: &str) -> Result<String, KeynookError> {
+    let manager = installation.manager().unwrap_or("Your package manager");
+    let installed = installers::program(installation)
+        .and_then(|program| output(&program, &["--version"]).ok())
+        .map(|said| said.trim().to_owned())
+        .unwrap_or_default();
+    if is_newer(&installed, VERSION) {
+        return Ok(installed);
+    }
+    Err(KeynookError::with_hint(
+        format!("{manager} doesn't have Keynook {wanted} yet; you still have {VERSION}."),
+        "Try again later: package managers get a release a while after it comes out.",
+    ))
+}
+
+/// Held while an update runs: two terminals' checks can find the same release at once. The system
+/// lets go of it when this process ends, however it ends. The settings folder exists, since the
+/// signed checksum came from it.
+fn lock(context: &Context) -> Result<std::fs::File, KeynookError> {
+    let path = context.environment.config_directory.join("update.lock");
+    let lock = std::fs::File::create(path).map_err(|e| KeynookError::new(e.to_string()))?;
+    if lock.try_lock().is_err() {
+        return Err(KeynookError::new("Keynook is already updating itself."));
+    }
+    Ok(lock)
+}
+
+/// Downloads the release, checks it against its signed SHA-256 (and on macOS its code signature),
+/// and that it is the version it claims, then moves it over the installed copy.
+fn replace(
+    context: &Context,
+    binary: &Path,
+    release: &Release,
+    sha256: &str,
+) -> Result<(), KeynookError> {
+    let _lock = lock(context)?;
     let folder = binary
         .parent()
         .ok_or_else(|| KeynookError::new("Can't find keynook's folder."))?;
@@ -284,18 +418,13 @@ fn replace(binary: &Path, release: &Release) -> Result<(), KeynookError> {
     let result = (|| {
         let archive_path = staging.join(archive_name(&release.version));
         let archive = fetch(&release.archive, None)?;
-        let expected = String::from_utf8_lossy(&fetch(&release.checksum, None)?)
-            .split_whitespace()
-            .next()
-            .unwrap_or_default()
-            .to_lowercase();
         let actual: String = Sha256::digest(&archive)
             .iter()
             .map(|b| format!("{b:02x}"))
             .collect();
-        if expected.len() != 64 || actual != expected {
+        if actual != sha256.to_lowercase() {
             return Err(KeynookError::new(
-                "The download doesn't match its published checksum; nothing was changed.",
+                "The download doesn't match its signed checksum; nothing was changed.",
             ));
         }
         std::fs::write(&archive_path, &archive).map_err(|e| KeynookError::new(e.to_string()))?;
@@ -343,6 +472,10 @@ fn replace(binary: &Path, release: &Release) -> Result<(), KeynookError> {
             let aside = binary.with_extension("old");
             let _ = std::fs::remove_file(&aside);
             std::fs::rename(binary, &aside).map_err(|e| KeynookError::new(e.to_string()))?;
+            return std::fs::rename(&new, binary).map_err(|e| {
+                let _ = std::fs::rename(&aside, binary);
+                KeynookError::new(e.to_string())
+            });
         }
         std::fs::rename(&new, binary).map_err(|e| KeynookError::new(e.to_string()))
     })();
@@ -374,7 +507,7 @@ pub(crate) fn run(tool: &Path, arguments: &[&str], quiet: bool) -> Result<(), Ke
 }
 
 /// A tool's stdout and stderr together.
-fn output(tool: &Path, arguments: &[&str]) -> Result<String, KeynookError> {
+pub(crate) fn output(tool: &Path, arguments: &[&str]) -> Result<String, KeynookError> {
     let result = Command::new(tool)
         .args(arguments)
         .output()
@@ -391,4 +524,32 @@ fn output(tool: &Path, arguments: &[&str]) -> Result<String, KeynookError> {
         String::from_utf8_lossy(&result.stdout),
         String::from_utf8_lossy(&result.stderr)
     ))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn an_update_counts_only_when_the_program_says_so() {
+        let prefix = tempfile::tempdir().unwrap();
+        let installation = Installation::Homebrew {
+            brew: prefix.path().join("bin/brew"),
+        };
+        let says = |version: &str| {
+            let folder = prefix.path().join("opt/keynook/bin");
+            std::fs::create_dir_all(&folder).unwrap();
+            let program = folder.join("keynook");
+            std::fs::write(&program, format!("#!/bin/sh\necho {version}\n")).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+            newly_installed(&installation, "99.0.0")
+        };
+        assert_eq!(says("99.0.0").unwrap(), "99.0.0");
+        let error = says(VERSION).unwrap_err();
+        assert_eq!(
+            error.message,
+            format!("Homebrew doesn't have Keynook 99.0.0 yet; you still have {VERSION}.")
+        );
+    }
 }

@@ -32,6 +32,8 @@
 #   packages  asks tyldra/packages to rebuild its APT, DNF, APK and pacman
 #             repositories, which take the new packages from this release
 # Each of the last three can be rerun on its own; the release stays published.
+# Copies update to it once a maintainer has signed it on their own computer:
+#   scripts/sign-release.sh 0.1.0
 #
 # Run it by hand (Actions > Release > Run workflow) for a dry run: the same
 # checks, builds and end-to-end tests for the version in the source, without

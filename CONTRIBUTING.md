@@ -150,7 +150,9 @@ issue describing the change instead.
   `scripts/install.sh`, which builds and installs Keynook from source, and
   the release scripts: `scripts/package.sh`, `linux-packages.sh`, `nfpm.sh`,
   `install-scripts.sh`, `formula.sh`, `scoop-manifest.sh`,
-  `check-formula.sh`, `version.sh`, `release-notes.sh` and `credits.sh`.
+  `check-formula.sh`, `version.sh`, `release-notes.sh`, `credits.sh`,
+  `sign-release.sh` and `remote-config.swift`.
+- `feed/`, which says what the apps show and which release they install.
 
 ## Pull requests
 

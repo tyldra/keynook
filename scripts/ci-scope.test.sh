@@ -87,6 +87,7 @@ expect classify installers=true scripts/package-test.sh
 expect classify installers=true scripts/scoop-manifest.sh
 expect classify installers=true crates/keynook/src/installers.rs
 expect classify installers=true crates/keynook-core/src/updates.rs
+expect classify installers=true crates/keynook/src/updates.rs
 expect classify installers=false crates/keynook/src/ui.rs
 expect classify installers=false scripts/package.sh
 expect classify macos=true scripts/e2e-test.sh

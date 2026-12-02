@@ -18,12 +18,23 @@ What it can change without a release:
 - **values:** `{"name": {"number": 30}}`, read with
   `config.value("name", 5.0, &context)`.
 
-Each one can take `when`: `below` and `atLeast` (versions), `tapped` (a
+- **release:** the version, and each archive's SHA-256, that copies may
+  install by themselves, and the only one `keynook update` installs over a
+  copy from the install script or by hand. `scripts/sign-release.sh` writes it
+  after a release; don't edit it by hand.
+
+Items, flags and values can take `when`: `below` and `atLeast` (versions), `tapped` (a
 Homebrew tap on the Mac), `installedFrom` (the tap Homebrew installed
 Keynook from) and `homebrew` (true or false). Items also take `until`.
 Target narrowly, so people who already did the thing never see it.
 
 Nothing in the file runs. A new kind of block or action needs a release.
+
+The file's `serial` goes up with every signature, and `app` is "keynook": Keynook
+keeps the file with the highest number, so an older one served again changes
+nothing. Going back to an earlier file takes a new signature; a revert alone
+does nothing. `sign` raises `serial`. A file without either needs
+`"serial": 0, "app": "keynook",` first; `sign-release.sh` adds them.
 
 After any edit, sign it and commit both files:
 

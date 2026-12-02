@@ -45,10 +45,7 @@ impl Ui {
         let offer_setup = !preferences.setup_offered && !connected;
         // A newer version opens its own dialog once; after that the header mentions it.
         let state = UpdateStore::new(&context.environment.config_directory).load();
-        let newer = state
-            .latest
-            .clone()
-            .filter(|latest| is_newer(latest, VERSION));
+        let newer = updates::announced(&context, &state);
         let offer_update = if offer_setup || state.offered == newer {
             None
         } else {
@@ -79,14 +76,12 @@ impl Ui {
                 lifecycle::require_real(&context, "the program")?;
                 let release = updates::latest()?;
                 // Scoop installs once this keynook ends, so there is nothing to open yet.
-                if updates::install_release(&release, &context.executable, false)?
-                    != Some(installers::Done::Now)
-                {
+                if updates::install_release(&release, &context)? != installers::Done::Now {
                     return Ok(());
                 }
-                terminal::say(&format!("Opening Keynook {}…", release.version));
+                terminal::say("Opening the new version…");
                 reopen(&context.executable);
-                terminal::say("Updated. Run keynook to open the new version.");
+                terminal::say("Run keynook to open the new version.");
                 Ok(())
             }
         }
@@ -354,10 +349,7 @@ fn settings_access(context: Rc<Context>) -> SettingsAccess {
         let context = &load_context;
         let updates = UpdateStore::new(&load_directory).load();
         let preferences = PreferenceStore::new(&load_directory).load();
-        let newer = updates
-            .latest
-            .clone()
-            .filter(|latest| is_newer(latest, VERSION));
+        let newer = updates::announced(context, &updates);
         let installed = context.platform.login_item.status() != AgentStatus::NotInstalled;
         let shell = lifecycle::shell(context);
         let preview = context.environment.is_preview();
@@ -366,6 +358,7 @@ fn settings_access(context: Rc<Context>) -> SettingsAccess {
             shell_file: shell.display(&shell.file),
             open_at_login: !preview && installed,
             automatic_updates: updates.automatic,
+            no_automatic_updates: updates::installation(context).no_automatic_updates(),
             clipboard_seconds: preferences.clipboard_seconds,
             shell_ready: std::env::var_os("KEYNOOK_SHELL").is_some(),
             version: VERSION.into(),
@@ -439,8 +432,7 @@ fn settings_access(context: Rc<Context>) -> SettingsAccess {
         let release: Release = updates::latest()?;
         let store = UpdateStore::new(Path::new(&directory));
         let mut state = store.load();
-        state.checked = Some(OffsetDateTime::now_utc());
-        state.latest = Some(release.version.clone());
+        state.record(&release, OffsetDateTime::now_utc());
         let _ = store.save(&state);
         Ok(is_newer(&release.version, VERSION).then_some(release.version))
     };

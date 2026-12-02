@@ -10,8 +10,9 @@
 # The newer package is linux-packages.sh's with another version. In each
 # container it
 #   - installs the package and checks the program and its shell completions;
-#   - offers the newer one in a repository, has keynook believe it is out (its
-#     curl is a stand-in), and runs keynook update, which updates with the
+#   - has keynook believe a newer one is out (its curl is a stand-in) and runs
+#     keynook update, which says the package manager doesn't have it yet; offers
+#     it in a repository and runs keynook update again, which updates with the
 #     package manager (on Arch it says to run pacman -Syu and changes nothing);
 #   - runs keynook uninstall with the repository's files in place, as the
 #     README's install steps add them, and no other Tyldra package: the package,
@@ -37,6 +38,7 @@ if [[ ${1:-} == --inside ]]; then
       install_other() { dpkg -i "$other" >/dev/null; }
       installed() { dpkg-query --show --showformat '${Status}' "$1" 2>/dev/null | grep -q 'ok installed'; }
       package_version() { dpkg-query --show --showformat '${Version}' keynook; }
+      remove_keynook() { dpkg --purge keynook >/dev/null; }
       offer_newer() {
         cp "$newer" /repo
         (cd /repo && apt-ftparchive packages . >Packages)
@@ -62,6 +64,7 @@ if [[ ${1:-} == --inside ]]; then
       install_other() { rpm --install "$other"; }
       installed() { rpm --query --quiet "$1"; }
       package_version() { rpm --query --queryformat '%{VERSION}-%{RELEASE}' keynook; }
+      remove_keynook() { rpm --erase keynook; }
       offer_newer() {
         cp "$newer" /repo
         createrepo_c --quiet /repo
@@ -109,6 +112,7 @@ if [[ ${1:-} == --inside ]]; then
       install_other() { apk add -q --allow-untrusted "$other"; }
       installed() { apk info -e -q "$1"; }
       package_version() { apk list --installed keynook 2>/dev/null | sed 's/^keynook-\([^ ]*\)-r1 .*/\1-1/'; }
+      remove_keynook() { apk del -q keynook; }
       offer_newer() { offer "$newer" "$newer_version"; }
       stop_offering() { :; }
       repo_files=(/etc/apk/keys/tyldra.rsa.pub /var/cache/apk/APKINDEX.0123abcd.tar.gz)
@@ -167,6 +171,12 @@ echo '{"tag_name":"v$newer_version","assets":[{"name":"$name","browser_download_
 CURL
   chmod 755 /tmp/stand-in/curl
   before=$(package_version)
+  if [[ $kind != pacman ]]; then
+    if said=$(PATH="/tmp/stand-in:$PATH" keynook update 2>&1); then fail "with nothing newer, keynook update said: $said"; fi
+    [[ $said == *"doesn't have Keynook $newer_version yet"* ]] || fail "with nothing newer, keynook update said: $said"
+    [[ $(package_version) == "$before" ]] || fail "with nothing newer, keynook update left $(package_version)"
+    ok "update says the package manager doesn't have it yet"
+  fi
   offer_newer
   if [[ $kind == pacman ]]; then
     if said=$(PATH="/tmp/stand-in:$PATH" keynook update 2>&1); then fail "keynook update said it updated: $said"; fi
@@ -177,8 +187,11 @@ CURL
     PATH="/tmp/stand-in:$PATH" keynook update >/tmp/update.log 2>&1 || fail "keynook update: $(cat /tmp/update.log)"
     [[ $(package_version) == "$newer_version-1" ]] || fail "keynook update left $(package_version): $(cat /tmp/update.log)"
     ok "update takes it from $before to $(package_version)"
+    # The newer one is a stand-in; the rest needs keynook.
+    remove_keynook
   fi
   stop_offering
+  [[ $kind == pacman ]] || install_keynook
 
   add_repository
   keynook uninstall --yes
