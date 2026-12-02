@@ -93,27 +93,110 @@ pub fn is_newer(version: &str, current: &str) -> bool {
     parse(version) > parse(current)
 }
 
-/// How this copy of keynook was installed, which decides how it updates.
+/// Where a Debian, RPM, Alpine or Arch package puts keynook.
+pub const SYSTEM_PROGRAM: &str = "/usr/bin/keynook";
+
+/// How this copy of keynook was installed, which decides how it updates and how uninstall
+/// removes it: through the package manager that installed it, so its records stay true.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Installation {
     /// By Homebrew: `brew upgrade keynook` updates it.
     Homebrew { brew: PathBuf },
-    /// By hand: Keynook replaces the file itself.
+    /// By Scoop, whose `scoop` command is in its root's shims: `scoop update keynook`.
+    Scoop { scoop: PathBuf },
+    /// From a Debian package, by APT: `apt-get install --only-upgrade keynook`.
+    Deb,
+    /// From an RPM package, by DNF: `dnf upgrade keynook`.
+    Rpm,
+    /// From an Alpine package, by APK: `apk upgrade keynook`.
+    Apk,
+    /// From an Arch package, by pacman, paru or yay: `pacman -Syu`.
+    Pacman,
+    /// By hand or with the install script: Keynook replaces the file itself.
     Manual(PathBuf),
 }
 
+/// What telling installations apart asks of the system, so tests can answer instead.
+trait Probe {
+    fn exists(&self, path: &Path) -> bool;
+    /// Whether this package manager's query says a keynook package is installed.
+    fn confirms(&self, tool: &str, arguments: &[&str]) -> bool;
+}
+
+struct System;
+
+impl Probe for System {
+    fn exists(&self, path: &Path) -> bool {
+        path.exists()
+    }
+
+    fn confirms(&self, tool: &str, arguments: &[&str]) -> bool {
+        Path::new(tool).exists()
+            && std::process::Command::new(tool)
+                .args(arguments)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|status| status.success())
+    }
+}
+
 impl Installation {
-    /// Reads it from the real path of the running executable: Homebrew keeps formulas in
-    /// `<prefix>/Cellar/keynook/<version>/`.
+    /// Reads it from the real path of the running executable.
     pub fn of(executable: &Path) -> Self {
         let real = std::fs::canonicalize(executable).unwrap_or_else(|_| executable.to_owned());
-        let text = real.to_string_lossy();
+        Self::at(&real, &System)
+    }
+
+    /// Homebrew keeps formulas in `<prefix>/Cellar/keynook/<version>/`, Scoop apps in
+    /// `<root>\apps\keynook\<version>\`, and Linux packages put it in /usr/bin, where their
+    /// package manager's database lists it.
+    fn at(real: &Path, system: &impl Probe) -> Self {
+        // One separator, and no \\?\ prefix, which canonicalize adds on Windows.
+        let text = real.to_string_lossy().replace('\\', "/");
+        let text = text.strip_prefix("//?/").unwrap_or(&text);
+        let lower = text.to_ascii_lowercase();
         if let Some(index) = text.find("/Cellar/keynook/") {
             return Self::Homebrew {
                 brew: PathBuf::from(format!("{}/bin/brew", &text[..index])),
             };
         }
-        Self::Manual(real)
+        if let Some(index) = lower.find("/apps/keynook/") {
+            let root = &text[..index];
+            let scoop = PathBuf::from(format!("{root}/shims/scoop.cmd"));
+            if system.exists(&scoop) {
+                return Self::Scoop { scoop };
+            }
+        }
+        if text == SYSTEM_PROGRAM {
+            if system.exists(Path::new("/var/lib/dpkg/info/keynook.list")) {
+                return Self::Deb;
+            }
+            if system.confirms("/usr/bin/rpm", &["--query", "--quiet", "keynook"]) {
+                return Self::Rpm;
+            }
+            if system.confirms("/sbin/apk", &["info", "--installed", "--quiet", "keynook"]) {
+                return Self::Apk;
+            }
+            if system.confirms("/usr/bin/pacman", &["--query", "--quiet", "keynook"]) {
+                return Self::Pacman;
+            }
+        }
+        Self::Manual(real.to_owned())
+    }
+
+    /// The package manager's name, for messages; none for a copy installed by hand.
+    pub fn manager(&self) -> Option<&'static str> {
+        match self {
+            Self::Homebrew { .. } => Some("Homebrew"),
+            Self::Scoop { .. } => Some("Scoop"),
+            Self::Deb => Some("APT"),
+            Self::Rpm => Some("DNF"),
+            Self::Apk => Some("APK"),
+            Self::Pacman => Some("pacman"),
+            Self::Manual(_) => None,
+        }
     }
 }
 
@@ -316,6 +399,102 @@ mod tests {
                 brew: PathBuf::from("/opt/homebrew/bin/brew")
             }
         );
+    }
+
+    /// Answers from a list of files that exist, and the package manager that lists keynook.
+    struct Fake {
+        files: Vec<&'static str>,
+        manager: Option<&'static str>,
+    }
+
+    impl Probe for Fake {
+        fn exists(&self, path: &Path) -> bool {
+            self.files.iter().any(|name| Path::new(name) == path)
+        }
+
+        fn confirms(&self, tool: &str, _: &[&str]) -> bool {
+            self.manager == Some(tool)
+        }
+    }
+
+    fn nothing() -> Fake {
+        Fake {
+            files: Vec::new(),
+            manager: None,
+        }
+    }
+
+    #[test]
+    fn scoop_installs_are_found_with_their_scoop() {
+        let system = Fake {
+            files: vec!["C:/Users/me/scoop/shims/scoop.cmd"],
+            manager: None,
+        };
+        assert_eq!(
+            Installation::at(
+                Path::new(r"\\?\C:\Users\me\scoop\apps\keynook\0.10.0\keynook.exe"),
+                &system
+            ),
+            Installation::Scoop {
+                scoop: PathBuf::from("C:/Users/me/scoop/shims/scoop.cmd"),
+            }
+        );
+        // Scoop kept somewhere else, in any case.
+        let system = Fake {
+            files: vec!["D:/tools/scoop/shims/scoop.cmd"],
+            manager: None,
+        };
+        assert_eq!(
+            Installation::at(
+                Path::new(r"D:\tools\scoop\Apps\Keynook\0.10.0\keynook.exe"),
+                &system
+            ),
+            Installation::Scoop {
+                scoop: PathBuf::from("D:/tools/scoop/shims/scoop.cmd"),
+            }
+        );
+        // A folder named like Scoop's, without Scoop, is an install by hand.
+        assert!(matches!(
+            Installation::at(Path::new("/home/me/apps/keynook/bin/keynook"), &nothing()),
+            Installation::Manual(_)
+        ));
+    }
+
+    #[test]
+    fn system_packages_are_found_by_their_database() {
+        let deb = Fake {
+            files: vec!["/var/lib/dpkg/info/keynook.list"],
+            manager: None,
+        };
+        assert_eq!(
+            Installation::at(Path::new(SYSTEM_PROGRAM), &deb),
+            Installation::Deb
+        );
+        for (tool, installation) in [
+            ("/usr/bin/rpm", Installation::Rpm),
+            ("/sbin/apk", Installation::Apk),
+            ("/usr/bin/pacman", Installation::Pacman),
+        ] {
+            let system = Fake {
+                files: Vec::new(),
+                manager: Some(tool),
+            };
+            assert_eq!(
+                Installation::at(Path::new(SYSTEM_PROGRAM), &system),
+                installation,
+                "{tool}"
+            );
+        }
+        // Copied to /usr/bin by hand, no package lists it.
+        assert_eq!(
+            Installation::at(Path::new(SYSTEM_PROGRAM), &nothing()),
+            Installation::Manual(PathBuf::from(SYSTEM_PROGRAM))
+        );
+        // Elsewhere, a package database doesn't matter.
+        assert!(matches!(
+            Installation::at(Path::new("/home/me/.local/bin/keynook"), &deb),
+            Installation::Manual(_)
+        ));
     }
 
     #[test]

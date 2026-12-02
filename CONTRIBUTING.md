@@ -146,9 +146,11 @@ issue describing the change instead.
   policy files.
 - `AGENTS.md`.
 - `scripts/check.sh` and `scripts/ci-scope.*`, which decide what CI checks.
-- `scripts/install.sh`, which people run to build and install Keynook, and
-  the release scripts: `scripts/package.sh`, `formula.sh`, `check-formula.sh`,
-  `version.sh`, `release-notes.sh` and `credits.sh`.
+- `packaging/`, which holds the install scripts people run,
+  `scripts/install.sh`, which builds and installs Keynook from source, and
+  the release scripts: `scripts/package.sh`, `linux-packages.sh`, `nfpm.sh`,
+  `install-scripts.sh`, `formula.sh`, `scoop-manifest.sh`,
+  `check-formula.sh`, `version.sh`, `release-notes.sh` and `credits.sh`.
 
 ## Pull requests
 

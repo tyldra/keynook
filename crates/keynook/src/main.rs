@@ -5,6 +5,7 @@ mod clipboard;
 mod context;
 mod hardening;
 mod input;
+mod installers;
 mod keys;
 mod lifecycle;
 mod profile;

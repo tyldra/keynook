@@ -16,16 +16,26 @@
 #               keynook-<version>-linux-aarch64.tar.gz   static
 #               keynook-<version>-windows-x86_64.zip
 #               keynook-<version>-windows-aarch64.zip
+#             Linux also builds keynook-<version>-linux-<arch>.deb, .rpm, .apk
+#             and .pkg.tar.zst from its archive's binary and tests them in
+#             Ubuntu, Debian, Fedora, Alpine and Arch containers
+#             (scripts/package-test.sh); Windows installs its archive with Scoop
+#             and install.ps1 (scripts/e2e-installers.ps1), the others with
+#             install.sh. Each test updates and uninstalls too, and checks that
+#             nothing is left.
 #   formula   the Homebrew tap's own checks on the formula
-#   publish   the GitHub release with the archives, their checksums and the
-#             formula
+#   publish   the GitHub release with the archives, packages, their checksums,
+#             the install scripts and the formula
 #   homebrew  a pull request with the new formula in tyldra/homebrew-tools, which
 #             merges itself once the tap's CI passes
-# A failed homebrew job can be rerun on its own; the release stays published.
+#   scoop     the same for the manifest in tyldra/scoop-bucket
+#   packages  asks tyldra/packages to rebuild its APT, DNF, APK and pacman
+#             repositories, which take the new packages from this release
+# Each of the last three can be rerun on its own; the release stays published.
 #
 # Run it by hand (Actions > Release > Run workflow) for a dry run: the same
 # checks, builds and end-to-end tests for the version in the source, without
-# attesting, publishing or touching the tap.
+# attesting, publishing or touching the tap, the bucket or the repositories.
 name: Release
 
 on:
@@ -164,11 +174,51 @@ jobs:
           else
             scripts/e2e-test.sh "$ARCHIVE"
           fi
+      # install.sh with this archive, in a temporary home folder.
+      - if: runner.os != 'Windows'
+        name: Test install.sh
+        env:
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: ./scripts/e2e-install-script.sh "$ARCHIVE"
+      # The packages, from the archive's binary, installed and updated in
+      # containers as each package manager does, then removed with keynook
+      # uninstall.
+      - if: runner.os == 'Linux'
+        name: Build and test the Linux packages
+        env:
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          NFPM=$(./scripts/nfpm.sh "$RUNNER_TEMP/nfpm")
+          export NFPM
+          ./scripts/linux-packages.sh "$ARCHIVE" "$(dirname "$ARCHIVE")" > "$RUNNER_TEMP/packages.txt"
+          ./scripts/linux-packages.sh "$ARCHIVE" "$RUNNER_TEMP/newer" 99.0.0 > "$RUNNER_TEMP/newer.txt"
+          paste "$RUNNER_TEMP/packages.txt" "$RUNNER_TEMP/newer.txt" > "$RUNNER_TEMP/pairs.txt"
+          while read -r package newer; do
+            ./scripts/package-test.sh "$package" "$newer" < /dev/null
+          done < "$RUNNER_TEMP/pairs.txt"
+      # The archive installed with Scoop and install.ps1, updated, and removed
+      # with keynook uninstall.
+      - if: runner.os == 'Windows'
+        name: Test Scoop and install.ps1
+        shell: pwsh
+        env:
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+          KEYNOOK_E2E_REAL: "1"
+        run: ./scripts/e2e-installers.ps1 -Archive $env:ARCHIVE
       - name: Attest build provenance
         if: github.event_name == 'push'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-path: ${{ steps.package.outputs.archive }}
+      - name: Attest the packages' build provenance
+        if: github.event_name == 'push' && runner.os == 'Linux'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/dist/*.deb
+            ${{ runner.temp }}/dist/*.rpm
+            ${{ runner.temp }}/dist/*.apk
+            ${{ runner.temp }}/dist/*.pkg.tar.zst
       - name: Keep the archive and its checksum for publishing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -205,6 +255,8 @@ jobs:
       macos: ${{ steps.release.outputs.macos }}
       linux-x86_64: ${{ steps.release.outputs.linux-x86_64 }}
       linux-aarch64: ${{ steps.release.outputs.linux-aarch64 }}
+      windows-x86_64: ${{ steps.release.outputs.windows-x86_64 }}
+      windows-aarch64: ${{ steps.release.outputs.windows-aarch64 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -230,22 +282,33 @@ jobs:
             "keynook-$version-windows-x86_64.zip"
             "keynook-$version-windows-aarch64.zip"
           )
+          for arch in x86_64 aarch64; do
+            for format in deb rpm apk pkg.tar.zst; do archives+=("keynook-$version-linux-$arch.$format"); done
+          done
           files=()
           for archive in "${archives[@]}"; do
             (cd "$dist" && sha256sum --check "$archive.sha256")
             files+=("$dist/$archive" "$dist/$archive.sha256")
           done
-          sha() { awk '{ print $1 }' "$dist/keynook-$version-$1.tar.gz.sha256"; }
-          ./scripts/formula.sh "$version" "$(sha macos)" "$(sha linux-x86_64)" "$(sha linux-aarch64)" \
-            > "$dist/keynook.rb"
+          sha() { awk '{ print $1 }' "$dist/keynook-$version-$1.sha256"; }
+          macos=$(sha macos.tar.gz)
+          linux_x86_64=$(sha linux-x86_64.tar.gz)
+          linux_aarch64=$(sha linux-aarch64.tar.gz)
+          windows_x86_64=$(sha windows-x86_64.zip)
+          windows_aarch64=$(sha windows-aarch64.zip)
+          ./scripts/formula.sh "$version" "$macos" "$linux_x86_64" "$linux_aarch64" > "$dist/keynook.rb"
+          ./scripts/install-scripts.sh "$version" "$macos" "$linux_x86_64" "$linux_aarch64" \
+            "$windows_x86_64" "$windows_aarch64" "$dist"
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Keynook $version" --notes-file "$RUNNER_TEMP/notes.md" \
-            "${files[@]}" "$dist/keynook.rb"
+            "${files[@]}" "$dist/keynook.rb" "$dist/install.sh" "$dist/install.ps1"
           {
             echo "version=$version"
-            echo "macos=$(sha macos)"
-            echo "linux-x86_64=$(sha linux-x86_64)"
-            echo "linux-aarch64=$(sha linux-aarch64)"
+            echo "macos=$macos"
+            echo "linux-x86_64=$linux_x86_64"
+            echo "linux-aarch64=$linux_aarch64"
+            echo "windows-x86_64=$windows_x86_64"
+            echo "windows-aarch64=$windows_aarch64"
           } >> "$GITHUB_OUTPUT"
 
   homebrew:
@@ -337,3 +400,113 @@ jobs:
           fi
           gh pr merge "$url" --auto --squash
           echo "Pull request: $url"
+
+  scoop:
+    name: Update the Scoop bucket
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The app's key lives in this environment, which only v* tags can use.
+    environment: release
+    permissions: {}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The tyldra-release GitHub App, as for the tap.
+      - name: Get a token for the bucket
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.TAP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: tyldra
+          repositories: scoop-bucket
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: tyldra/scoop-bucket
+          token: ${{ steps.token.outputs.token }}
+          path: bucket
+          # The git push below uses these credentials; nothing in this job uploads the folder.
+          persist-credentials: true # zizmor: ignore[artipacked]
+
+      - name: Open a pull request with the new manifest
+        working-directory: bucket
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+          WINDOWS_X86_64: ${{ needs.publish.outputs.windows-x86_64 }}
+          WINDOWS_AARCH64: ${{ needs.publish.outputs.windows-aarch64 }}
+          BOT: ${{ steps.token.outputs.app-slug }}[bot]
+        run: |
+          branch="keynook-$VERSION"
+          title="feat(keynook): update to $VERSION"
+          git switch -c "$branch"
+          mkdir -p bucket
+          ../scripts/scoop-manifest.sh "$VERSION" "$WINDOWS_X86_64" "$WINDOWS_AARCH64" > bucket/keynook.json
+          git add bucket/keynook.json
+          if git diff --cached --quiet; then
+            echo "The bucket already has Keynook $VERSION."
+            exit 0
+          fi
+          user_id=$(gh api "/users/$BOT" --jq .id)
+          git config user.name "$BOT"
+          git config user.email "$user_id+$BOT@users.noreply.github.com"
+          git commit -q -m "$title"
+          git push --force origin "$branch"
+          cat > "$RUNNER_TEMP/body.md" <<BODY
+          ## What changed
+
+          \`bucket/keynook.json\` at $VERSION, from the [v$VERSION release](https://github.com/$GITHUB_REPOSITORY/releases/tag/v$VERSION).
+
+          ## Why
+
+          A new Keynook release.
+
+          ## Evidence
+
+          - tested: the release workflow built, attested and checksummed the Windows archives, and installed each with Scoop on its own system, updated it, and removed it with keynook uninstall. This manifest pins their checksums. This pull request's CI installs it again.
+
+          ## What's left
+
+          Nothing. It merges by itself when CI passes.
+          BODY
+          url=$(gh pr list --head "$branch" --state open --json url --jq '.[0].url // empty')
+          if [[ -z "$url" ]]; then
+            url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md")
+          fi
+          gh pr merge "$url" --auto --squash
+          echo "Pull request: $url"
+
+  packages:
+    name: Update the Linux package repositories
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions: {}
+    steps:
+      # tyldra/packages rebuilds its repositories from the releases it lists,
+      # so it only needs telling that one is out.
+      - name: Get a token for the repositories
+        id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.TAP_APP_CLIENT_ID }}
+          private-key: ${{ secrets.TAP_APP_PRIVATE_KEY }}
+          owner: tyldra
+          repositories: packages
+          # A repository_dispatch event needs write access to the repository's contents.
+          permission-contents: write
+
+      - name: Ask tyldra/packages to publish the release
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh api repos/tyldra/packages/dispatches -f event_type=release \
+            -f "client_payload[repository]=$GITHUB_REPOSITORY" -f "client_payload[tag]=$TAG"

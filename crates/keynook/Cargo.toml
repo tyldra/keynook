@@ -23,6 +23,10 @@ time = "0.3"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(windows)'.dependencies]
+# PowerShell's -EncodedCommand, for what runs once keynook has ended.
+base64 = { version = "0.23", default-features = false, features = ["std"] }
+
 [dev-dependencies]
 tempfile = "3"
 

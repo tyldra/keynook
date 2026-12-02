@@ -24,6 +24,19 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+**Keynook installs with one command or your package manager on every system, and updates and uninstalls the way it was installed.**
+
+### Added
+
+- **One-command install.** `curl … | sh` on macOS and Linux, `irm … | iex` on Windows. Each release has its own install scripts, which check the download against that release's checksum and install for you alone, without `sudo`. ([#71](https://github.com/tyldra/keynook/pull/71))
+- **APT, DNF, APK and pacman.** Debian, Ubuntu, Fedora, Alpine and Arch install Keynook from Tyldra's signed repositories and update it with the rest of the system. Each package has shell completions. ([#71](https://github.com/tyldra/keynook/pull/71))
+- **Scoop.** On Windows, `scoop install keynook` from tyldra's bucket. ([#71](https://github.com/tyldra/keynook/pull/71))
+- **Updates and uninstall go through the package manager that installed Keynook.** `keynook update` runs `scoop update`, or APT, DNF or APK (which ask for your password, so the login item leaves those to you); on Arch it points you to `pacman -Syu`. `keynook uninstall` removes Keynook with the same manager, then the bucket, tap or repository and its key once nothing else installed needs them. ([#71](https://github.com/tyldra/keynook/pull/71))
+
+### Fixed
+
+- **Uninstall on Windows leaves nothing behind.** A copy installed by hand left `keynook.old` in its folder for good; uninstall now deletes it once Keynook has ended, with the folder and its `Path` entry when nothing else is in it. ([#71](https://github.com/tyldra/keynook/pull/71))
+
 ## [0.9.1] - 2026-11-30
 
 ### Fixed
