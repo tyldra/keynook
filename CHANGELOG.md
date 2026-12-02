@@ -51,6 +51,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 - **`keynook update` says it updated only when it did.** When Homebrew, APT, DNF or APK doesn't have the release yet, it says so. ([#73](https://github.com/tyldra/keynook/pull/73))
 - **No `keynook.old` after an update on Windows.** The next start deletes it. ([#73](https://github.com/tyldra/keynook/pull/73))
 - **Uninstall on Windows leaves nothing behind.** A copy installed by hand left `keynook.old` in its folder for good; uninstall now deletes it once Keynook has ended, with the folder and its `Path` entry when nothing else is in it. ([#71](https://github.com/tyldra/keynook/pull/71))
+- **The screen names the right keys.** Help on Windows lists `p` for profiles, and Settings no longer says `p` gives apps your keys. ([#76](https://github.com/tyldra/keynook/pull/76))
 
 ## [0.9.1] - 2026-11-30
 
