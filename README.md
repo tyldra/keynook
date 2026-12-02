@@ -35,7 +35,7 @@ Keynook keeps your API keys in your system's own secret store and gives them to 
 
 Run `keynook` on its own for a full-screen manager in your terminal, or use the commands below in scripts.
 
-Install it with `brew install tyldra/tools/keynook` on macOS or Linux, or from the release page on any of the three ([below](#install)), then run `keynook`: the first run connects your terminals and apps and helps you bring your keys in.
+Install it with one command, or with Homebrew, Scoop, APT, DNF, APK or pacman ([below](#install)), then run `keynook`: the first run connects your terminals and apps and helps you bring your keys in.
 
 ```sh
 keynook add OPENAI_API_KEY                  # asks for the value, typing hidden
@@ -53,37 +53,85 @@ STRIPE_SECRET      …0dLe, 107 characters  on demand
 
 Keynook runs on macOS 15 or later (Apple silicon and Intel), on Linux (x86_64 and aarch64) and on Windows (x86_64 and Arm).
 
-**macOS and Linux**, with [Homebrew](https://brew.sh):
+**macOS and Linux:**
+
+```sh
+curl -fsSL https://github.com/tyldra/keynook/releases/latest/download/install.sh | sh
+```
+
+**Windows**, in PowerShell or the command prompt:
+
+```powershell
+powershell -ExecutionPolicy Bypass -c "irm https://github.com/tyldra/keynook/releases/latest/download/install.ps1 | iex"
+```
+
+Both check the download against its checksum and install for you alone, without `sudo` or an administrator: in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\keynook`, which the Windows script adds to your `Path`. Set `KEYNOOK_INSTALL_DIR` for another folder, and `KEYNOOK_NO_MODIFY_PATH` to leave `Path` alone.
+
+### With a package manager
+
+**Homebrew** (macOS and Linux):
 
 ```sh
 brew install tyldra/tools/keynook
 ```
 
-**Linux without Homebrew:** each release has a static binary that runs on any distribution. Download the archive for your machine from the [release page](https://github.com/tyldra/keynook/releases/latest) and put `keynook` in a folder on your `PATH`:
-
-```sh
-tar -xzf keynook-*-linux-x86_64.tar.gz -C ~/.local/bin keynook
-```
-
-Keynook needs a Secret Service, which GNOME and KDE desktops run: GNOME Keyring or KWallet. On a system without one, install `gnome-keyring`; `keynook doctor` says when it can't reach one.
-
-**Windows:** download `keynook-<version>-windows-x86_64.zip` (or `-aarch64` for Arm) from the [release page](https://github.com/tyldra/keynook/releases/latest), then in PowerShell:
+**Scoop** (Windows):
 
 ```powershell
-$folder = "$env:LOCALAPPDATA\Programs\keynook"
-Expand-Archive keynook-*-windows-x86_64.zip -DestinationPath $folder -Force
-[Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ";$folder", 'User')
+scoop bucket add tyldra https://github.com/tyldra/scoop-bucket
+scoop install keynook
 ```
 
-Open a new terminal so it finds `keynook`.
+The Linux packages come from Tyldra's signed repositories, so your system's updates keep Keynook current.
 
-Then run `keynook`. The first time, it offers to connect your terminals (one marked line in your shell's startup file, `~/.zshrc` for example, that loads Keynook's own shell file) and the apps you open after login; with no keys yet, the list offers to bring them in: from a startup file that sets them in plain text, a `.env`, `.json` or `.csv` file, or one at a time. `keynook setup` does the connecting without the full-screen view.
+**Debian and Ubuntu:**
+
+```sh
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://tyldra.github.io/packages/tyldra.asc | sudo tee /etc/apt/keyrings/tyldra.asc >/dev/null
+curl -fsSL https://tyldra.github.io/packages/tyldra.sources | sudo tee /etc/apt/sources.list.d/tyldra.sources >/dev/null
+sudo apt update && sudo apt install keynook
+```
+
+**Fedora:**
+
+```sh
+sudo curl -fsSLo /etc/yum.repos.d/tyldra.repo https://tyldra.github.io/packages/tyldra.repo
+sudo dnf install keynook
+```
+
+**Alpine:**
+
+```sh
+sudo wget -qO /etc/apk/keys/tyldra.rsa.pub https://tyldra.github.io/packages/tyldra.rsa.pub
+echo https://tyldra.github.io/packages/apk | sudo tee -a /etc/apk/repositories
+sudo apk add --update-cache keynook
+```
+
+**Arch** (paru and yay read the same repository):
+
+```sh
+curl -fsSL https://tyldra.github.io/packages/tyldra.asc | sudo pacman-key --add -
+sudo pacman-key --lsign-key F550290DB0509814E00CA76DA6A710A98814BB40
+curl -fsSL https://tyldra.github.io/packages/tyldra.conf | sudo tee -a /etc/pacman.conf >/dev/null
+sudo pacman -Syu keynook
+```
+
+On Linux, Keynook needs a Secret Service, which GNOME and KDE desktops run: GNOME Keyring or KWallet. On a system without one, install `gnome-keyring`; `keynook doctor` says when it can't reach one.
+
+### By hand
+
+Each [release](https://github.com/tyldra/keynook/releases/latest) has an archive with the program for each system: one for every Mac, a static binary for any Linux distribution (x86_64 or aarch64), and one for Windows (x86_64 or Arm). Put `keynook` in a folder on your `PATH`.
+
+### After installing
+
+Run `keynook`. The first time, it offers to connect your terminals (one marked line in your shell's startup file, `~/.zshrc` for example, that loads Keynook's own shell file) and the apps you open after login; with no keys yet, the list offers to bring them in: from a startup file that sets them in plain text, a `.env`, `.json` or `.csv` file, or one at a time. `keynook setup` does the connecting without the full-screen view.
 
 Would you rather Keynook left `~/.zshrc` alone? Untick Terminals (or run `keynook setup --no-terminals`). On macOS and Linux, terminal apps you open after login still get the keys that go everywhere, through the login item, like any other app. A changed key reaches them only after you quit and reopen the terminal app, and keys for shells only need the line.
 
-To remove Keynook and everything it added or changed, your keys included, run `keynook uninstall` (or Settings › Uninstall Keynook… in the full-screen view) rather than `brew uninstall`. `keynook export keys.env` saves your keys first.
+To remove Keynook and everything it added or changed, your keys included, run `keynook uninstall` (or Settings › Uninstall Keynook… in the full-screen view) rather than your package manager's uninstall: it removes the program with the package manager that installed it, and that manager's bucket, tap or repository once nothing else installed needs it. `keynook export keys.env` saves your keys first.
 
-Each release is built by GitHub Actions from its tag, never on a laptop, each archive on its own system, where it is also run before it is published. Each comes with a SHA-256 checksum and a build provenance attestation; the release notes show how to check both. The Homebrew formula pins the checksums, and installs shell completions for zsh, bash and fish.
+Each release is built by GitHub Actions from its tag, never on a laptop, each archive on its own system, where it is also run before it is published. Each comes with a SHA-256 checksum and a build provenance attestation; the release notes show how to check both. The install scripts, the Homebrew formula and the Scoop manifest pin the checksums; the Linux repositories are signed. Homebrew and the Linux packages install shell completions for zsh, bash and fish.
 
 To build it yourself instead, you need [rustup](https://rustup.rs), which installs the Rust version the repository names:
 
@@ -187,10 +235,10 @@ Move with the arrow keys (or `j` and `k`) and press enter to copy a value, or ta
 | `keynook profiles` | List your profiles and the keys in each; `new`, `rename` and `delete` change them, `put KEY PROFILE` puts a key in one and `take KEY` takes it out |
 | `keynook publish` | Give apps you open next exactly the keys whose scope includes apps |
 | `keynook doctor` | Check the registry, the secret store, apps, the login item, the shell and plain-text copies, with a fix for each problem |
-| `keynook update` | Install the newest Keynook: `brew upgrade` for a Homebrew install, a checked download otherwise. `--check` only says whether one is out. New versions install at each login unless you turn that off with `--auto off` or in Settings |
+| `keynook update` | Install the newest Keynook with the package manager that installed it (Homebrew, Scoop, APT, DNF or APK; on Arch, `pacman -Syu` does), or a checked download for a copy from the install script or by hand. `--check` only says whether one is out. New versions install at each login unless you turn that off with `--auto off` or in Settings |
 | `keynook news` | Messages from the maintainers that apply to this computer, such as steps after a change. Keynook reads them from a signed file in this repository with its update check and shows a new one after a command, at most once a day |
 | `keynook setup` | Connect new terminals (one marked line in your shell's startup file that loads Keynook's shell file; see [How it works](#how-it-works)) and install the login item. `--no-terminals` or `--no-apps` for one |
-| `keynook uninstall` | Remove everything Keynook added or changed, your keys included, then Keynook itself (with `brew uninstall` for a Homebrew install). Asks first; `--yes` doesn't |
+| `keynook uninstall` | Remove everything Keynook added or changed, your keys included, then Keynook itself, with the package manager that installed it. Asks first; `--yes` doesn't |
 | `keynook init zsh` | The shell code itself, for people who load it their own way: `zsh`, `bash` or `powershell` |
 | `keynook agent install` | The login item that runs `keynook publish` at each login: a LaunchAgent on macOS, an autostart entry on Linux, a logon task on Windows |
 
@@ -295,7 +343,8 @@ Your code reads `STRIPE_SECRET_KEY` whichever profile is on. With `prod` on, the
 | The key list, settings, update state, cached messages, allowed projects and shell files | `~/.config/keynook/` | `~/.config/keynook/` | `%APPDATA%\keynook\` |
 | The line that connects terminals | A `# >>> keynook >>>` block in `~/.zshrc` or `~/.bash_profile` | The same block in `~/.zshrc` or `~/.bashrc` | The same block in your PowerShell `$PROFILE` |
 | The login item | `~/Library/LaunchAgents/keynook.publish.plist`, and its log `~/Library/Logs/keynook.log` | `~/.config/autostart/keynook-publish.desktop` | The Task Scheduler task `Keynook\Publish` |
-| The program | `brew uninstall keynook` for a Homebrew install, or the `keynook` file you installed | The same | The `keynook.exe` you installed |
+| The program | `brew uninstall keynook` for a Homebrew install, or the `keynook` file you installed | `brew`, `apt-get`, `dnf`, `apk` or `pacman` for those installs, or the `keynook` file you installed | `scoop uninstall` for a Scoop install, once `keynook` has ended; or the `keynook.exe` you installed, with its folder and its `Path` entry when nothing else is in it |
+| Where the package manager got it | The `tyldra/tools` tap, when nothing else installed comes from it | The tap, or Tyldra's repository (its entry, signing key and downloaded lists), when no other Tyldra package is installed | The Scoop bucket, when nothing else installed comes from it |
 
 `.keynook` files in your projects stay: they hold names only, and belong to the project.
 
