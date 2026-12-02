@@ -294,8 +294,10 @@ for name in "${names[@]}"; do kn remove "$name" --yes >/dev/null 2>&1 || true; d
 expect_has "remove leaves no keys" "$(kn list 2>&1)" "No keys yet"
 
 # The real thing uses Keynook's real prefix: on a person's computer, its uninstall would
-# delete their keys. So it runs only on a GitHub Actions runner, which is thrown away.
-if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_REAL:-}" = 1 ]; then
+# delete their keys. So it runs only on GitHub's own runners, which are thrown away, and
+# never on the maintainer's Mac.
+if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] &&
+  [ "${KEYNOOK_E2E_REAL:-}" = 1 ]; then
   # The runner's own home folder: the system's tools find the login keychain and the
   # session through it, and the runner is thrown away afterwards.
   echo "e2e: the real thing, in this runner's home folder"
