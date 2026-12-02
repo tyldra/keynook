@@ -206,8 +206,11 @@ impl Installation {
         }
         if let Some((root, folder)) = version_folder(text, &lower, "/apps/keynook/") {
             let scoop = PathBuf::from(format!("{root}/shims/scoop.cmd"));
-            if system.exists(&scoop) && system.exists(Path::new(&format!("{folder}/install.json")))
-            {
+            // Scoop 0.6 named its receipt scoop-install.json; before that it was install.json.
+            let installed = ["scoop-install.json", "install.json"]
+                .iter()
+                .any(|receipt| system.exists(Path::new(&format!("{folder}/{receipt}"))));
+            if installed && system.exists(&scoop) {
                 return Self::Scoop { scoop };
             }
         }
@@ -648,7 +651,7 @@ mod tests {
         let system = Fake {
             files: vec![
                 "C:/Users/me/scoop/shims/scoop.cmd",
-                "C:/Users/me/scoop/apps/keynook/0.10.0/install.json",
+                "C:/Users/me/scoop/apps/keynook/0.10.0/scoop-install.json",
             ],
             ..nothing()
         };
@@ -662,7 +665,7 @@ mod tests {
                 scoop: PathBuf::from("C:/Users/me/scoop/shims/scoop.cmd"),
             }
         );
-        // Scoop kept somewhere else, in any case.
+        // Scoop kept somewhere else, in any case, from before 0.6.
         let system = Fake {
             files: vec![
                 "D:/tools/scoop/shims/scoop.cmd",
@@ -680,7 +683,20 @@ mod tests {
                 scoop: PathBuf::from("D:/tools/scoop/shims/scoop.cmd"),
             }
         );
-        // A folder named like Scoop's, without Scoop, is an install by hand.
+        // Scoop's folders without its receipt, and a folder named like them without Scoop, are
+        // installs by hand.
+        let system = Fake {
+            files: vec!["C:/Users/me/scoop/shims/scoop.cmd"],
+            ..nothing()
+        };
+        assert!(matches!(
+            Installation::at(
+                Path::new(r"C:\Users\me\scoop\apps\keynook\0.10.0\keynook.exe"),
+                None,
+                &system
+            ),
+            Installation::Manual(_)
+        ));
         assert!(matches!(
             Installation::at(
                 Path::new("/home/me/apps/keynook/bin/keynook"),
