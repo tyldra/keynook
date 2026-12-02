@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
 # Tests install.sh as people run it, with a macOS or Linux release archive:
-# it installs the archive's keynook, replaces it when run again, and changes
-# nothing when the download doesn't match its checksum or another copy is
-# already installed. It works in a temporary home folder and runs only
-# keynook --version, so it is safe anywhere. On Linux with Docker it also runs
-# in Alpine, whose shell and tools are BusyBox's. (The Windows script's test is
-# in e2e-installers.ps1; keynook uninstall of such a copy is in e2e-test.sh.)
+# it installs the archive's keynook and its receipt, replaces it when run again,
+# and changes nothing when the download doesn't match its checksum or another
+# copy is already installed. Then it offers that copy a newer release that isn't
+# signed for updates, which it must refuse (crates/keynook/tests/update.rs has
+# the updates that succeed). It works in a temporary home folder and runs only
+# keynook --version and keynook update there, with a stand-in for curl, so it is
+# safe anywhere. On Linux with Docker it also runs in Alpine, whose shell and
+# tools are BusyBox's. (The Windows script's test is in e2e-installers.ps1;
+# keynook uninstall of such a copy is in e2e-test.sh.)
 #
 #   ./scripts/e2e-install-script.sh <archive>
 set -euo pipefail
@@ -32,20 +35,44 @@ run() { env -i HOME="$work/home" TMPDIR="$work" PATH="$2" sh <"$work/$1/install.
 mkdir "$work/home"
 system=/usr/bin:/bin:/usr/sbin:/sbin
 program="$work/home/.local/bin/keynook"
+receipt="$work/home/.config/keynook/script-install"
 
 if said=$(run wrong "$system"); then fail "it accepted a wrong checksum"; fi
 [[ $said == *"doesn't match its checksum"* ]] || fail "a wrong checksum says: $said"
-[[ ! -e $program ]] || fail "a wrong checksum installed keynook"
+[[ ! -e $program && ! -e $receipt ]] || fail "a wrong checksum installed keynook"
 ok "refuses a download that doesn't match its checksum"
 
 said=$(run right "$system") || fail "$said"
 [[ $("$program" --version) == "$version" ]] || fail "it installed $("$program" --version), not $version"
 [[ $said == *"Run $program to finish"* ]] || fail "it doesn't say where keynook is: $said"
-ok "installs keynook $version"
+real=$(cd "$work/home/.local/bin" && pwd -P)/keynook
+[[ $(cat "$receipt") == "$real" ]] || fail "the receipt says $(cat "$receipt"), not $real"
+ok "installs keynook $version and its receipt"
 said=$(run right "$work/home/.local/bin:$system") || fail "again: $said"
 [[ $said == *"Run keynook to finish"* ]] || fail "with the folder on PATH it says: $said"
 [[ $(ls -A "$work/home/.local/bin") == keynook ]] || fail "it left other files: $(ls -A "$work/home/.local/bin")"
 ok "replaces its own copy"
+
+# Even with the test key of a debug build: this is a release build.
+mkdir "$work/stand-in"
+case $name in
+  *macos*) newer=keynook-99.0.0-macos.tar.gz ;;
+  *x86_64*) newer=keynook-99.0.0-linux-x86_64.tar.gz ;;
+  *) newer=keynook-99.0.0-linux-aarch64.tar.gz ;;
+esac
+cat >"$work/stand-in/curl" <<CURL
+#!/bin/sh
+echo '{"tag_name":"v99.0.0","items":[],"assets":[{"name":"$newer","browser_download_url":"https://github.com/a"}]}'
+CURL
+chmod 755 "$work/stand-in/curl"
+before=$(cksum <"$program")
+if said=$(env -i HOME="$work/home" KEYNOOK_SERVICE_PREFIX=keynook-e2e-install KEYNOOK_TEST_FEED_KEY=AAAA \
+  PATH="$work/stand-in:$system" "$program" update 2>&1); then fail "it installed an unsigned release: $said"; fi
+[[ $said == *"haven't signed it for updates yet"* ]] || fail "an unsigned release says: $said"
+[[ $(cksum <"$program") == "$before" ]] || fail "an unsigned release replaced keynook"
+[[ $(ls -A "$work/home/.local/bin") == keynook ]] || fail "update left other files: $(ls -A "$work/home/.local/bin")"
+if strings "$program" 2>/dev/null | grep -q KEYNOOK_TEST_FEED_KEY; then fail "a release build takes the test key"; fi
+ok "refuses a release that isn't signed for updates"
 
 mkdir "$work/elsewhere"
 mv "$program" "$work/elsewhere/keynook"

@@ -14,6 +14,7 @@ use crate::context::{Context, VERSION};
 use crate::installers;
 use crate::keys::expand_tilde;
 use crate::terminal;
+use crate::updates;
 
 /// Where each shell's startup file is. Asking PowerShell for $PROFILE takes a moment, so only
 /// what changes startup files asks.
@@ -243,8 +244,9 @@ pub fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
                 context.environment.service_prefix
             )));
         }
-        match Installation::of(Path::new(&context.executable)) {
-            Installation::Manual(binary) => {
+        // The settings step removed the install script's receipt; its copy goes like one by hand.
+        match updates::installation(context) {
+            Installation::Script(binary) | Installation::Manual(binary) => {
                 remove_program(&binary)?;
                 Ok(Some(format!("Deleted {}.", binary.display())))
             }

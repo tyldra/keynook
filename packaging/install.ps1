@@ -4,8 +4,10 @@
 #
 # It downloads this release's archive, checks it against the SHA-256 below, puts
 # keynook.exe in %LOCALAPPDATA%\Programs\keynook, or in KEYNOOK_INSTALL_DIR, and
-# adds that folder to your Path, unless KEYNOOK_NO_MODIFY_PATH is set. keynook
-# update updates that copy; keynook uninstall removes it and the Path entry.
+# adds that folder to your Path, unless KEYNOOK_NO_MODIFY_PATH is set. In
+# Keynook's settings folder it leaves a receipt, script-install, with that
+# program's path, so the program knows it may update itself. keynook uninstall
+# removes all three.
 #
 # scripts/install-scripts.sh in tyldra/keynook fills in the version and the
 # checksums; each release has its own copy.
@@ -55,6 +57,16 @@
   }
   # Gone now, unless a keynook.exe still runs from it.
   Remove-Item -LiteralPath (Join-Path $folder 'keynook.old') -Force -ErrorAction SilentlyContinue
+  # Last, so it never names a program that isn't there. Written without a byte-order mark.
+  $settings = if ($env:KEYNOOK_CONFIG_DIR) { $env:KEYNOOK_CONFIG_DIR }
+  elseif ($env:XDG_CONFIG_HOME -and [IO.Path]::IsPathRooted($env:XDG_CONFIG_HOME)) { Join-Path $env:XDG_CONFIG_HOME 'keynook' }
+  else { Join-Path $env:APPDATA 'keynook' }
+  try {
+    New-Item -ItemType Directory -Force -Path $settings | Out-Null
+    [IO.File]::WriteAllText((Join-Path $settings 'script-install'), (Get-Item -LiteralPath $program).FullName + "`n")
+  } catch {
+    Write-Host "Couldn't write $settings\script-install, so Keynook won't update itself at logon."
+  }
   Write-Host "Installed $program."
 
   if (-not $env:KEYNOOK_NO_MODIFY_PATH) {

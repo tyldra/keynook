@@ -24,6 +24,17 @@ pub struct RemoteConfig {
     /// Numbers Keynook reads instead of a built-in default: name to value.
     #[serde(default)]
     pub values: BTreeMap<String, Value>,
+    /// The release that copies which replace themselves may install.
+    pub release: Option<SignedRelease>,
+}
+
+/// A release's archives, named and hashed here so that the signature on this file covers them: a
+/// release page alone, even a tampered one, can't give a copy a new program.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct SignedRelease {
+    pub version: String,
+    /// Each archive's name and SHA-256, in hexadecimal.
+    pub sha256: BTreeMap<String, String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -188,7 +199,7 @@ impl Context {
             homebrew: false,
             now: OffsetDateTime::now_utc(),
         };
-        if let Installation::Homebrew { brew } = Installation::of(executable) {
+        if let Some(brew) = Installation::brew_of(executable) {
             context.homebrew = true;
             if let Some(prefix) = brew.parent().and_then(Path::parent) {
                 context.taps = installed_taps(prefix);
@@ -235,6 +246,16 @@ pub const SIGNATURE_URL: &str =
 /// maintainer (scripts/remote-config.swift).
 pub const PUBLIC_KEY: &str = "jusA1wLM8uN1Z3bAOo5xEKMrNEuS3vtEXqr9LCXBih0=";
 
+/// The key to check with. A debug build takes another from KEYNOOK_TEST_FEED_KEY, for the tests of
+/// updating; a release build has only its own.
+pub fn public_key() -> String {
+    #[cfg(debug_assertions)]
+    if let Ok(key) = std::env::var("KEYNOOK_TEST_FEED_KEY") {
+        return key;
+    }
+    PUBLIC_KEY.into()
+}
+
 /// The file's contents when `signature` (base64 text) is `key`'s signature of exactly these
 /// bytes; none otherwise.
 pub fn verify(data: &[u8], signature: &[u8], key: &str) -> Option<RemoteConfig> {
@@ -251,7 +272,7 @@ pub fn cached(directory: &Path) -> Option<RemoteConfig> {
     let folder = directory.join("remote");
     let data = std::fs::read(folder.join("app.json")).ok()?;
     let signature = std::fs::read(folder.join("app.json.sig")).ok()?;
-    verify(&data, &signature, PUBLIC_KEY)
+    verify(&data, &signature, &public_key())
 }
 
 /// Keeps a verified copy, readable only by its owner.
@@ -323,6 +344,19 @@ mod tests {
         let mut changed = data.clone();
         changed.push(b' ');
         assert!(verify(&changed, &signature, PUBLIC_KEY).is_none());
+    }
+
+    #[test]
+    fn a_release_is_listed_with_its_archives() {
+        let config: RemoteConfig = serde_json::from_str(
+            r#"{"items":[],"release":{"version":"0.10.0","sha256":{"keynook-0.10.0-macos.tar.gz":"ab"}}}"#,
+        )
+        .unwrap();
+        let release = config.release.unwrap();
+        assert_eq!(release.version, "0.10.0");
+        assert_eq!(release.sha256["keynook-0.10.0-macos.tar.gz"], "ab");
+        let without: RemoteConfig = serde_json::from_str(r#"{"items":[]}"#).unwrap();
+        assert!(without.release.is_none());
     }
 
     #[test]

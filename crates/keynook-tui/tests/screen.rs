@@ -887,6 +887,20 @@ fn the_wheel_moves_through_settings() {
 }
 
 #[test]
+fn automatic_updates_say_when_this_copy_has_none() {
+    let f = fixture();
+    let saved = SavedSettings::new();
+    saved.state.borrow_mut().automatic_updates = true;
+    let mut screen = f.settings_screen(&saved);
+    press(&mut screen, &[ch(','), Key::Up, Key::Up, Key::Up]);
+    assert!(text_at(&mut screen, 100, 50).contains("New versions install by themselves"));
+    saved.state.borrow_mut().no_automatic_updates = Some("APT updates this copy.".into());
+    let mut screen = f.settings_screen(&saved);
+    press(&mut screen, &[ch(','), Key::Up, Key::Up, Key::Up]);
+    assert!(text_at(&mut screen, 100, 50).contains("APT updates this copy."));
+}
+
+#[test]
 fn the_accent_colour_changes_at_once_and_shows_its_choices() {
     let f = fixture();
     let saved = SavedSettings::new();

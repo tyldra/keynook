@@ -24,7 +24,9 @@ A file `keynook export` writes holds values in plain text, readable only by
 you, because that is its purpose.
 
 In scope as well: `keynook` showing a message, flag or value from
-`feed/app.json` that isn't signed with the key it carries, and any change
+`feed/app.json` that isn't signed with the key it carries, a copy from the
+install script or by hand installing an archive that file doesn't list, an
+automatic Homebrew update from a formula that doesn't match it, and any change
 Keynook makes outside its own folder (`~/.config/keynook`, or
 `%APPDATA%\keynook` on Windows) other than the marked block in your shell
 startup file and its login item, or one that `keynook uninstall` leaves
@@ -40,6 +42,11 @@ maintainers can push and nobody can move or delete afterwards, with a SHA-256
 checksum and a build provenance attestation. A release archive that
 `gh attestation verify <archive> --repo tyldra/keynook` doesn't accept didn't
 come from this repository; report it.
+
+A maintainer then signs the release's checksums for updates, on their own
+computer and only after checking those attestations
+(`scripts/sign-release.sh`). The private key isn't on GitHub, so a release page
+or workflow alone can't give a copy a new program.
 
 ## Reporting a vulnerability
 
