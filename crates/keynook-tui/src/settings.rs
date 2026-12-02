@@ -215,7 +215,7 @@ impl SettingsRow {
                 if state.open_at_login {
                     "At each login, Keynook gives your keys to the apps you open. It runs once and exits.".into()
                 } else {
-                    "Apps get your keys only after you press p or run keynook publish.".into()
+                    "Apps get your keys only after you run keynook publish.".into()
                 }
             }
             Self::AutomaticUpdates if let Some(reason) = &state.no_automatic_updates => {
