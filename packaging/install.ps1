@@ -33,17 +33,24 @@
     throw "Keynook is already installed, at $($existing.Source). Update it with: keynook update"
   }
 
-  $work = Join-Path ([IO.Path]::GetTempPath()) "keynook-install-$PID"
+  $work = Join-Path ([IO.Path]::GetTempPath()) "keynook-install-$([Guid]::NewGuid())"
   New-Item -ItemType Directory -Force -Path $work | Out-Null
   try {
     $name = "keynook-@VERSION@-$platform.zip"
     $archive = Join-Path $work $name
     Write-Host 'Downloading Keynook @VERSION@...'
     Invoke-WebRequest "@BASE@/$name" -OutFile $archive -UseBasicParsing
-    if ((Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash -ne $expected) {
+    # .NET, not Get-FileHash and Expand-Archive: Windows PowerShell doesn't find its own
+    # modules when PowerShell 7 started the cmd.exe it runs in.
+    $sha256 = [Security.Cryptography.SHA256]::Create()
+    $stream = [IO.File]::OpenRead($archive)
+    try { $actual = -join ($sha256.ComputeHash($stream) | ForEach-Object { $_.ToString('x2') }) }
+    finally { $stream.Dispose(); $sha256.Dispose() }
+    if ($actual -ne $expected) {
       throw "The download doesn't match its checksum, so nothing was installed."
     }
-    Expand-Archive -LiteralPath $archive -DestinationPath $work -Force
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::ExtractToDirectory($archive, $work)
     New-Item -ItemType Directory -Force -Path $folder | Out-Null
     if (Test-Path -LiteralPath $program) {
       # A running program can be renamed but not replaced.
@@ -65,7 +72,7 @@
     New-Item -ItemType Directory -Force -Path $settings | Out-Null
     [IO.File]::WriteAllText((Join-Path $settings 'script-install'), (Get-Item -LiteralPath $program).FullName + "`n")
   } catch {
-    Write-Host "Couldn't write $settings\script-install, so Keynook won't update itself at logon."
+    Write-Host "Couldn't write $settings\script-install, so Keynook won't update itself."
   }
   Write-Host "Installed $program."
 

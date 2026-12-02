@@ -85,7 +85,7 @@ main() {
   fi
   program=$(CDPATH='' cd -- "$folder" && pwd -P)/keynook
   (umask 077 && mkdir -p "$settings" && printf '%s\n' "$program" >"$settings/script-install") ||
-    say "Couldn't write $settings/script-install, so Keynook won't update itself at login."
+    say "Couldn't write $settings/script-install, so Keynook won't update itself."
   say "Installed $folder/keynook."
   case ":$PATH:" in
     *":$folder:"*) say "Run keynook to finish: it offers to connect your terminals and apps." ;;
