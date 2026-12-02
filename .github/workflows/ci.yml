@@ -38,9 +38,6 @@ jobs:
     name: Detect changes
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read # who wrote the commits
     defaults:
       run:
         # pipefail: a failing scope script must fail the job, never leave the
@@ -55,27 +52,7 @@ jobs:
       shell: ${{ steps.scope.outputs.shell }}
       workflows: ${{ steps.scope.outputs.workflows }}
       tests: ${{ steps.scope.outputs.tests }}
-      mac: ${{ steps.mac.outputs.runner || 'xcode-27' }}
     steps:
-      # The maintainer's Mac takes the macOS job when the run and every commit in
-      # it are the maintainer's alone and that Mac said it was free in the last
-      # few minutes (MAC_RUNNER). Any other run, a re-run, and a Mac that is busy,
-      # asleep or on battery use GitHub's. The Mac checks the same again.
-      - name: Choose the Mac
-        id: mac
-        if: >-
-          github.run_attempt == 1 && github.actor == 'yogeshprasad098' && github.triggering_actor == 'yogeshprasad098'
-          && github.event_name == 'pull_request' && github.event.pull_request.user.login == 'yogeshprasad098'
-          && github.event.pull_request.head.repo.full_name == github.repository
-        env:
-          GH_TOKEN: ${{ github.token }}
-          FREE_AT: ${{ vars.MAC_RUNNER }}
-          NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          [[ $FREE_AT =~ ^[0-9]+$ ]] && [ $(($(date +%s) - FREE_AT)) -lt 420 ] || exit 0
-          others=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/commits" | jq -s '[add[] | select(.author.login != "yogeshprasad098" or (.commit.message | test("co-authored-by:"; "i")))] | length')
-          [ "$others" = 0 ] || exit 0
-          echo "runner=tyldra-mac" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # A pull request checks out its merge commit; its first parent is
@@ -220,14 +197,12 @@ jobs:
   macos:
     # The tests on macOS, with the one against the real login Keychain, and
     # the universal release archive. Only for changes to macOS code, on main
-    # and weekly: everything else was linted for macOS on Linux. On the
-    # maintainer's own Mac it leaves out what uses the real Keychain or a real
-    # setup and uninstall; main, the weekly run and releases test those on GitHub's.
+    # and weekly: everything else was linted for macOS on Linux.
     name: macOS
     needs: changes
     if: needs.changes.outputs.macos == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.code == 'true')
-    # macOS 27 with Xcode 27.
-    runs-on: ${{ github.run_attempt == 1 && needs.changes.outputs.mac || 'xcode-27' }}
+    # macOS 27 with Xcode 27 (public preview image).
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -239,67 +214,25 @@ jobs:
       # Compiled dependencies, keyed on the lockfile and the toolchain. Only main
       # saves them; pull requests restore main's.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: runner.environment == 'github-hosted'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
-      # The maintainer's Mac keeps its build folder between runs instead; Cargo
-      # never deletes from it, so past 20 GB it starts over.
-      - name: Keep the build on this Mac
-        if: runner.environment == 'self-hosted'
-        run: |
-          dir="$HOME/Library/Caches/mac-runner/$RUNNER_NAME/keynook"
-          if [ -d "$dir" ] && [ "$(du -sk "$dir" | cut -f1)" -gt 20971520 ]; then rm -rf "$dir"; fi
-          echo "CARGO_TARGET_DIR=$dir" >> "$GITHUB_ENV"
       - name: Test
         env:
-          KEYNOOK_STORE_TESTS: ${{ runner.environment == 'github-hosted' && '1' || '' }}
+          KEYNOOK_STORE_TESTS: "1"
         run: ./scripts/check.sh --all test
       - name: Install tmux
-        if: runner.environment == 'github-hosted'
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew install --quiet tmux
       # The universal release archive, unpacked and used end to end, setup and
       # uninstall included: the runner is thrown away afterwards.
       - name: Test the release archive end to end
-        if: runner.environment == 'github-hosted'
         env:
           KEYNOOK_E2E_REAL: "1"
         run: |
           archive=$(./scripts/package.sh "$RUNNER_TEMP/dist")
           scripts/e2e-test.sh "$archive"
           scripts/e2e-install-script.sh "$archive"
-      # install.sh, in a temporary home folder.
-      - name: Test install.sh
-        if: runner.environment == 'self-hosted'
-        run: |
-          archive=$(./scripts/package.sh "$RUNNER_TEMP/dist")
-          scripts/e2e-install-script.sh "$archive"
-
-  mac-watch:
-    # A Mac that fell asleep after saying it was free leaves its job queued.
-    # mac-fallback.yml then moves the job to GitHub's Mac.
-    name: Watch for the Mac
-    needs: changes
-    if: needs.changes.outputs.mac == 'tyldra-mac' && github.run_attempt == 1
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      actions: write # start mac-fallback.yml
-    steps:
-      - name: Wait until the Mac has its job
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.run_id }}
-          BRANCH: ${{ github.event.repository.default_branch }}
-        run: |
-          for _ in $(seq 9); do
-            sleep 5
-            waiting=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.status == "queued" and (.labels | index("tyldra-mac")))] | length')
-            [ "$waiting" -gt 0 ] || exit 0
-          done
-          gh workflow run mac-fallback.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" -f run="$RUN_ID"
 
   windows:
     # The tests on Windows, with the one against the real Credential Manager.
@@ -351,20 +284,16 @@ jobs:
   formula:
     # brew style and audit on the formula, as the tap's CI runs them. Its own job,
     # so it runs beside the Rust jobs instead of after them. It needs Homebrew, not
-    # a Mac (the tap checks formulas on Linux too).
+    # Xcode; the image matches the release workflow's formula check.
     name: Homebrew formula
     needs: changes
     if: needs.changes.outputs.formula == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: xcode-27
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Set up Homebrew
-        uses: Homebrew/actions/setup-homebrew@61b401267256bb9c047d6d1481b176d5772a0ba7 # 2026.11.23.1
-        with:
-          token: ${{ github.token }}
       # check-formula.sh checks with the newest Homebrew, as the tap's CI does.
       # Updating first lets the gem cache key follow Homebrew's Gemfile.lock.
       - name: Update Homebrew
