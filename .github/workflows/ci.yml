@@ -47,6 +47,7 @@ jobs:
       code: ${{ steps.scope.outputs.code }}
       macos: ${{ steps.scope.outputs.macos }}
       windows: ${{ steps.scope.outputs.windows }}
+      installers: ${{ steps.scope.outputs.installers }}
       formula: ${{ steps.scope.outputs.formula }}
       shell: ${{ steps.scope.outputs.shell }}
       workflows: ${{ steps.scope.outputs.workflows }}
@@ -175,7 +176,23 @@ jobs:
           KEYNOOK_E2E_REAL: "1"
         run: |
           archive=$(./scripts/package.sh "$RUNNER_TEMP/dist")
+          echo "ARCHIVE=$archive" >> "$GITHUB_ENV"
           xvfb-run -a scripts/with-test-keyring.sh scripts/e2e-test.sh "$archive"
+      # How people install it: install.sh, and the .deb, .rpm, .apk and
+      # .pkg.tar.zst, each installed, updated and uninstalled in containers of
+      # the distributions that use it. Only for changes to those.
+      - name: Test install.sh and the Linux packages
+        if: github.event_name != 'pull_request' || needs.changes.outputs.installers == 'true'
+        run: |
+          ./scripts/e2e-install-script.sh "$ARCHIVE"
+          NFPM=$(./scripts/nfpm.sh "$RUNNER_TEMP/nfpm")
+          export NFPM
+          ./scripts/linux-packages.sh "$ARCHIVE" "$RUNNER_TEMP/packages" > "$RUNNER_TEMP/packages.txt"
+          ./scripts/linux-packages.sh "$ARCHIVE" "$RUNNER_TEMP/newer" 99.0.0 > "$RUNNER_TEMP/newer.txt"
+          paste "$RUNNER_TEMP/packages.txt" "$RUNNER_TEMP/newer.txt" > "$RUNNER_TEMP/pairs.txt"
+          while read -r package newer; do
+            ./scripts/package-test.sh "$package" "$newer" < /dev/null
+          done < "$RUNNER_TEMP/pairs.txt"
 
   macos:
     # The tests on macOS, with the one against the real login Keychain, and
@@ -212,14 +229,17 @@ jobs:
       - name: Test the release archive end to end
         env:
           KEYNOOK_E2E_REAL: "1"
-        run: scripts/e2e-test.sh "$(./scripts/package.sh "$RUNNER_TEMP/dist")"
+        run: |
+          archive=$(./scripts/package.sh "$RUNNER_TEMP/dist")
+          scripts/e2e-test.sh "$archive"
+          scripts/e2e-install-script.sh "$archive"
 
   windows:
     # The tests on Windows, with the one against the real Credential Manager.
-    # Only for changes to Windows code, on main and weekly.
+    # Only for changes to Windows code or the installers, on main and weekly.
     name: Windows
     needs: changes
-    if: needs.changes.outputs.windows == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.code == 'true')
+    if: needs.changes.outputs.windows == 'true' || needs.changes.outputs.installers == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.code == 'true')
     runs-on: windows-2025
     timeout-minutes: 30
     defaults:
@@ -248,7 +268,18 @@ jobs:
       - name: Test the release archive end to end
         env:
           KEYNOOK_E2E_REAL: "1"
-        run: scripts/e2e-test.sh "$(./scripts/package.sh "$RUNNER_TEMP/dist")"
+        run: |
+          archive=$(./scripts/package.sh "$RUNNER_TEMP/dist")
+          echo "ARCHIVE=$(cygpath -w "$archive")" >> "$GITHUB_ENV"
+          scripts/e2e-test.sh "$archive"
+      # How people install it: Scoop and install.ps1, then keynook update and
+      # keynook uninstall. Only for changes to those.
+      - name: Test Scoop and install.ps1
+        if: github.event_name != 'pull_request' || needs.changes.outputs.installers == 'true'
+        shell: pwsh
+        env:
+          KEYNOOK_E2E_REAL: "1"
+        run: ./scripts/e2e-installers.ps1 -Archive $env:ARCHIVE
 
   formula:
     # brew style and audit on the formula, as the tap's CI runs them. Its own job,

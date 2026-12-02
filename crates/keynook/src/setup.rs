@@ -276,9 +276,10 @@ impl Setup {
 /// Remove everything Keynook added or changed, your keys included, and Keynook.
 ///
 /// Deletes your keys from the secret store and from apps, Keynook's line in your shell startup
-/// file, the login item, its settings and log, and the keynook program (with brew uninstall when
-/// Homebrew installed it). Deleted keys can't be brought back: keynook export keys.env saves them
-/// first.
+/// file, the login item, its settings and log, and the keynook program, with the package manager
+/// that installed it (Homebrew, Scoop, APT, DNF, APK or pacman), along with its tap, bucket or
+/// repository when nothing else installed needs it. Deleted keys can't be brought back: keynook
+/// export keys.env saves them first.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct Uninstall {
@@ -372,9 +373,11 @@ enum Switch {
 
 /// Install the newest Keynook, or turn automatic updates on or off.
 ///
-/// Installed with Homebrew, Keynook updates with brew upgrade keynook. A copy installed by hand is
-/// replaced once the download matches its published checksum and its version (and, on macOS, its
-/// code signature).
+/// Keynook updates with the package manager that installed it: brew upgrade, scoop update, or
+/// APT, DNF or APK, which ask for your password (so the login item leaves them to keynook update
+/// and your system's updates). Arch updates all its packages together, with pacman -Syu. Scoop
+/// updates once this keynook has ended. A copy installed by hand or by the install script is replaced once the download matches its published checksum
+/// and its version (and, on macOS, its code signature).
 ///
 /// Keynook looks for a new version at most once an hour, in the background, and says so after a
 /// command you type in a terminal, never in a script. The login item installs new versions at each

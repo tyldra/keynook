@@ -82,10 +82,11 @@ jobs:
               MAINTAINERS | MAINTAINERS.md | CODEOWNERS | docs/CODEOWNERS) return 0 ;;
               AGENTS.md | */AGENTS.md) return 0 ;;
               scripts/check.sh | scripts/ci-scope.*) return 0 ;;
-              # The script people run to build and install Keynook, and the
-              # scripts that build, sign and describe a release and its formula.
-              scripts/install.sh) return 0 ;;
+              # The scripts people run to install Keynook, and the scripts that
+              # build, sign and describe a release, its packages and manifests.
+              packaging/* | scripts/install.sh | scripts/install-scripts.sh) return 0 ;;
               scripts/package.sh | scripts/formula.sh | scripts/check-formula.sh) return 0 ;;
+              scripts/linux-packages.sh | scripts/nfpm.sh | scripts/scoop-manifest.sh) return 0 ;;
               scripts/version.sh | scripts/release-notes.sh | scripts/credits.sh) return 0 ;;
             esac
             return 1

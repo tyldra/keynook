@@ -12,8 +12,12 @@ Windows) and hands them to shells, apps and single commands.
 
 Stack: Rust, edition 2024, a Cargo workspace of three crates: `keynook-core`,
 `keynook-tui` (crossterm) and the `keynook` binary (clap). The toolchain is
-pinned in `rust-toolchain.toml`. Releases ship macOS 15 or later only so far;
-the Linux and Windows code compiles and is linted, but isn't released yet.
+pinned in `rust-toolchain.toml`. Releases ship for macOS 15 or later,
+Linux and Windows (each x86_64 and Arm).
+
+Profile: public, collaboration on, a CLI for macOS, Linux and Windows. Release
+channels: install.sh and install.ps1 on each release, Homebrew, Scoop, Tyldra's
+APT, DNF, APK and pacman repositories, and the plain archives.
 
 ## Skills
 
@@ -41,6 +45,9 @@ your own setup, not this table. Human contributors do not need them.
 | What CI will run for your branch | `./scripts/ci-scope.sh areas origin/main` |
 | Check that a version's changelog entries credit everyone who did real work: authors, reporters, co-authors, earlier pull requests | `./scripts/credits.sh <version>` |
 | Build the release archive locally | `./scripts/package.sh "$(mktemp -d)"` |
+| Build the Linux packages from a Linux archive, then install, update and uninstall each in its distributions' containers (needs nfpm and Docker; run on Linux) | `./scripts/linux-packages.sh <archive> <dir>`, again with another folder and `99.0.0`, then `./scripts/package-test.sh <package> <newer package>` |
+| Test install.sh with a macOS or Linux archive, in a temporary home folder | `./scripts/e2e-install-script.sh <archive>` |
+| Print the Homebrew formula or Scoop manifest, or write the install scripts, for a release | `./scripts/formula.sh`, `./scripts/scoop-manifest.sh`, `./scripts/install-scripts.sh` |
 | Test a release archive end to end, every command against the real store under a throwaway prefix | `./scripts/e2e-test.sh <archive>`; on Linux inside `scripts/with-test-keyring.sh`. Its setup-and-uninstall part runs only with `CI=true KEYNOOK_E2E_REAL=1`: never set those on a real machine |
 | Run the tool against scratch data | `KEYNOOK_CONFIG_DIR="$(mktemp -d)" KEYNOOK_SERVICE_PREFIX=keynook-dev cargo run -q -p keynook -- <command>` |
 
@@ -75,7 +82,8 @@ Run `./scripts/check.sh` once before saying the work is done.
   `gh release create`, `gh secret`, `gh api -X POST|PUT|PATCH|DELETE`),
   unless the user asks.
 - Commands that create tags or publish anything, including running the
-  Release workflow by hand.
+  Release workflow by hand, and `scripts/e2e-installers.ps1` outside a CI
+  runner.
 - Edits to the files CONTRIBUTING lists under "Files only maintainers change",
   unless you work as the maintainer: the `protected-files` check fails them.
 

@@ -3,7 +3,8 @@
 # "changes" job runs it; run it yourself to see what CI will run for a branch:
 #
 #   scripts/ci-scope.sh areas <base> [head]   the jobs it needs, as GITHUB_OUTPUT lines:
-#                                             full, code, macos, windows, formula, shell, workflows
+#                                             full, code, macos, windows, installers,
+#                                             formula, shell, workflows
 #   scripts/ci-scope.sh tests <base> [head]   the tests it reaches, as one line:
 #                                             tests=all, tests=none or tests=<name>...
 #   scripts/ci-scope.sh classify <path>...    the areas for paths, without git
@@ -28,7 +29,7 @@ is_full() {
 # Source code and what builds it: format, lint, build and test.
 is_code() {
   case $1 in crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | scripts/lint-platforms.sh | scripts/with-test-keyring.sh | scripts/package.sh | scripts/e2e-test.sh | scripts/e2e-ui-windows.py) return 0 ;; esac
-  return 1
+  is_installers "$1"
 }
 # Code that runs only on macOS or only on Windows, so that system's job starts
 # for it. Besides these paths, a source file counts when it has code for that
@@ -36,6 +37,7 @@ is_code() {
 is_macos() {
   case $1 in
     */macos.rs | crates/keynook-core/tests/store.rs | scripts/package.sh | scripts/e2e-test.sh | .github/actions/select-xcode/*) return 0 ;;
+    packaging/install.sh | scripts/install-scripts.sh | scripts/e2e-install-script.sh) return 0 ;;
     Cargo.toml | Cargo.lock | rust-toolchain.toml | crates/*/Cargo.toml) return 0 ;;
     crates/*.rs) has_cfg "$1" 'target_os = "macos"|cfg\((not\()?unix' ;;
     *) return 1 ;;
@@ -46,6 +48,16 @@ is_windows() {
     */windows.rs | *.ps1 | crates/keynook-core/tests/store.rs | scripts/package.sh | scripts/e2e-test.sh | scripts/e2e-ui-windows.py) return 0 ;;
     Cargo.toml | Cargo.lock | rust-toolchain.toml | crates/*/Cargo.toml) return 0 ;;
     crates/*.rs) has_cfg "$1" 'cfg\((not\()?windows|target_os = "windows"|cfg\(not\(unix' ;;
+    *) return 1 ;;
+  esac
+}
+# How keynook installs, updates and uninstalls: the Linux packages, the install
+# scripts and Scoop, tested on Linux and Windows.
+is_installers() {
+  case $1 in
+    packaging/* | scripts/nfpm.sh | scripts/linux-packages.sh | scripts/package-test.sh) return 0 ;;
+    scripts/install-scripts.sh | scripts/e2e-install-script.sh | scripts/e2e-installers.ps1 | scripts/scoop-manifest.sh) return 0 ;;
+    crates/keynook-core/src/updates.rs | crates/keynook/src/installers.rs | crates/keynook/src/lifecycle.rs) return 0 ;;
     *) return 1 ;;
   esac
 }
@@ -85,13 +97,14 @@ is_docs() {
 }
 
 classify() {
-  local full=false code=false macos=false windows=false formula=false shell=false workflows=false file known
+  local full=false code=false macos=false windows=false installers=false formula=false shell=false workflows=false file known
   for file in "$@"; do
     known=false
     if is_full "$file"; then full=true known=true; fi
     if is_code "$file" || is_test_global "$file"; then code=true known=true; fi
     if is_macos "$file"; then macos=true known=true; fi
     if is_windows "$file"; then windows=true known=true; fi
+    if is_installers "$file"; then installers=true known=true; fi
     if is_formula "$file"; then formula=true known=true; fi
     if is_shell "$file"; then shell=true known=true; fi
     if is_workflow "$file"; then workflows=true known=true; fi
@@ -100,9 +113,9 @@ classify() {
       full=true
     fi
   done
-  if [ "$full" = true ]; then code=true macos=true windows=true formula=true shell=true workflows=true; fi
-  printf 'full=%s\ncode=%s\nmacos=%s\nwindows=%s\nformula=%s\nshell=%s\nworkflows=%s\n' \
-    "$full" "$code" "$macos" "$windows" "$formula" "$shell" "$workflows"
+  if [ "$full" = true ]; then code=true macos=true windows=true installers=true formula=true shell=true workflows=true; fi
+  printf 'full=%s\ncode=%s\nmacos=%s\nwindows=%s\ninstallers=%s\nformula=%s\nshell=%s\nworkflows=%s\n' \
+    "$full" "$code" "$macos" "$windows" "$installers" "$formula" "$shell" "$workflows"
 }
 
 # affected_tests <file>...: the tests that changed code files reach. The whole
