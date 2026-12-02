@@ -91,10 +91,10 @@ impl Publish {
             }
         }
         // The login item runs publish --quiet at each login: also the moment to look for a new
-        // version, and to install it when automatic updates are on.
+        // version, and to install it when automatic updates are on, as after a command.
         if self.quiet
             && !updates::is_disabled()
-            && let Err(error) = updates::check_now(true)
+            && let Err(error) = updates::check_now()
         {
             terminal::warn(&error.message);
         }
@@ -374,21 +374,23 @@ enum Switch {
 /// Install the newest Keynook, or turn automatic updates on or off.
 ///
 /// Keynook updates with the package manager that installed it: brew upgrade, scoop update, or
-/// APT, DNF or APK, which ask for your password (so the login item leaves them to keynook update
-/// and your system's updates). Arch updates all its packages together, with pacman -Syu. Scoop
-/// updates once this keynook has ended. A copy installed by hand or by the install script is replaced once the download matches its published checksum
-/// and its version (and, on macOS, its code signature).
+/// APT, DNF or APK, which ask for your password. Arch updates all its packages together, with
+/// pacman -Syu. Scoop updates once this keynook has ended. A copy from the install script or by
+/// hand is replaced once the download matches the checksum in a file the maintainers signed, and
+/// its version (and, on macOS, its code signature).
 ///
 /// Keynook looks for a new version at most once an hour, in the background, and says so after a
-/// command you type in a terminal, never in a script. The login item installs new versions at each
-/// login unless you turn that off with --auto off. KEYNOOK_NO_UPDATE_CHECK=1 turns checking off.
+/// command you type in a terminal, never in a script; a package manager's copy hears of it a day
+/// after it came out, or, from Homebrew or Scoop, when the tap or bucket has it. A copy from
+/// Homebrew or the install script installs new versions by itself, during that check and at login, unless you turn that off with --auto off.
+/// KEYNOOK_NO_UPDATE_CHECK=1 turns checking off.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct Update {
     /// Only say whether a newer version is out.
     #[arg(long)]
     check: bool,
-    /// Install new versions at each login: on or off.
+    /// Install new versions by itself: on or off.
     #[arg(long, value_enum)]
     auto: Option<Switch>,
 }
@@ -406,33 +408,32 @@ impl Update {
                 terminal::say(
                     "Automatic updates off. Keynook still tells you when a new version is out.",
                 );
-            } else if context.platform.login_item.status() != AgentStatus::NotInstalled {
-                terminal::say(
-                    "Automatic updates on: the login item installs new versions at each login.",
-                );
+            } else if let Some(reason) = updates::installation(&context).no_automatic_updates() {
+                terminal::say(&format!(
+                    "Automatic updates on, but not for this copy. {reason} Keynook tells you when a new version is out."
+                ));
             } else {
-                terminal::say(
-                    "Automatic updates on. They run from the login item, which isn't installed: keynook agent install",
-                );
+                terminal::say("Automatic updates on: Keynook installs new versions by itself.");
             }
             return Ok(());
         }
         let release = updates::latest()?;
-        state.checked = Some(OffsetDateTime::now_utc());
-        state.latest = Some(release.version.clone());
+        state.record(&release, OffsetDateTime::now_utc());
         let _ = store.save(&state);
+        let installation = updates::installation(&context);
         if !is_newer(&release.version, VERSION) {
             terminal::say(&format!("Keynook {VERSION} is the newest version."));
             return Ok(());
         }
         if self.check {
             terminal::say(&format!(
-                "Keynook {} is out; you have {VERSION}. Run: keynook update",
-                release.version
+                "Keynook {} is out; you have {VERSION}. {}",
+                release.version,
+                installation.how_to_update()
             ));
             return Ok(());
         }
-        updates::install_release(&release, &context.executable, false)?;
+        updates::install_release(&release, &context)?;
         Ok(())
     }
 }

@@ -88,6 +88,7 @@ jobs:
               scripts/package.sh | scripts/formula.sh | scripts/check-formula.sh) return 0 ;;
               scripts/linux-packages.sh | scripts/nfpm.sh | scripts/scoop-manifest.sh) return 0 ;;
               scripts/version.sh | scripts/release-notes.sh | scripts/credits.sh) return 0 ;;
+              scripts/sign-release.sh | scripts/remote-config.swift | feed/*) return 0 ;;
             esac
             return 1
           }

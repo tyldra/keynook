@@ -930,6 +930,7 @@ dependencies = [
  "base64",
  "clap",
  "clap_complete",
+ "ed25519-dalek",
  "keynook-core",
  "keynook-tui",
  "libc",

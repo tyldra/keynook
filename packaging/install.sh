@@ -4,8 +4,10 @@
 #   curl -fsSL https://github.com/tyldra/keynook/releases/latest/download/install.sh | sh
 #
 # It downloads this release's archive, checks it against the SHA-256 below, and
-# puts keynook in ~/.local/bin, or in KEYNOOK_INSTALL_DIR. It changes nothing
-# else. keynook update updates that copy and keynook uninstall removes it.
+# puts keynook in ~/.local/bin, or in KEYNOOK_INSTALL_DIR. In Keynook's settings
+# folder it leaves a receipt, script-install, with that program's path, so the
+# program knows it may update itself. It changes nothing else. keynook uninstall
+# removes both.
 #
 # scripts/install-scripts.sh in tyldra/keynook fills in the version and the
 # checksums; each release has its own copy.
@@ -71,6 +73,19 @@ main() {
   cp "$work/keynook" "$folder/.keynook-install-$$"
   chmod 755 "$folder/.keynook-install-$$"
   mv -f "$folder/.keynook-install-$$" "$folder/keynook"
+  # Last, so it never names a program that isn't there.
+  if [ -n "${KEYNOOK_CONFIG_DIR:-}" ]; then
+    settings=$KEYNOOK_CONFIG_DIR
+  else
+    # As Keynook reads it: a relative XDG_CONFIG_HOME doesn't count.
+    case ${XDG_CONFIG_HOME:-} in
+      /*) settings=$XDG_CONFIG_HOME/keynook ;;
+      *) settings=$HOME/.config/keynook ;;
+    esac
+  fi
+  program=$(CDPATH='' cd -- "$folder" && pwd -P)/keynook
+  (umask 077 && mkdir -p "$settings" && printf '%s\n' "$program" >"$settings/script-install") ||
+    say "Couldn't write $settings/script-install, so Keynook won't update itself."
   say "Installed $folder/keynook."
   case ":$PATH:" in
     *":$folder:"*) say "Run keynook to finish: it offers to connect your terminals and apps." ;;

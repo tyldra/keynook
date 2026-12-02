@@ -9,8 +9,10 @@ pub struct SettingsState {
     pub shell_file: String,
     /// The login item is installed: apps opened after login get the keys.
     pub open_at_login: bool,
-    /// The login item installs new versions at each login.
+    /// A copy that can installs new versions by itself.
     pub automatic_updates: bool,
+    /// Why this copy doesn't update by itself; none when it can.
+    pub no_automatic_updates: Option<String>,
     pub clipboard_seconds: u32,
     /// The shell running keynook loads the shell integration.
     pub shell_ready: bool,
@@ -34,6 +36,7 @@ impl SettingsState {
             shell_file: "~/.zshrc".into(),
             open_at_login: false,
             automatic_updates: true,
+            no_automatic_updates: None,
             clipboard_seconds: 45,
             shell_ready: false,
             version: version.into(),
@@ -202,8 +205,11 @@ impl SettingsRow {
                 ),
                 (false, false) => format!("Terminals don't get your keys. On adds one marked line to {file}."),
             },
+            Self::OpenAtLogin if !state.gives_apps && state.no_automatic_updates.is_some() => {
+                "At each logon, Keynook looks for a new version. Apps don't get keys on Windows.".into()
+            }
             Self::OpenAtLogin if !state.gives_apps => {
-                "At each logon, Keynook installs new versions when automatic updates are on. Apps don't get keys on Windows.".into()
+                "At each logon, Keynook also installs a new version when automatic updates are on. Apps don't get keys on Windows.".into()
             }
             Self::OpenAtLogin => {
                 if state.open_at_login {
@@ -212,11 +218,13 @@ impl SettingsRow {
                     "Apps get your keys only after you press p or run keynook publish.".into()
                 }
             }
-            Self::AutomaticUpdates => match (state.automatic_updates, state.open_at_login) {
-                (true, true) => "New versions install at each login.".into(),
-                (true, false) => format!("New versions install at login once {} is on.", Self::OpenAtLogin.title(state)),
-                (false, _) => "Keynook tells you when a new version is out.".into(),
-            },
+            Self::AutomaticUpdates if let Some(reason) = &state.no_automatic_updates => {
+                format!("{reason} Keynook tells you when a new version is out.")
+            }
+            Self::AutomaticUpdates if state.automatic_updates => {
+                "New versions install by themselves, and Keynook says so.".into()
+            }
+            Self::AutomaticUpdates => "Keynook tells you when a new version is out.".into(),
             Self::Clipboard => format!("A copied value leaves the clipboard after {} seconds.", state.clipboard_seconds),
             Self::Profile => match &state.profile {
                 Some(profile) if state.gives_apps => format!(

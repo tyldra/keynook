@@ -5,8 +5,9 @@
 #   ./scripts/linux-packages.sh <keynook-<version>-linux-<arch>.tar.gz> <out-dir> [version]
 #
 # Writes keynook-<version>-linux-<arch>.deb, .rpm, .apk and .pkg.tar.zst, each
-# with its .sha256, and prints their paths. A version replaces the archive's,
-# for scripts/package-test.sh, which updates to it. The archive's binary runs
+# with its .sha256, and prints their paths. With a version, the packages hold a
+# stand-in that only says that version, for scripts/package-test.sh, which
+# updates to it. The archive's binary runs
 # here to write its shell completions, so build each architecture on its own
 # system. nfpm comes from PATH, or NFPM.
 set -euo pipefail
@@ -36,6 +37,9 @@ tar -xzf "$archive" -C "$stage" keynook LICENSE
 "$stage/keynook" completions bash >"$stage/keynook.bash"
 "$stage/keynook" completions zsh >"$stage/_keynook"
 "$stage/keynook" completions fish >"$stage/keynook.fish"
+if [[ $# -eq 3 ]]; then
+  printf '#!/bin/sh\necho %s\n' "$version" >"$stage/keynook"
+fi
 
 for packager in deb rpm apk archlinux; do
   case $packager in

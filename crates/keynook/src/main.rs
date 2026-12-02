@@ -214,7 +214,7 @@ impl Command {
                 Ok(())
             }
             Self::Clipboard(c) => c.run(),
-            Self::CheckUpdates => updates::check_now(false).map_err(Failure::from),
+            Self::CheckUpdates => updates::check_now().map_err(Failure::from),
         }
     }
 
@@ -243,6 +243,8 @@ fn main() {
         return;
     }
     let command = cli.command.unwrap_or(Command::Ui(ui::Ui::default()));
+    #[cfg(windows)]
+    updates::remove_replaced_program();
     let uninstalling = matches!(command, Command::Uninstall(_));
     if !uninstalling && !matches!(command, Command::Clipboard(_)) {
         // After an upgrade, new terminals load this version's shell code.

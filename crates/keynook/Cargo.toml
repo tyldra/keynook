@@ -28,6 +28,8 @@ libc = "0.2"
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 
 [dev-dependencies]
+base64 = { version = "0.23", default-features = false, features = ["std"] }
+ed25519-dalek = "3"
 tempfile = "3"
 
 [lints]

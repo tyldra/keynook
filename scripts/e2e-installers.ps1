@@ -4,8 +4,11 @@ runner: it serves the archive over HTTP, then
   - installs it with Scoop from a bucket holding scripts/scoop-manifest.sh's
     manifest, offers a newer version there, and runs keynook update and then
     keynook uninstall;
-  - installs it with install.ps1 (scripts/install-scripts.sh) in Windows
-    PowerShell, as the README says, and runs keynook uninstall.
+  - installs it with install.ps1 (scripts/install-scripts.sh), with the README's
+    command in Windows PowerShell and in cmd.exe, checks its receipt, offers it a
+    newer release that isn't signed for updates, which it must refuse
+    (crates/keynook/tests/update.rs has the updates that succeed), and runs
+    keynook uninstall.
 Both hand their work to a PowerShell that waits for keynook to end, so the test
 waits for that to finish and checks that nothing is left: the program, Scoop's
 shim, cached download and bucket, the program's folder and its Path entry.
@@ -55,12 +58,28 @@ $version = $Matches[1]
 $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
 function Unix([string] $path) { $path -replace '\\', '/' }
 
+# keynook asks GitHub through curl which release is newest. Windows looks for
+# curl.exe beside the program first, so a stand-in there answers.
+$newer = '99.0.0'
+function Add-StandInCurl([string] $folder) {
+  $arch = if ($name -match 'aarch64') { 'aarch64' } else { 'x86_64' }
+  @{
+    tag_name = "v$newer"
+    items = @()
+    assets = @(@{ name = "keynook-$newer-windows-$arch.zip"; browser_download_url = 'https://github.com/a' })
+  } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $folder 'feed.json') -Encoding utf8NoBOM
+  $source = 'class P { static int Main() { System.Console.Write(System.IO.File.ReadAllText(System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "feed.json"))); return 0; } }'
+  $file = Join-Path $env:RUNNER_TEMP 'curl.cs'
+  Set-Content -LiteralPath $file -Value $source
+  # Windows PowerShell's Add-Type writes programs; PowerShell 7's doesn't.
+  powershell.exe -NoProfile -Command "Add-Type -Path '$file' -OutputAssembly '$(Join-Path $folder 'curl.exe')' -OutputType ConsoleApplication"
+}
+
 # The archive over HTTP, as GitHub serves a release's. The manifest and the
 # script name both architectures, so both names serve this one; each picks this
 # machine's. The newer version is the same program under another name.
 $serve = Join-Path $env:RUNNER_TEMP 'installers-serve'
 New-Item -ItemType Directory -Force $serve | Out-Null
-$newer = '99.0.0'
 foreach ($arch in 'x86_64', 'aarch64') {
   foreach ($v in $version, $newer) { Copy-Item -LiteralPath $archive (Join-Path $serve "keynook-$v-windows-$arch.zip") }
 }
@@ -100,24 +119,9 @@ try {
   if ($installed -ne $version) { Fail "Scoop's keynook says $installed, not $version" }
   Ok "Scoop installs keynook $version"
 
-  # keynook asks GitHub through curl which release is newest. Windows looks for
-  # curl.exe beside the program first, so a stand-in there answers.
   Publish-Manifest $newer
   $current = Join-Path $scoopRoot 'apps\keynook\current'
-  $arch = if ($name -match 'aarch64') { 'aarch64' } else { 'x86_64' }
-  $asset = "keynook-$newer-windows-$arch.zip"
-  @{
-    tag_name = "v$newer"
-    assets = @(
-      @{ name = $asset; browser_download_url = 'https://github.com/a' }
-      @{ name = "$asset.sha256"; browser_download_url = 'https://github.com/b' }
-    )
-  } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $current 'feed.json') -Encoding utf8NoBOM
-  $source = 'class P { static int Main() { System.Console.Write(System.IO.File.ReadAllText(System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "feed.json"))); return 0; } }'
-  $standIn = Join-Path $env:RUNNER_TEMP 'curl.cs'
-  Set-Content -LiteralPath $standIn -Value $source
-  # Windows PowerShell's Add-Type writes programs; PowerShell 7's doesn't.
-  powershell.exe -NoProfile -Command "Add-Type -Path '$standIn' -OutputAssembly '$(Join-Path $current 'curl.exe')' -OutputType ConsoleApplication"
+  Add-StandInCurl $current
   Remove-Item -LiteralPath $afterExitLog -ErrorAction SilentlyContinue
   & $shim update
   Wait-Until { Test-Finished } 'scoop update after keynook update'
@@ -150,14 +154,22 @@ try {
   $program = Join-Path $folder 'keynook.exe'
   function Get-UserPath { (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames') -split ';' }
   # The README's command, with this server's address.
-  function Invoke-Script([string] $which) {
+  function Invoke-Script([string] $which, [switch] $fromCmd) {
     $PSNativeCommandUseErrorActionPreference = $false
-    powershell.exe -ExecutionPolicy Bypass -c "irm $base/$which/install.ps1 | iex" 2>&1 | Out-Host
+    if ($fromCmd) {
+      # cmd.exe reads a batch file's line as it reads a typed one.
+      $batch = Join-Path $env:RUNNER_TEMP 'install.cmd'
+      Set-Content -LiteralPath $batch -Value "@powershell -ExecutionPolicy Bypass -c `"irm $base/$which/install.ps1 | iex`""
+      cmd.exe /d /c $batch 2>&1 | Out-Host
+    } else {
+      powershell.exe -ExecutionPolicy Bypass -c "irm $base/$which/install.ps1 | iex" 2>&1 | Out-Host
+    }
     $script:scriptExit = $LASTEXITCODE
   }
+  $receipt = Join-Path $env:APPDATA 'keynook\script-install'
   $pathBefore = (Get-UserPath) -join ';'
   Invoke-Script 'script-wrong'
-  if ($scriptExit -eq 0 -or (Test-Path $folder)) { Fail 'install.ps1 accepted a wrong checksum' }
+  if ($scriptExit -eq 0 -or (Test-Path $folder) -or (Test-Path $receipt)) { Fail 'install.ps1 accepted a wrong checksum' }
   Ok "install.ps1 refuses a download that doesn't match its checksum"
 
   Invoke-Script 'script'
@@ -165,16 +177,30 @@ try {
   $installed = (& $program --version).Trim()
   if ($installed -ne $version) { Fail "install.ps1's keynook says $installed, not $version" }
   if ((Get-UserPath) -notcontains $folder) { Fail "install.ps1 didn't add $folder to Path" }
-  Invoke-Script 'script'
-  if ($scriptExit -ne 0) { Fail 'install.ps1 failed when run again' }
+  if ((Get-Content -LiteralPath $receipt -Raw) -ne "$program`n") { Fail "the receipt says $(Get-Content -LiteralPath $receipt -Raw)" }
+  Invoke-Script 'script' -fromCmd
+  if ($scriptExit -ne 0) { Fail 'install.ps1 failed when run again, from cmd.exe' }
   if (@((Get-UserPath) -eq $folder).Count -ne 1) { Fail "install.ps1 added $folder to Path twice" }
   if ((Get-ChildItem $folder -Force).Name -ne 'keynook.exe') { Fail "install.ps1 left $((Get-ChildItem $folder -Force).Name)" }
-  Ok "install.ps1 installs keynook $version, and again over itself"
+  Ok "install.ps1 installs keynook $version and its receipt, and again over itself from cmd.exe"
+
+  Add-StandInCurl $folder
+  $before = (Get-FileHash -LiteralPath $program).Hash
+  $PSNativeCommandUseErrorActionPreference = $false
+  $said = (& $program update 2>&1 | Out-String) -replace '\s+', ' '
+  $updateExit = $LASTEXITCODE
+  $PSNativeCommandUseErrorActionPreference = $true
+  if ($updateExit -eq 0 -or $said -notmatch "haven't signed it for updates yet") { Fail "an unsigned release says: $said" }
+  if ((Get-FileHash -LiteralPath $program).Hash -ne $before) { Fail 'an unsigned release replaced keynook' }
+  foreach ($file in 'curl.exe', 'feed.json') { Remove-Item -LiteralPath (Join-Path $folder $file) }
+  if ((Get-ChildItem $folder -Force).Name -ne 'keynook.exe') { Fail "update left $((Get-ChildItem $folder -Force).Name)" }
+  Ok "keynook update refuses a release that isn't signed for updates"
 
   Remove-Item -LiteralPath $afterExitLog -ErrorAction SilentlyContinue
   & $program uninstall --yes
   Wait-Until { Test-Finished } 'the end of keynook uninstall'
   if (Test-Path $folder) { Fail "keynook uninstall left $folder" }
+  if (Test-Path $receipt) { Fail 'keynook uninstall left the receipt' }
   if (((Get-UserPath) -join ';').TrimEnd(';') -ne $pathBefore.TrimEnd(';')) { Fail "keynook uninstall left Path as $((Get-UserPath) -join ';')" }
   Ok 'keynook uninstall removes the program, its folder and its Path entry'
 } finally {

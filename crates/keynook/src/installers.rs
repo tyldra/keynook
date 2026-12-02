@@ -5,14 +5,21 @@
 //! Windows can't replace or delete a running program, so Scoop runs once this keynook has
 //! ended, from a hidden PowerShell that waits for it.
 
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use keynook_core::KeynookError;
-use keynook_core::updates::Installation;
+use keynook_core::updates::{Installation, SYSTEM_PROGRAM};
 
 use crate::terminal;
-use crate::updates::run;
+use crate::updates::{output, run};
 
+/// Where Homebrew and Scoop get keynook, as they name it and as GitHub serves it.
+pub const TAP: &str = "tyldra/tools";
+pub const FORMULA: &str =
+    "https://raw.githubusercontent.com/tyldra/homebrew-tools/main/Formula/keynook.rb";
+pub const MANIFEST: &str =
+    "https://raw.githubusercontent.com/tyldra/scoop-bucket/main/bucket/keynook.json";
 /// The site the APT and DNF repositories are served from.
 const PACKAGES_SITE: &str = "tyldra.github.io/packages";
 /// What the install steps in the README add for APT.
@@ -39,52 +46,100 @@ pub enum Done {
     WhenKeynookEnds,
 }
 
-/// Updates keynook with its package manager. `quiet` is the login item's automatic update,
-/// which never asks for a password: Linux packages wait for keynook update, or the system's
-/// own updates.
-pub fn update(installation: &Installation, quiet: bool) -> Result<Option<Done>, KeynookError> {
+/// Updates keynook with its package manager, as a person asked with keynook update.
+pub fn update(installation: &Installation) -> Result<Done, KeynookError> {
     match installation {
         Installation::Homebrew { brew } => {
             // brew upgrade only sees a new version once the tap is up to date.
-            run(brew, &["update", "--quiet"], quiet)?;
-            run(brew, &["upgrade", "--formula", "keynook"], quiet)?;
-            Ok(Some(Done::Now))
+            run(brew, &["update", "--quiet"], false)?;
+            run(brew, &["upgrade", "--formula", "keynook"], false)?;
+            Ok(Done::Now)
         }
         Installation::Scoop { scoop, .. } => {
             let scoop = powershell_quote(&scoop.to_string_lossy());
             // scoop update first fetches the buckets, so it sees the new version.
             after_exit(&format!("& {scoop} update\n& {scoop} update keynook\n"))?;
-            Ok(Some(Done::WhenKeynookEnds))
+            Ok(Done::WhenKeynookEnds)
         }
-        Installation::Deb if !quiet => {
+        Installation::Deb => {
             as_root("apt-get", &["update", "--quiet"])?;
             as_root(
                 "apt-get",
                 &["install", "--only-upgrade", "--yes", "keynook"],
             )?;
-            Ok(Some(Done::Now))
+            Ok(Done::Now)
         }
-        Installation::Rpm if !quiet => {
+        Installation::Rpm => {
             as_root(dnf()?, &["upgrade", "--refresh", "--assumeyes", "keynook"])?;
-            Ok(Some(Done::Now))
+            Ok(Done::Now)
         }
-        Installation::Apk if !quiet => {
+        Installation::Apk => {
             as_root("apk", &["update", "--quiet"])?;
             as_root("apk", &["upgrade", "keynook"])?;
-            Ok(Some(Done::Now))
+            Ok(Done::Now)
         }
         // Arch doesn't support updating one package without the rest, so that stays the
         // person's choice.
-        Installation::Pacman if !quiet => Err(KeynookError::with_hint(
+        Installation::Pacman => Err(KeynookError::with_hint(
             "Arch updates all its packages together, so keynook doesn't update on its own.",
-            "Run: sudo pacman -Syu (or paru, or yay)",
+            installation.how_to_update(),
         )),
-        Installation::Deb | Installation::Rpm | Installation::Apk | Installation::Pacman => {
-            Ok(None)
+        Installation::Other(name) => Err(KeynookError::with_hint(
+            format!("This keynook was installed with {name}, so keynook doesn't replace it."),
+            installation.how_to_update(),
+        )),
+        Installation::Script(_) | Installation::Manual(_) => Err(KeynookError::new(
+            "This copy has no package manager to update it.",
+        )),
+    }
+}
+
+/// Whether a person told Homebrew to keep this version.
+pub fn is_pinned(brew: &Path) -> bool {
+    brew.parent()
+        .and_then(Path::parent)
+        .is_some_and(|prefix| prefix.join("var/homebrew/pinned/keynook").exists())
+}
+
+/// Updates Homebrew's copy without being asked, when the tap's formula downloads the archive with
+/// the signed SHA-256. It leaves Homebrew's cleanup of everything else to the person's own runs.
+pub fn update_unasked(brew: &Path, sha256: &str) -> Result<(), KeynookError> {
+    run(brew, &["update", "--quiet"], true)?;
+    let tap = output(brew, &["--repository", TAP])?;
+    let formula = Path::new(tap.lines().next().unwrap_or_default()).join("Formula/keynook.rb");
+    let formula = std::fs::read_to_string(formula).map_err(|e| KeynookError::new(e.to_string()))?;
+    if !formula.contains(&format!("sha256 \"{}\"", sha256.to_lowercase())) {
+        return Err(KeynookError::new(
+            "Homebrew's formula isn't for the signed release; nothing was changed.",
+        ));
+    }
+    let status = Command::new(brew)
+        .args(["upgrade", "--formula", &format!("{TAP}/keynook")])
+        .env("HOMEBREW_NO_AUTO_UPDATE", "1")
+        .env("HOMEBREW_CLEANUP_PERIODIC_FULL_DAYS", "36500")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .map_err(|e| KeynookError::new(format!("Couldn't run Homebrew: {e}")))?;
+    if !status.success() {
+        return Err(KeynookError::new("Homebrew couldn't update Keynook."));
+    }
+    Ok(())
+}
+
+/// Where the package manager keeps its newest installed keynook; none when it updates only once
+/// this keynook has ended, or isn't one Keynook drives.
+pub fn program(installation: &Installation) -> Option<PathBuf> {
+    match installation {
+        // Homebrew's own link to the version in use, beside the Cellar.
+        Installation::Homebrew { brew } => {
+            Some(brew.parent()?.parent()?.join("opt/keynook/bin/keynook"))
         }
-        Installation::Manual(_) => Err(KeynookError::new(
-            "A copy installed by hand has no package manager to update it.",
-        )),
+        Installation::Deb | Installation::Rpm | Installation::Apk | Installation::Pacman => {
+            Some(PathBuf::from(SYSTEM_PROGRAM))
+        }
+        _ => None,
     }
 }
 
@@ -170,8 +225,12 @@ pub fn uninstall(installation: &Installation) -> Result<String, KeynookError> {
             }
             Ok("Uninstalled keynook with pacman.".into())
         }
-        Installation::Manual(_) => Err(KeynookError::new(
-            "A copy installed by hand has no package manager to remove it.",
+        Installation::Other(name) => Err(KeynookError::with_hint(
+            format!("Left the program: it was installed with {name}."),
+            format!("Remove it with {name}."),
+        )),
+        Installation::Script(_) | Installation::Manual(_) => Err(KeynookError::new(
+            "This copy has no package manager to remove it.",
         )),
     }
 }
