@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="#install">Install</a> ·
+  <a href="#features">Features</a> ·
   <a href="#commands">Commands</a> ·
   <a href="#what-its-for">Uses</a> ·
   <a href="#choose-where-each-key-goes">Scopes</a> ·
@@ -162,6 +163,24 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
 
 `keynook doctor` lists keys still written out in your shell startup files.
 
+## Features
+
+| Feature | What it does |
+| --- | --- |
+| **Your system's secret store** | Values live in the login Keychain, the Secret Service or Credential Manager, never in a dotfile. |
+| **Every shell** | New zsh, bash and PowerShell terminals have your keys, and open ones pick up a change at their next command. |
+| **Apps** | VS Code, Cursor and the other apps you open after login get the keys that go everywhere (macOS and Linux). |
+| **Scopes** | Each key goes everywhere, to shells only, or only to commands that name it. |
+| **One command** | `keynook run --only NAME -- CMD` passes one key, read fresh from the store. |
+| **Projects** | A `.keynook` file lists the names a project reads; they load when you `cd` in, once you allow it. |
+| **Profiles** | dev, prod or your own decide which value fills a name: for a command, a terminal, a folder or everywhere. |
+| **Full-screen manager** | Add, search, copy, change and import keys in the terminal, with the keyboard or the mouse. |
+| **Import and export** | From and to `.env`, `.json` and `.csv`, and from a shell startup file. |
+| **Hidden values** | Only the last four characters of a long value show until you ask, and a copied value clears from the clipboard. |
+| **Checks** | `keynook doctor` checks every step and finds keys still in plain text, with a fix for each problem. |
+| **Signed updates** | Copies from Homebrew or the install script update themselves, only to releases the maintainers signed. Others update through the package manager that installed them. |
+| **Clean removal** | `keynook uninstall` removes everything Keynook added, then the program. |
+
 ## What it's for
 
 - **MCP servers without keys in their config.** An MCP config usually wants the key written into its `env`, in a file that ends up in dotfiles, backups or a repository. Start the server through Keynook instead, and the config holds only the name:
@@ -208,31 +227,56 @@ op read op://Private/api-keys/env | keynook import -   # or from a pipe
   </tr>
 </table>
 
-The header names the profile on (◆ dev), where it was chosen and the project you're in; while prod is on, the whole header turns red. The keys sit in one panel with the search box at its top: press `/` and type to filter. A key you put in a profile sits under the name it fills, with its profile and ◆ on the one in use here, and the left and right arrows fold them. A key in no profile stands on its own, whatever its name ends in. A line under the keys says what the selected one does, and the keys that work now run along the bottom.
+The header names the profile on (◆ dev), where it was chosen and the project you're in; while prod is on, the whole header turns red. A key you put in a profile sits under the name it fills, with ◆ on the one in use here. A line under the keys says what the selected one does, and the keys that work now run along the bottom.
 
-Move with the arrow keys (or `j` and `k`) and press enter to copy a value, or tab to show or hide every value. Adding, renaming, a new value, the scope choice, deleting and importing each open a dialog in the middle of the screen, over the dimmed screen. In the add dialog, tab, enter and the down arrow move from the name to the value, to where the key goes, to its profile (none, or one of yours: prod saves `NAME_PROD` and puts it in prod) and on to its buttons; the left and right arrows choose an option or a button, and enter on a button presses it: enter alone never adds a key from the options. ctrl s adds from anywhere, and escape closes any dialog. Delete asks first, with "Keep it" selected. Values are typed or pasted hidden. Import suggests the `.env`, `.json` and `.csv` files in the folder, and tab completes the first. `p` (or `P`, or a click on the profile in the header) opens the Profiles page in place of the keys: each profile, the keys in it and which one is on. Enter on a profile switches to it for this folder or everywhere, listing the names that change first; `n` makes a profile, `r` renames one, `d` deletes one (its keys stay, as keys of their own), `a` puts a key in and `t` takes one out. ctrl k opens every command and every key, found by typing part of its name. The hints name keys the way your keyboard does: control and option on a Mac, ctrl and alt elsewhere. The mouse works too: what the pointer is over lights up (the selected row and a focused button stay as they are), and terminals that let a program choose the pointer show a hand. Click a key to select it, double-click to copy, right-click it for its actions, scroll to move through the list or a dialog's choices, or click a button, an option or one of the hints at the bottom. Space opens the same actions menu from the keyboard: copy, show values, a new value, where it goes, the profile, rename and delete, each with its key. `,` opens Settings in place of the panels: Terminals (the marked line in your shell startup file), Open at login (the login item, Run at logon on Windows), the profile everywhere, how long a copied value stays on the clipboard, the accent colour (your terminal's own, blue, violet or pink, each made readable on your terminal's background) and automatic updates, each changed with the arrow keys as you go, then Check for updates and Uninstall Keynook…. When a new version is out, the view opens on a dialog that offers it, once per version: Update now installs it and opens Keynook again. `x` exports your keys to a `.env`, `.json` or `.csv` file. Publish keys to apps is in the ctrl k list, `c` runs the same checks as `keynook doctor` and `?` lists every key. Escape never quits; `q` does. In a pipe or a script, plain `keynook` prints the list instead.
+| Press | To |
+| --- | --- |
+| `↑` `↓`, or `j` `k` | Move |
+| `/` | Search |
+| enter, or double-click | Copy the selected key; the clipboard clears itself |
+| tab | Show or hide every value |
+| space, or right-click | List the selected key's actions |
+| `a` | Add a key |
+| `e`, `s`, `r`, `d` | Give the selected key a new value, choose where it goes, rename it, delete it (asks first) |
+| `←` `→` | Fold or open a name's profile keys |
+| `p` | Open Profiles |
+| `i`, `x` | Import from, or export to, a `.env`, `.json` or `.csv` file |
+| `c` | Run the same checks as `keynook doctor` |
+| ctrl k | Find any command or key by typing part of its name |
+| `U` | Open the update dialog, when a new version is out |
+| `,` | Open Settings |
+| `?` | List every key |
+| `q` | Quit. Escape only goes back |
+
+- **Adding a key** asks for its name, value, where it goes and its profile: none, or one of yours (prod saves `NAME_PROD` and puts it in prod). Values are typed or pasted hidden. Tab, enter and the down arrow move on, the left and right arrows choose, ctrl s adds from anywhere, and enter alone never adds a key from the options.
+- **Profiles** lists each profile, the keys in it and which one is on. Enter switches to it for this folder or everywhere, listing the names that change first. `n` makes a profile, `r` renames one, `d` deletes one (its keys stay, as keys of their own), `a` puts a key in and `t` takes one out.
+- **Settings** has Terminals (the marked line in your shell startup file), Open at login (the login item, Run at logon on Windows), the profile everywhere, how long a copied value stays on the clipboard, the accent colour (your terminal's own, blue, violet or pink, each made readable on your terminal's background) and automatic updates, then Check for updates and Uninstall Keynook….
+- **A new version** opens a dialog once: Update now installs it and opens Keynook again.
+- **The mouse** works too: click a key, a button, an option or a hint, scroll a list, or click the profile in the header to open Profiles.
+
+In a pipe or a script, plain `keynook` prints the list instead.
 
 ## Commands
 
 | Command | What it does |
 | --- | --- |
-| `keynook add NAME` | Store a new key. Asks with your typing hidden; also takes a pipe (`pbpaste \| keynook add NAME`) or `--paste`. `--profile prod` stores it as `NAME_PROD`, in the prod profile |
-| `keynook set NAME` | Replace a key's value; `--profile prod` replaces the key that fills `NAME` in prod |
+| `keynook add NAME` | Store a new key. Asks with your typing hidden; also takes a pipe (`pbpaste \| keynook add NAME`) or `--paste`. `--scope` says where it goes; `--profile prod` stores it as `NAME_PROD`, in the prod profile |
+| `keynook set NAME` | Replace a key's value, typed, piped or with `--paste`; `--profile prod` replaces the key that fills `NAME` in prod |
 | `keynook scope NAME [SCOPE]` | Show or change where a key goes: `everywhere`, `shells` or `on-demand` |
 | `keynook rename OLD NEW` | Rename a key and keep its value |
-| `keynook remove NAME` | Delete a key from the secret store and from apps |
-| `keynook import FILE` | Add keys from a `.env`, `.json` (`{"NAME": "value"}` or a list of name and value objects) or `.csv` (name,value rows) file, a shell startup file or `-` for standard input |
+| `keynook remove NAME` | Delete a key from the secret store and from apps. Asks first; `--yes` doesn't |
+| `keynook import FILE` | Add keys from a `.env`, `.json` (`{"NAME": "value"}` or a list of name and value objects) or `.csv` (name,value rows) file, a shell startup file or `-` for standard input. `--only NAME` for some, `--scope` for where they go, `--dry-run` to look first |
 | `keynook export FILE` | Write your keys to a `.env`, `.json` or `.csv` file, created readable only by you. `--only NAME` for some, `--force` to replace a file |
-| `keynook` | The full-screen manager; in a pipe or script, the list |
+| `keynook`, `keynook ui` | The full-screen manager; in a pipe or script, plain `keynook` prints the list |
 | `keynook list` | Each key, a hint to recognise its value, and where it goes. `--show` prints the full values instead; `--json` for scripts |
-| `keynook get NAME` | Print one value for a script: `$(keynook get NAME)` |
-| `keynook copy NAME` | Copy a value to the clipboard; it clears after 45 seconds, or the time chosen in Settings |
-| `keynook run -- CMD` | Run one command with your keys, read fresh from the secret store, plus the allowed project's names. `--only NAME` reads just that key, on top of what the command inherits from your shell; `--profile prod` fills each `NAME` from `NAME_PROD` |
-| `keynook env` | Write the keys as shell exports, `--format dotenv` or `--format json`. `--project` adds the allowed project's names |
-| `keynook project` | Show the project here, its profile and the key that fills each name. `project init NAME…` starts a `.keynook` |
+| `keynook get NAME` | Print one value for a script: `$(keynook get NAME)`. `--reveal` prints it in the terminal |
+| `keynook copy NAME` | Copy a value to the clipboard; it clears after 45 seconds, or the time chosen in Settings or with `--clear-after` |
+| `keynook run -- CMD` | Run one command with your keys, read fresh from the secret store, plus the allowed project's names. `--only NAME` reads just that key, on top of what the command inherits from your shell; `--profile prod` fills each `NAME` from `NAME_PROD`; `--no-project` leaves the project's names out |
+| `keynook env` | Write the keys as shell exports, or with `--format` as `powershell`, `dotenv` or `json`. `--only NAME` for some; `--profile prod` and `--project` add those names |
+| `keynook project` | Show the project here, its profile and the key that fills each name. `project init NAME…` starts a `.keynook` and allows it; `--profile dev` adds a profile |
 | `keynook allow`, `keynook deny` | Let the project here load its names in this folder, or stop it |
 | `keynook profile [NAME]` | Show or switch the project's profile, like `dev` or `prod`; `--here` switches only this terminal, `--global` every terminal and app, and `--reset` undoes it |
-| `keynook profiles` | List your profiles and the keys in each; `new`, `rename` and `delete` change them, `put KEY PROFILE` puts a key in one and `take KEY` takes it out |
+| `keynook profiles` | List your profiles and the keys in each; `new`, `rename` and `delete` change them, `put KEY PROFILE` puts a key in one (`--fills NAME` for a key named another way) and `take KEY` takes it out |
 | `keynook publish` | Give apps you open next exactly the keys whose scope includes apps |
 | `keynook doctor` | Check the registry, the secret store, apps, the login item, the shell and plain-text copies, with a fix for each problem |
 | `keynook update` | Install the newest Keynook with the package manager that installed it (Homebrew, Scoop, APT, DNF or APK; on Arch, `pacman -Syu` does), or a signed download for a copy from the install script or by hand. `--check` only says whether one is out. A copy from Homebrew or the install script installs new versions by itself unless you turn that off with `--auto off` or in Settings |
@@ -240,7 +284,7 @@ Move with the arrow keys (or `j` and `k`) and press enter to copy a value, or ta
 | `keynook setup` | Connect new terminals (one marked line in your shell's startup file that loads Keynook's shell file; see [How it works](#how-it-works)) and install the login item. `--no-terminals` or `--no-apps` for one |
 | `keynook uninstall` | Remove everything Keynook added or changed, your keys included, then Keynook itself, with the package manager that installed it. Asks first; `--yes` doesn't |
 | `keynook init zsh` | The shell code itself, for people who load it their own way: `zsh`, `bash` or `powershell` |
-| `keynook agent install` | The login item that runs `keynook publish` at each login: a LaunchAgent on macOS, an autostart entry on Linux, a logon task on Windows |
+| `keynook agent` | `install`, `uninstall` or `status` of the login item that runs `keynook publish` at each login: a LaunchAgent on macOS, an autostart entry on Linux, a logon task on Windows |
 
 Key names are environment variable names: uppercase letters, digits and underscores. Keynook refuses names the system relies on, such as `PATH`, `HOME` and anything starting with `DYLD_`.
 
