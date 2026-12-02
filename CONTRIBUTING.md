@@ -104,6 +104,10 @@ a binary the next build replaces.
    every pull request.
    `./scripts/ci-scope.sh areas origin/main` shows what it will run.
 
+   The macOS job runs on GitHub's Macs. On the maintainer's own pull requests it
+   runs on the maintainer's Mac when that Mac is free, without the real Keychain,
+   setup and uninstall steps. A re-run always uses GitHub's.
+
 ## Commit messages and pull request titles
 
 This project uses [Conventional Commits](https://www.conventionalcommits.org/).

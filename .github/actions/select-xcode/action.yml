@@ -11,5 +11,10 @@ runs:
     - name: Select Xcode 27.2
       shell: bash
       run: |
-        sudo xcode-select --switch /Applications/Xcode_27.2.app
+        # The maintainer's Mac has one Xcode, already selected; only check it.
+        if [ "$RUNNER_ENVIRONMENT" = self-hosted ]; then
+          xcodebuild -version | grep -qx 'Xcode 27.2'
+        else
+          sudo xcode-select --switch /Applications/Xcode_27.2.app
+        fi
         xcodebuild -version
