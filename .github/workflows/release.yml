@@ -2,7 +2,7 @@
 #
 #   git tag -s v0.1.0 -m "Keynook 0.1.0" && git push origin v0.1.0
 #
-# The tag must match the workspace version in Cargo.toml (scripts/version.sh),
+# The tag must be signed and match the workspace version in Cargo.toml (scripts/version.sh),
 # and CHANGELOG.md must have a section for that version. verify, build and
 # formula run side by side; publish runs only once all of them passed, so an
 # unchecked build is never published:
@@ -65,6 +65,23 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The tag must be signed by a key GitHub knows, so it shows Verified:
+      # git tag -s, never -a.
+      - name: Check that the tag is signed
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          read -r type sha < <(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '"\(.object.type) \(.object.sha)"')
+          verified=false
+          if [[ "$type" == tag ]]; then
+            verified=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .verification.verified)
+          fi
+          if [[ "$verified" != true ]]; then
+            echo "::error::Tag $TAG is not signed. Sign release tags with git tag -s and check them with git tag -v before pushing."
+            exit 1
+          fi
       # rustup installs the toolchain rust-toolchain.toml names, with its
       # components and targets.
       - name: Install Rust
