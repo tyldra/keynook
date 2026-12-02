@@ -61,14 +61,26 @@ cat <<NOTES
 
 ## Install or update
 
-**macOS and Linux**, with Homebrew:
+**macOS and Linux:**
+
+\`\`\`sh
+curl -fsSL $repo/releases/latest/download/install.sh | sh
+\`\`\`
+
+**Windows**, in PowerShell or the command prompt:
+
+\`\`\`powershell
+powershell -ExecutionPolicy Bypass -c "irm $repo/releases/latest/download/install.ps1 | iex"
+\`\`\`
+
+Or with Homebrew, Scoop, APT, DNF, APK or pacman; the [README]($repo#install) has the
+steps for each:
 
 \`\`\`sh
 brew install tyldra/tools/keynook
 \`\`\`
 
-Already installed with Homebrew? Run \`brew update && brew upgrade keynook\`. Installed
-by hand? Run \`keynook update\`.
+Already installed? Run \`keynook update\`, or \`sudo pacman -Syu\` on Arch.
 
 To install by hand, download the archive for your system, verify it as shown below,
 unpack it and put \`keynook\` (\`keynook.exe\` on Windows) in a folder on your \`PATH\`:
@@ -82,7 +94,7 @@ unpack it and put \`keynook\` (\`keynook.exe\` on Windows) in a folder on your \
 | Windows on Arm | [\`keynook-$version-windows-aarch64.zip\`]($download-windows-aarch64.zip) |
 
 On Linux, Keynook keeps keys in the Secret Service (GNOME Keyring or KWallet); on
-Windows, in Credential Manager. The [README]($repo#install) has the steps for each.
+Windows, in Credential Manager.
 
 <details>
 <summary>Verifying the download</summary>
