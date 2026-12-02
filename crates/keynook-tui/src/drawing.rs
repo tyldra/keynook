@@ -1951,7 +1951,7 @@ impl KeynookScreen {
                     Some(width.saturating_sub(6).min(100)),
                 );
                 panel.push(Line::new());
-                for line in help_body(panel.inner(), self.gives_apps()) {
+                for line in help_body(panel.inner()) {
                     panel.push(line);
                 }
                 panel
@@ -2083,7 +2083,7 @@ fn checks_body(checks: &[DoctorCheck], width: usize) -> Vec<Line> {
 }
 
 /// Every key, in columns as wide as the dialog allows.
-fn help_body(width: usize, gives_apps: bool) -> Vec<Line> {
+fn help_body(width: usize) -> Vec<Line> {
     type Group = (&'static str, Vec<(&'static str, &'static str)>);
     let selected: Group = (
         "The selected key",
@@ -2097,7 +2097,7 @@ fn help_body(width: usize, gives_apps: bool) -> Vec<Line> {
             ("← →", "fold its profiles"),
         ],
     );
-    let mut every = vec![
+    let every = vec![
         ("↑ ↓  j k", "move"),
         ("/", "search"),
         (labels::COMMANDS, "every command"),
@@ -2111,9 +2111,6 @@ fn help_body(width: usize, gives_apps: bool) -> Vec<Line> {
         ("esc", "go back"),
         ("q", "quit"),
     ];
-    if !gives_apps {
-        every.retain(|(key, _)| *key != "p");
-    }
     let everything: Group = ("Everywhere", every);
     let typing: Group = (
         "In a dialog",
