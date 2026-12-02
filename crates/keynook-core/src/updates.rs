@@ -142,6 +142,14 @@ impl Probe for System {
     }
 }
 
+/// A Windows path without the \\?\ prefix canonicalize adds, as people and Path write it.
+fn plain(path: &Path) -> PathBuf {
+    path.to_str()
+        .and_then(|text| text.strip_prefix(r"\\?\"))
+        .filter(|text| text.as_bytes().get(1) == Some(&b':'))
+        .map_or_else(|| path.to_owned(), PathBuf::from)
+}
+
 impl Installation {
     /// Reads it from the real path of the running executable.
     pub fn of(executable: &Path) -> Self {
@@ -183,7 +191,7 @@ impl Installation {
                 return Self::Pacman;
             }
         }
-        Self::Manual(real.to_owned())
+        Self::Manual(plain(real))
     }
 
     /// The package manager's name, for messages; none for a copy installed by hand.
@@ -458,6 +466,23 @@ mod tests {
             Installation::at(Path::new("/home/me/apps/keynook/bin/keynook"), &nothing()),
             Installation::Manual(_)
         ));
+    }
+
+    #[test]
+    fn a_copy_installed_by_hand_has_its_path_as_windows_shows_it() {
+        for (real, shown) in [
+            (r"\\?\C:\Tools\keynook.exe", r"C:\Tools\keynook.exe"),
+            (
+                r"\\?\UNC\server\share\keynook.exe",
+                r"\\?\UNC\server\share\keynook.exe",
+            ),
+            ("/home/me/.local/bin/keynook", "/home/me/.local/bin/keynook"),
+        ] {
+            assert_eq!(
+                Installation::at(Path::new(real), &nothing()),
+                Installation::Manual(PathBuf::from(shown))
+            );
+        }
     }
 
     #[test]
