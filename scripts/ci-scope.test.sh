@@ -11,7 +11,7 @@ expect() {
   local mode=$1 want=$2 got
   shift 2
   got=$(scripts/ci-scope.sh "$mode" "$@" 2>/dev/null) || true
-  if ! printf '%s\n' "$got" | grep -Fxq -- "$want"; then
+  if ! grep -Fxq -- "$want" <<<"$got"; then
     printf 'FAIL: %s %s: expected %s, got:\n%s\n' "$mode" "$*" "$want" "$got" >&2
     failed=1
   fi

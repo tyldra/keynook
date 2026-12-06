@@ -71,7 +71,7 @@ if said=$(env -i HOME="$work/home" KEYNOOK_SERVICE_PREFIX=keynook-e2e-install KE
 [[ $said == *"haven't signed it for updates yet"* ]] || fail "an unsigned release says: $said"
 [[ $(cksum <"$program") == "$before" ]] || fail "an unsigned release replaced keynook"
 [[ $(ls -A "$work/home/.local/bin") == keynook ]] || fail "update left other files: $(ls -A "$work/home/.local/bin")"
-if strings "$program" 2>/dev/null | grep -q KEYNOOK_TEST_FEED_KEY; then fail "a release build takes the test key"; fi
+if grep -q KEYNOOK_TEST_FEED_KEY < <(strings "$program" 2>/dev/null); then fail "a release build takes the test key"; fi
 ok "refuses a release that isn't signed for updates"
 
 mkdir "$work/elsewhere"
