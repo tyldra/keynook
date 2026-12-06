@@ -20,6 +20,7 @@ section=$(awk -v heading="## [$version]" '
   index($0, heading) == 1 { take = 1; next }
   take && (/^## \[/ || /^\[[^]]+\]: /) { exit }
   !take { next }
+  /^### Action needed/ { print "## Action needed"; next }
   /^### Highlights/ { print "## Highlights"; next }
   /^### Added/      { print "## New features"; next }
   /^### Changed/    { print "## Changes"; next }
@@ -30,6 +31,11 @@ section=$(awk -v heading="## [$version]" '
   { print }' "$changelog")
 if [[ -z "${section//[[:space:]]/}" ]]; then
   echo "release-notes.sh: CHANGELOG.md has no section for $version" >&2
+  exit 1
+fi
+# Every release says first what people must do, even when it is nothing.
+if ! grep -q '^## Action needed$' <<<"$section"; then
+  echo "release-notes.sh: the $version section has no '### Action needed' (write \"None. This release needs no changes from you.\" when empty)" >&2
   exit 1
 fi
 # The compare link at the bottom of CHANGELOG.md; the first release has none.
