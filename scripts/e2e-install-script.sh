@@ -22,7 +22,20 @@ name=$(basename "$archive")
 }
 version=${BASH_REMATCH[1]}
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# In bash 3.2, the macOS bash, an unset variable under set -u runs the EXIT
+# trap with status 0, so the script would report success. It succeeds only
+# once its last line has set finished=yes.
+finished=no
+finish() {
+  rc=$?
+  rm -rf "$work"
+  [ "$finished" = yes ] || [ "$rc" -ne 0 ] || rc=1
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 fail() { echo "e2e-install-script: FAIL: $*" >&2; exit 1; }
 ok() { echo "e2e-install-script: ok: $*"; }
 sha=$(if command -v sha256sum >/dev/null 2>&1; then sha256sum "$archive"; else shasum -a 256 "$archive"; fi | cut -d' ' -f1)
@@ -88,3 +101,4 @@ if [[ $name == *linux* ]] && command -v docker >/dev/null 2>&1; then
   [[ $got == "$version" ]] || fail "in Alpine it installed: $got"
   ok "installs keynook $version in Alpine"
 fi
+finished=yes

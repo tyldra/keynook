@@ -59,7 +59,17 @@ main() {
   [ ! -L "$folder/keynook" ] || fail "$folder/keynook is a link to another copy. Update it with: keynook update"
 
   work=$(mktemp -d)
-  trap 'rm -rf "$work"' EXIT
+  # In bash 3.2, the macOS bash, an unset variable under set -u runs the EXIT
+  # trap with status 0, so the script would report success. It succeeds only
+  # once its last line has set finished=yes.
+  finished=no
+  finish() {
+    rc=$?
+    rm -rf "$work"
+    [ "$finished" = yes ] || [ "$rc" -ne 0 ] || rc=1
+    exit "$rc"
+  }
+  trap finish EXIT
   trap 'exit 1' HUP INT TERM
   archive=keynook-@VERSION@-$platform.tar.gz
   say "Downloading Keynook @VERSION@..."
@@ -94,6 +104,7 @@ main() {
       say "Terminals you connect find keynook by themselves; elsewhere, add $folder to your PATH."
       ;;
   esac
+  finished=yes
 }
 
 main
