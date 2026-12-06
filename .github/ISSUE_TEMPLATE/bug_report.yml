@@ -46,7 +46,7 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: macOS version, Mac model, your shell (zsh or bash) and whether the login agent is installed.
+      description: Your system and its version (macOS, the Linux distribution or Windows), the architecture, your shell, how you installed Keynook, and whether the login agent is installed.
     validations:
       required: true
   - type: textarea

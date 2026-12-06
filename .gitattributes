@@ -10,4 +10,4 @@
 *.pdf binary
 *.zip binary
 
-# Package.resolved is reviewed like code: never mark it generated.
+# Cargo.lock is reviewed like code: never mark it generated.

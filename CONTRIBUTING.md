@@ -17,9 +17,8 @@ This guide explains how to propose a change and what makes it easy to accept.
 ## Set up
 
 You need [rustup](https://rustup.rs). It installs the Rust version that
-`rust-toolchain.toml` names on the first build. Keynook's releases are for
-macOS 15 or later; the Linux and Windows code builds there too, but has no
-release yet.
+`rust-toolchain.toml` names on the first build. Keynook builds and is released
+for macOS 15 or later, Linux and Windows, each on x86_64 and Arm.
 
 ```sh
 git clone https://github.com/tyldra/keynook.git
@@ -31,9 +30,10 @@ Cargo fetches the dependencies that `Cargo.lock` pins on the first build.
 
 ### Keep your own keys out of it
 
-Keynook works on your real login Keychain, your launchd session and
+Keynook works on your real secret store (the login Keychain, the Secret
+Service or Credential Manager), your session environment and
 `~/.config/keynook`. While developing, point a build at a scratch registry
-and a separate set of Keychain items:
+and a separate set of store items:
 
 ```sh
 export KEYNOOK_CONFIG_DIR="$(mktemp -d)"
@@ -42,14 +42,16 @@ cargo run -q -p keynook -- add EXAMPLE_KEY
 ```
 
 Use made-up names and values. `publish`, `add`, `set` and `rename` still
-change your session environment (`launchctl setenv`), so pick names that
-cannot clash with real variables and remove them when you are done.
+change your session environment (`launchctl setenv` on macOS,
+`systemctl --user set-environment` on Linux), so pick names that cannot clash
+with real variables and remove them when you are done.
 
 A copy with its own `KEYNOOK_SERVICE_PREFIX` is a preview: `setup`, the
 Terminals and Open at login switches and `uninstall` leave your shell startup
 file, login item and installed program alone, and say so. Never run
 `keynook agent install` from a development build: the login agent would run
 a binary the next build replaces.
+
 ## Make a change
 
 1. Fork the repository and create a branch from `main`.
@@ -118,7 +120,7 @@ type(optional-scope): short imperative summary
 - One change, named by its effect: `fix(shell): keep keys after rename`,
   not `fix: update shell code`. A title with two actions ("fix X and add
   Y") describes two changes; split them.
-- Lowercase after the colon, no period, under 64 characters.
+- Lowercase after the colon, no period, at most 64 characters.
 
 Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
 `build`, `ci`, `chore`, `revert`. Mark breaking changes with `!` after the type
@@ -144,7 +146,8 @@ issue describing the change instead.
 - `.github/`: workflows, issue forms, the pull request template and Dependabot.
 - `LICENSE`, `SECURITY.md`, `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md` and other
   policy files.
-- `AGENTS.md`.
+- `AGENTS.md` and other agent instruction or settings files (`CLAUDE.md`,
+  `GEMINI.md`, `.claude/`, `.agents/`, `.cursor/`, `.mcp.json`).
 - `scripts/check.sh` and `scripts/ci-scope.*`, which decide what CI checks.
 - `packaging/`, which holds the install scripts people run,
   `scripts/install.sh`, which builds and installs Keynook from source, and
@@ -185,8 +188,8 @@ Contributions are licensed under the project license, Apache-2.0 (see
 [LICENSE](LICENSE)), without additional terms. Submit only work you have the
 right to license that way.
 
-## AI-assisted contributions
+## Your responsibility
 
-AI tools are welcome. You remain responsible for every line you submit: read
-it, test it, and be able to explain it. Agents should follow
-[AGENTS.md](AGENTS.md).
+Whatever tools you use, you are responsible for every line you submit: read it,
+test it, and be able to explain it. Unreviewed generated changes are closed.
+Coding agents follow [AGENTS.md](AGENTS.md).
