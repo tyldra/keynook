@@ -10,8 +10,9 @@
 #   scripts/ci-scope.sh classify <path>...    the areas for paths, without git
 #   scripts/ci-scope.sh select <path>...      the tests for paths, without git
 #
-# Without [head], the working tree is compared, new files included. An empty,
-# all-zero or unknown <base> means "check everything". So does a path that no
+# Changes are counted from where the branch left <base> (the merge base) when
+# history allows. Without [head], the working tree is compared, new files
+# included. An empty, all-zero or unknown <base> means "check everything". So does a path that no
 # list below names: add it to a list rather than let it skip checks.
 # scripts/ci-scope.test.sh holds the cases; add one with every list entry.
 set -euo pipefail
@@ -126,8 +127,9 @@ affected_tests() {
 }
 
 # The characters a test name may use. Paths come from the pull request, so a
-# name with anything else, such as a shell metacharacter, runs every test.
-SAFE_NAME='^[A-Za-z0-9_./:-]+$'
+# name with anything else, such as a shell metacharacter or a leading dash that
+# a test runner would read as an option, runs every test.
+SAFE_NAME='^[A-Za-z0-9_./:][A-Za-z0-9_./:-]*$'
 
 # select_tests <path>...: "all", "none" or the names of the tests the paths reach.
 select_tests() {
@@ -175,10 +177,15 @@ select_tests() {
 
 # changed <base> [head]: the files that differ, or a failure when the diff is unknown.
 changed() {
+  local from
+  # Without the merge base, commits the base branch gained would count as ours. A
+  # shallow checkout may not have it; the trees are then compared directly.
+  from=$(git merge-base "$1" "${2:-HEAD}" 2>/dev/null) || from=$1
   if [ -n "$2" ]; then
-    git diff --name-only --no-renames "$1" "$2"
+    git -c core.quotePath=false diff --name-only --no-renames "$from" "$2"
   else
-    git diff --name-only --no-renames "$1" && git ls-files --others --exclude-standard
+    git -c core.quotePath=false diff --name-only --no-renames "$from" &&
+      git -c core.quotePath=false ls-files --others --exclude-standard
   fi
 }
 

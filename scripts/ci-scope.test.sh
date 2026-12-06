@@ -113,5 +113,27 @@ expect classify shell=true scripts/package.sh
 expect classify full=false scripts/release-notes.sh
 expect select tests=none scripts/formula.sh
 
+# Counted from the merge base: what the base branch gained after the branch
+# left it is not the branch's change. A throwaway repository, with no user or
+# system Git settings, holds a copy of the script.
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+mkdir "$scratch/scripts"
+cp scripts/ci-scope.sh "$scratch/scripts/"
+(
+  cd "$scratch"
+  export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1
+  g() { git -c user.name=ci-scope -c user.email=ci-scope@example.invalid "$@"; }
+  g init -q -b main
+  g add scripts && g commit -q -m base
+  g switch -q -c topic && echo docs >README.md && g add README.md && g commit -q -m docs
+  g switch -q main && mkdir crates && echo code >crates/lib.rs && g add crates && g commit -q -m code
+) >/dev/null
+got=$(GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 "$scratch/scripts/ci-scope.sh" areas main topic 2>/dev/null) || true
+if ! grep -Fxq code=false <<<"$got"; then
+  printf "FAIL: areas main topic counted the base branch's commits, got:\n%s\n" "$got" >&2
+  failed=1
+fi
+
 if [ "$failed" -eq 0 ]; then echo 'ci-scope: every case passed'; fi
 exit "$failed"
