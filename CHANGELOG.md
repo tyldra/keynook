@@ -31,6 +31,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 None. This release needs no changes from you.
 
+### Fixed
+
+- The install script for macOS and Linux now reports a failure when it stops partway, instead of exiting as if it had installed Keynook. ([#99](https://github.com/tyldra/keynook/pull/99))
+
 ## [0.10.0] - 2026-12-02
 
 **Keynook installs with one command or your package manager on every system, updates by itself to releases its maintainers signed, and updates and uninstalls the way it was installed.**
