@@ -83,3 +83,13 @@ This is a volunteer-maintained project; these are targets, not guarantees.
 The project follows coordinated disclosure. Please give maintainers a
 reasonable time to release a fix, normally up to 90 days, before public
 disclosure. Maintainers will agree a disclosure date with you.
+
+## Verifying releases
+
+Each archive and package ships with a `.sha256` file beside it and a build
+provenance attestation. Verify a download in the folder that holds both:
+
+```sh
+sha256sum --check keynook-<version>-<system>.tar.gz.sha256   # macOS: shasum -a 256 --check
+gh attestation verify keynook-<version>-<system>.tar.gz --repo tyldra/keynook
+```
