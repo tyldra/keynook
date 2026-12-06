@@ -6,9 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/),
 and this project adheres to [Semantic Versioning](https://semver.org/).
 
 <!--
+Each version section is that release's notes on GitHub.
 Section order: a one-sentence summary in bold (left out when the release
-has one entry), Security, Highlights (3 to 5, only for large releases), then
-Added, Changed, Deprecated, Removed, Fixed. Leave out empty headings. Each
+has one entry), Action needed (always; "None. This release needs no changes
+from you." when empty), Security, Highlights (3 to 5, only for large
+releases), then Added, Changed, Deprecated, Removed, Fixed. Leave out other
+empty headings. Each
 entry is what a user now sees, with its pull request link and then its
 credits, which list people under Contributors on the release: "by @handle"
 for an outside author, "reported by @handle in #N" for whoever opened the
@@ -23,6 +26,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 -->
 
 ## [Unreleased]
+
+### Action needed
+
+None. This release needs no changes from you.
 
 ## [0.10.0] - 2026-12-02
 

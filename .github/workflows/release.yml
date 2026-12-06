@@ -74,12 +74,17 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           read -r type sha < <(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq '"\(.object.type) \(.object.sha)"')
-          verified=false
+          verified=false name='' commit=''
           if [[ "$type" == tag ]]; then
-            verified=$(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq .verification.verified)
+            read -r verified name commit < <(gh api "repos/$GITHUB_REPOSITORY/git/tags/$sha" --jq '"\(.verification.verified) \(.tag) \(.object.sha)"')
           fi
           if [[ "$verified" != true ]]; then
             echo "::error::Tag $TAG is not signed. Sign release tags with git tag -s and check them with git tag -v before pushing."
+            exit 1
+          fi
+          # A tag moved after this run started must not release the old commit.
+          if [[ "$name" != "$TAG" || "$commit" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $TAG no longer points at the commit this run builds. Start a new run from the tag."
             exit 1
           fi
       # rustup installs the toolchain rust-toolchain.toml names, with its
@@ -129,10 +134,9 @@ jobs:
           - { name: Windows aarch64, id: windows-aarch64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
+    # Builds and tests with a read-only token; attest signs what it made.
     permissions:
       contents: read
-      id-token: write # sign the build provenance attestation
-      attestations: write
     defaults:
       run:
         shell: bash
@@ -224,20 +228,6 @@ jobs:
           ARCHIVE: ${{ steps.package.outputs.archive }}
           KEYNOOK_E2E_REAL: "1"
         run: ./scripts/e2e-installers.ps1 -Archive $env:ARCHIVE
-      - name: Attest build provenance
-        if: github.event_name == 'push'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: ${{ steps.package.outputs.archive }}
-      - name: Attest the packages' build provenance
-        if: github.event_name == 'push' && runner.os == 'Linux'
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-path: |
-            ${{ runner.temp }}/dist/*.deb
-            ${{ runner.temp }}/dist/*.rpm
-            ${{ runner.temp }}/dist/*.apk
-            ${{ runner.temp }}/dist/*.pkg.tar.zst
       - name: Keep the archive and its checksum for publishing
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -261,14 +251,46 @@ jobs:
       - name: Check the formula
         run: ./scripts/check.sh --all formula
 
+  attest:
+    # Build provenance for every archive and package, signed in a job that runs
+    # no project code: only it can mint an identity token, so a compromised
+    # dependency in build can't sign anything.
+    name: Attest build provenance
+    needs: [verify, build]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      id-token: write # sign provenance through OIDC
+      attestations: write # store it as a GitHub attestation
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/dist
+      - name: Check the checksums
+        working-directory: ${{ runner.temp }}/dist
+        run: sha256sum --check --strict -- *.sha256
+      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/dist/*.tar.gz
+            ${{ runner.temp }}/dist/*.zip
+            ${{ runner.temp }}/dist/*.deb
+            ${{ runner.temp }}/dist/*.rpm
+            ${{ runner.temp }}/dist/*.apk
+            ${{ runner.temp }}/dist/*.pkg.tar.zst
+
   publish:
     name: Publish the release
-    needs: [verify, build, formula]
+    needs: [verify, build, formula, attest]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write # create the GitHub release
+      attestations: read # read the provenance back
     outputs:
       version: ${{ steps.release.outputs.version }}
       macos: ${{ steps.release.outputs.macos }}
@@ -329,6 +351,26 @@ jobs:
             echo "windows-x86_64=$windows_x86_64"
             echo "windows-aarch64=$windows_aarch64"
           } >> "$GITHUB_OUTPUT"
+      # Read the release back: every file as uploaded, each checksum, and each
+      # archive's and package's provenance from this workflow on this tag.
+      - name: Verify the published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          dist="$RUNNER_TEMP/dist"
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/published"
+          cd "$RUNNER_TEMP/published"
+          for file in *; do
+            cmp "$file" "$dist/$file"
+            case $file in
+              keynook.rb | install.sh | install.ps1) ;;
+              *.sha256) sha256sum --check --strict "$file" ;;
+              *) gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
+                   --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
+                   --source-ref "refs/tags/$TAG" >/dev/null ;;
+            esac
+          done
 
   homebrew:
     name: Update the Homebrew tap
