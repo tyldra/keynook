@@ -517,7 +517,7 @@ jobs:
           if [[ -z "$url" ]]; then
             url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md")
           fi
-          gh pr merge "$url" --auto --squash
+          gh pr merge "$url" --auto --squash --subject "$title (#${url##*/})" --body ""
           echo "Pull request: $url"
 
   scoop:
@@ -598,7 +598,7 @@ jobs:
           if [[ -z "$url" ]]; then
             url=$(gh pr create --base main --head "$branch" --title "$title" --body-file "$RUNNER_TEMP/body.md")
           fi
-          gh pr merge "$url" --auto --squash
+          gh pr merge "$url" --auto --squash --subject "$title (#${url##*/})" --body ""
           echo "Pull request: $url"
 
   packages:
