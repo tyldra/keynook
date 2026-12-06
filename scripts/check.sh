@@ -19,7 +19,11 @@
 # "all" runs CHECK_TEST_CMD; "none" runs CHECK_TEST_BUILD_CMD, which builds the
 # tests without running them; a list of names runs CHECK_SELECTED_TEST_CMD with
 # the names as its arguments, for example
-# CHECK_SELECTED_TEST_CMD='vitest related --run "$@"'.
+# CHECK_SELECTED_TEST_CMD='vitest related --run "$@"'. With no selected-test
+# command, a list of names runs every test.
+#
+# The commands below sit in single quotes: put a command that needs a single
+# quote in a script and call that.
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -153,6 +157,10 @@ run_timed() {
 run_command_stage() {
   local stage=$1 cmd tool name names=()
   cmd=$(stage_command "$stage")
+  # Names but no command that takes them: run everything rather than nothing.
+  if [ -z "$cmd" ] && [ "$stage" = test ] && [ "$TESTS" != all ] && [ "$TESTS" != none ]; then
+    cmd=$TEST_CMD
+  fi
   if [ -z "$cmd" ] && [ "$stage" = test ] && [ "$TESTS" = none ]; then
     record test ok "no test reaches this change"
     return
@@ -164,7 +172,12 @@ run_command_stage() {
   case $cmd in
     *'{{'*) skip_or_fail "$stage" "command not configured: $cmd"; return ;;
   esac
-  read -r tool _ <<<"$cmd"
+  # The tool is the first word after any VAR=value assignments, whose values
+  # may be quoted and hold spaces.
+  local rest=$cmd
+  local assignment="^[A-Za-z_][A-Za-z0-9_]*=(\"[^\"]*\"|'[^']*'|[^[:space:]\"'])*[[:space:]]+(.*)\$"
+  while [[ $rest =~ $assignment ]]; do rest=${BASH_REMATCH[2]}; done
+  read -r tool _ <<<"$rest"
   if ! command -v "$tool" >/dev/null 2>&1; then
     skip_or_fail "$stage" "missing tool: $tool"
     return
@@ -174,7 +187,8 @@ run_command_stage() {
     # never pasted into the command.
     read -r -a names <<<"$TESTS"
     for name in "${names[@]}"; do
-      [[ $name =~ ^[A-Za-z0-9_./:-]+$ ]] || die "CHECK_TESTS has an unsafe name: $name"
+      # A leading dash would reach the test runner as an option.
+      [[ $name =~ ^[A-Za-z0-9_./:][A-Za-z0-9_./:-]*$ ]] || die "CHECK_TESTS has an unsafe name: $name"
     done
   fi
   run_timed "$stage" "$cmd" bash -c "set -euo pipefail; $cmd" check ${names[@]+"${names[@]}"}
@@ -189,6 +203,10 @@ shell_files() {
 }
 
 run_shell_stage() {
+  # The scope cases need only bash and git, so they run without shellcheck too.
+  if [ -x scripts/ci-scope.test.sh ]; then
+    run_timed shell "ci-scope cases" scripts/ci-scope.test.sh
+  fi
   local files=()
   while IFS= read -r f; do
     [ -n "$f" ] && files+=("$f")
@@ -202,9 +220,6 @@ run_shell_stage() {
     return
   fi
   run_timed shell "shellcheck (${#files[@]} files)" shellcheck --severity=warning "${files[@]}"
-  if [ -x scripts/ci-scope.test.sh ]; then
-    run_timed shell "ci-scope cases" scripts/ci-scope.test.sh
-  fi
 }
 
 run_workflows_stage() {
@@ -219,7 +234,8 @@ run_workflows_stage() {
       return
     fi
   done
-  # actionlint for syntax and expressions, zizmor for injection, permissions and pins.
+  # actionlint for syntax and expressions; zizmor for injection, permissions and pins in
+  # the workflows, local composite actions and the Dependabot settings under .github.
   run_timed workflows "actionlint, zizmor" bash -c 'actionlint && zizmor --offline --min-severity low .github'
 }
 

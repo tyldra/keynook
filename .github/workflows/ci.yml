@@ -27,8 +27,10 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # Cancel superseded pull request runs only; every default-branch run completes.
+  # A new push to a pull request cancels its older run. Every other run gets its
+  # own group: in a shared group a newer run replaces a pending one, so a
+  # commit on main would go unchecked.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -64,13 +66,14 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BEFORE: ${{ github.event.before }}
+          FORCED: ${{ github.event.forced }}
         run: |
           base=""
           case "$EVENT" in
             pull_request) base=$(git rev-parse HEAD^1) ;;
             # A new branch or a force push has no usable "before": check everything.
             push)
-              if git fetch --no-tags --depth=1 origin "$BEFORE"; then base=$BEFORE; fi
+              if [ "$FORCED" != true ] && git fetch --no-tags --depth=1 origin "$BEFORE"; then base=$BEFORE; fi
               ;;
           esac
           # Only a full commit ID or nothing reaches the scope script.
