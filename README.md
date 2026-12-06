@@ -29,6 +29,12 @@
 
 ---
 
+> [!IMPORTANT]
+> Keynook is before 1.0, so commands, options and settings can still change
+> between releases. Each release's notes start with what you need to do, if
+> anything, and [CHANGELOG.md](CHANGELOG.md) lists every change. New versions
+> appear under [Releases](https://github.com/tyldra/keynook/releases).
+
 Keynook keeps your API keys in your system's own secret store and gives them to the programs that need them: your shells, the apps you open, or only the one command you name. The store is the login Keychain on macOS, the Secret Service (GNOME Keyring or KWallet) on Linux and Credential Manager on Windows. The values never sit in a dotfile, and Keynook doesn't print one unless you ask.
 
 Run `keynook` on its own for a full-screen manager in your terminal, or use the commands below in scripts.
