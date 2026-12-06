@@ -1,0 +1,590 @@
+use std::collections::HashMap;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use keynook_core::approval::duration_text;
+use keynook_core::project::Project;
+use keynook_core::settings::{CLIPBOARD_CHOICES, GRANT_CHOICES, Settings};
+use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
+use time::OffsetDateTime;
+
+/// What the view needs from the program around it.
+pub trait Host {
+    fn keynook(&self) -> &Keynook;
+    /// The project the view was opened in.
+    fn project(&self) -> Option<Project>;
+    /// The system's approval prompt for something a person does, like showing a value.
+    fn confirm_person(&self, what: &str) -> Result<(), KeynookError>;
+    fn copy(&self, value: &SecretValue, seconds: u64) -> Result<(), KeynookError>;
+    /// A line to show when the view opens, such as a newer version being out.
+    fn announcement(&self) -> Option<String> {
+        None
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Row {
+    Heading(String),
+    /// A name the project reads, and whether its key is there.
+    Need {
+        name: KeyName,
+        key: KeyName,
+        present: bool,
+    },
+    Key(KeyName),
+    Blank,
+}
+
+impl Row {
+    fn selectable(&self) -> bool {
+        matches!(self, Row::Need { .. } | Row::Key(_))
+    }
+
+    /// The key this row acts on.
+    pub fn key(&self) -> Option<&KeyName> {
+        match self {
+            Row::Need { key, .. } | Row::Key(key) => Some(key),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Prompt {
+    NewName,
+    Value { name: KeyName, new: bool },
+    Rename(KeyName),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Mode {
+    Browse,
+    Search,
+    Prompt { prompt: Prompt, text: String },
+    ConfirmDelete(KeyName),
+    Settings { selected: usize },
+}
+
+pub struct Screen {
+    pub project: Option<Project>,
+    pub rows: Vec<Row>,
+    pub hints: HashMap<KeyName, String>,
+    pub selected: usize,
+    pub top: usize,
+    pub search: String,
+    pub mode: Mode,
+    /// The one value on show, until the selection moves or tab is pressed again.
+    pub revealed: Option<(KeyName, SecretValue)>,
+    pub message: Option<(String, bool)>,
+    pub settings: Settings,
+    pub access: String,
+    /// The person confirmed once; showing and copying don't ask again in this view.
+    unlocked: bool,
+    pub quit: bool,
+    pub help: bool,
+}
+
+pub const SETTINGS_ROWS: usize = 4;
+
+impl Screen {
+    pub fn new(host: &dyn Host) -> Self {
+        let mut screen = Self {
+            project: host.project(),
+            rows: Vec::new(),
+            hints: HashMap::new(),
+            selected: 0,
+            top: 0,
+            search: String::new(),
+            mode: Mode::Browse,
+            revealed: None,
+            message: None,
+            settings: host.keynook().settings(),
+            access: String::new(),
+            unlocked: false,
+            quit: false,
+            help: false,
+        };
+        screen.reload(host);
+        if screen.message.is_none() {
+            screen.message = host.announcement().map(|text| (text, false));
+        }
+        screen
+    }
+
+    /// Reads the keys, the project and the hints again, keeping the selection on the same key.
+    pub fn reload(&mut self, host: &dyn Host) {
+        let keynook = host.keynook();
+        let current = self.selected_key().cloned();
+        self.settings = keynook.settings();
+        let keys = match keynook.keys() {
+            Ok(keys) => keys,
+            Err(error) => {
+                self.message = Some((error.message, true));
+                Vec::new()
+            }
+        };
+        self.hints = keys
+            .iter()
+            .map(|key| {
+                let hint = match keynook.value(key) {
+                    Ok(Some(value)) => value.hint(),
+                    Ok(None) => "gone".into(),
+                    Err(_) => "can't read".into(),
+                };
+                (key.clone(), hint)
+            })
+            .collect();
+        let filter = self.search.to_uppercase();
+        let matches = |name: &KeyName| filter.is_empty() || name.as_str().contains(&filter);
+        let mut rows = Vec::new();
+        self.access = access_text(keynook, self.project.as_ref(), &self.settings);
+        if let Some(project) = &self.project
+            && let Ok(plan) = keynook.plan(project)
+        {
+            let needs: Vec<Row> = plan
+                .needs
+                .iter()
+                .filter(|n| n.present || n.need.looks_secret())
+                .filter(|n| matches(&n.need.name))
+                .map(|n| Row::Need {
+                    name: n.need.name.clone(),
+                    key: n.need.key.clone(),
+                    present: n.present,
+                })
+                .collect();
+            if !needs.is_empty() {
+                rows.push(Row::Heading("Needed here".into()));
+                rows.extend(needs);
+                rows.push(Row::Blank);
+            }
+        }
+        let all: Vec<Row> = keys
+            .into_iter()
+            .filter(|k| matches(k))
+            .map(Row::Key)
+            .collect();
+        rows.push(Row::Heading("All keys".into()));
+        if all.is_empty() {
+            rows.push(Row::Blank);
+        }
+        rows.extend(all);
+        self.rows = rows;
+        let selectable: Vec<usize> = self.selectable();
+        self.selected = current
+            .and_then(|key| {
+                selectable
+                    .iter()
+                    .copied()
+                    .find(|&i| self.rows[i].key() == Some(&key))
+            })
+            .or_else(|| selectable.first().copied())
+            .unwrap_or(0);
+    }
+
+    fn selectable(&self) -> Vec<usize> {
+        (0..self.rows.len())
+            .filter(|&i| self.rows[i].selectable())
+            .collect()
+    }
+
+    pub fn selected_row(&self) -> Option<&Row> {
+        self.rows.get(self.selected).filter(|r| r.selectable())
+    }
+
+    pub fn selected_key(&self) -> Option<&KeyName> {
+        self.selected_row().and_then(Row::key)
+    }
+
+    fn say(&mut self, text: impl Into<String>) {
+        self.message = Some((text.into(), false));
+    }
+
+    fn fail(&mut self, error: KeynookError) {
+        self.message = Some((error.message, true));
+    }
+
+    fn step(&mut self, by: isize) {
+        let selectable = self.selectable();
+        let Some(position) = selectable.iter().position(|&i| i == self.selected) else {
+            return;
+        };
+        let next = (position as isize + by).clamp(0, selectable.len() as isize - 1) as usize;
+        if selectable[next] != self.selected {
+            self.selected = selectable[next];
+            self.revealed = None;
+        }
+    }
+
+    pub fn handle(&mut self, key: KeyEvent, host: &dyn Host) {
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+            if self.mode == Mode::Browse {
+                self.quit = true;
+            } else {
+                self.mode = Mode::Browse;
+            }
+            return;
+        }
+        self.message = None;
+        match self.mode.clone() {
+            Mode::Browse => self.browse(key, host),
+            Mode::Search => self.searching(key, host),
+            Mode::Prompt { prompt, text } => self.prompting(key, prompt, text, host),
+            Mode::ConfirmDelete(name) => {
+                self.mode = Mode::Browse;
+                if matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y')) {
+                    match host.keynook().remove(&name) {
+                        Ok(_) => self.say(format!("Deleted {name}")),
+                        Err(error) => self.fail(error),
+                    }
+                    self.revealed = None;
+                    self.reload(host);
+                }
+            }
+            Mode::Settings { selected } => self.settings_key(key, selected, host),
+        }
+    }
+
+    fn browse(&mut self, key: KeyEvent, host: &dyn Host) {
+        match key.code {
+            KeyCode::Char('q') => self.quit = true,
+            KeyCode::Esc => {
+                if !self.search.is_empty() {
+                    self.search.clear();
+                    self.reload(host);
+                } else if self.revealed.take().is_none() {
+                    self.quit = true;
+                }
+            }
+            KeyCode::Down | KeyCode::Char('j') => self.step(1),
+            KeyCode::Up | KeyCode::Char('k') => self.step(-1),
+            KeyCode::PageDown => self.step(10),
+            KeyCode::PageUp => self.step(-10),
+            KeyCode::Home | KeyCode::Char('g') => self.step(-10_000),
+            KeyCode::End | KeyCode::Char('G') => self.step(10_000),
+            KeyCode::Char('/') => self.mode = Mode::Search,
+            KeyCode::Char('?') => self.help = !self.help,
+            KeyCode::Char('s') => self.mode = Mode::Settings { selected: 0 },
+            KeyCode::Char('a') => {
+                self.mode = Mode::Prompt {
+                    prompt: Prompt::NewName,
+                    text: String::new(),
+                }
+            }
+            KeyCode::Enter => match self.selected_row().cloned() {
+                Some(Row::Need {
+                    key,
+                    present: false,
+                    ..
+                }) => {
+                    self.mode = Mode::Prompt {
+                        prompt: Prompt::Value {
+                            name: key,
+                            new: true,
+                        },
+                        text: String::new(),
+                    };
+                }
+                Some(_) => self.reveal(host),
+                None => {}
+            },
+            KeyCode::Char('e') => {
+                if let Some(name) = self.selected_key().cloned() {
+                    let new = !self.hints.contains_key(&name);
+                    self.mode = Mode::Prompt {
+                        prompt: Prompt::Value { name, new },
+                        text: String::new(),
+                    };
+                }
+            }
+            KeyCode::Char('r') => {
+                if let Some(name) = self
+                    .selected_key()
+                    .cloned()
+                    .filter(|n| self.hints.contains_key(n))
+                {
+                    self.mode = Mode::Prompt {
+                        text: name.to_string(),
+                        prompt: Prompt::Rename(name),
+                    };
+                }
+            }
+            KeyCode::Char('d') | KeyCode::Delete => {
+                if let Some(name) = self
+                    .selected_key()
+                    .cloned()
+                    .filter(|n| self.hints.contains_key(n))
+                {
+                    self.mode = Mode::ConfirmDelete(name);
+                }
+            }
+            KeyCode::Char('c') => self.copy(host),
+            KeyCode::Tab => self.reveal(host),
+            _ => {}
+        }
+    }
+
+    fn unlock(&mut self, host: &dyn Host) -> bool {
+        if self.unlocked {
+            return true;
+        }
+        match host.confirm_person("show and copy values in Keynook") {
+            Ok(()) => {
+                self.unlocked = true;
+                true
+            }
+            Err(error) => {
+                self.fail(error);
+                false
+            }
+        }
+    }
+
+    fn value_of_selected(&mut self, host: &dyn Host) -> Option<(KeyName, SecretValue)> {
+        let name = self.selected_key().cloned()?;
+        match host.keynook().value(&name) {
+            Ok(Some(value)) => Some((name, value)),
+            Ok(None) => {
+                self.say(format!("There's no {name} yet; press e to add it"));
+                None
+            }
+            Err(error) => {
+                self.fail(error);
+                None
+            }
+        }
+    }
+
+    fn reveal(&mut self, host: &dyn Host) {
+        if self.revealed.take().is_some() {
+            return;
+        }
+        if self
+            .selected_key()
+            .is_some_and(|n| !self.hints.contains_key(n))
+        {
+            return;
+        }
+        if !self.unlock(host) {
+            return;
+        }
+        self.revealed = self.value_of_selected(host);
+    }
+
+    fn copy(&mut self, host: &dyn Host) {
+        if self
+            .selected_key()
+            .is_none_or(|n| !self.hints.contains_key(n))
+            || !self.unlock(host)
+        {
+            return;
+        }
+        if let Some((name, value)) = self.value_of_selected(host) {
+            let seconds = u64::from(self.settings.clipboard_seconds);
+            match host.copy(&value, seconds) {
+                Ok(()) => self.say(format!("Copied {name}; it clears in {seconds} seconds")),
+                Err(error) => self.fail(error),
+            }
+        }
+    }
+
+    fn searching(&mut self, key: KeyEvent, host: &dyn Host) {
+        match key.code {
+            KeyCode::Esc => {
+                self.search.clear();
+                self.mode = Mode::Browse;
+            }
+            KeyCode::Enter | KeyCode::Down | KeyCode::Up => self.mode = Mode::Browse,
+            KeyCode::Backspace => {
+                self.search.pop();
+            }
+            KeyCode::Char(c) if c.is_ascii_alphanumeric() || c == '_' => self.search.push(c),
+            _ => return,
+        }
+        self.reload(host);
+    }
+
+    fn prompting(&mut self, key: KeyEvent, prompt: Prompt, mut text: String, host: &dyn Host) {
+        match key.code {
+            KeyCode::Esc => {
+                self.mode = Mode::Browse;
+                return;
+            }
+            KeyCode::Backspace => {
+                text.pop();
+            }
+            KeyCode::Char(c) if !c.is_control() => {
+                let c = if matches!(prompt, Prompt::Value { .. }) {
+                    c
+                } else {
+                    c.to_ascii_uppercase()
+                };
+                text.push(c);
+            }
+            KeyCode::Enter => {
+                self.mode = Mode::Browse;
+                self.finish(prompt, text, host);
+                return;
+            }
+            _ => {}
+        }
+        self.mode = Mode::Prompt { prompt, text };
+    }
+
+    fn finish(&mut self, prompt: Prompt, text: String, host: &dyn Host) {
+        let keynook = host.keynook();
+        match prompt {
+            Prompt::NewName => match KeyName::new(text.trim()) {
+                Ok(name) if self.hints.contains_key(&name) => {
+                    self.say(format!("{name} is already here; press e to change it"))
+                }
+                Ok(name) => {
+                    self.mode = Mode::Prompt {
+                        prompt: Prompt::Value { name, new: true },
+                        text: String::new(),
+                    }
+                }
+                Err(error) => self.fail(KeynookError::new(error.to_string())),
+            },
+            Prompt::Value { name, new } => match SecretValue::new(text.trim()) {
+                Ok(value) => match keynook.add(&name, &value, !new) {
+                    Ok(()) => {
+                        self.say(if new {
+                            format!("Added {name}")
+                        } else {
+                            format!("Saved {name}")
+                        });
+                        self.revealed = None;
+                        self.reload(host);
+                        self.select(&name);
+                    }
+                    Err(error) => self.fail(error),
+                },
+                Err(error) => self.fail(KeynookError::new(error.to_string())),
+            },
+            Prompt::Rename(old) => match KeyName::new(text.trim()) {
+                Ok(new) if new == old => {}
+                Ok(new) => match keynook.rename(&old, &new) {
+                    Ok(()) => {
+                        self.say(format!("Renamed {old} to {new}"));
+                        self.revealed = None;
+                        self.reload(host);
+                        self.select(&new);
+                    }
+                    Err(error) => self.fail(error),
+                },
+                Err(error) => self.fail(KeynookError::new(error.to_string())),
+            },
+        }
+    }
+
+    fn select(&mut self, name: &KeyName) {
+        if let Some(index) = self.rows.iter().rposition(|r| r.key() == Some(name)) {
+            self.selected = index;
+        }
+    }
+
+    fn settings_key(&mut self, key: KeyEvent, selected: usize, host: &dyn Host) {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('s') => {
+                self.mode = Mode::Browse;
+                self.reload(host);
+            }
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.mode = Mode::Settings {
+                    selected: (selected + 1).min(SETTINGS_ROWS - 1),
+                };
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.mode = Mode::Settings {
+                    selected: selected.saturating_sub(1),
+                };
+            }
+            KeyCode::Enter
+            | KeyCode::Char(' ')
+            | KeyCode::Right
+            | KeyCode::Left
+            | KeyCode::Char('l')
+            | KeyCode::Char('h') => {
+                let back = matches!(key.code, KeyCode::Left | KeyCode::Char('h'));
+                let mut settings = self.settings.clone();
+                match selected {
+                    0 => {
+                        if settings.approval
+                            && let Err(error) = host.confirm_person("turn approval off")
+                        {
+                            self.fail(error);
+                            return;
+                        }
+                        settings.approval = !settings.approval;
+                    }
+                    1 => {
+                        settings.grant_minutes = cycle(&GRANT_CHOICES, settings.grant_minutes, back)
+                    }
+                    2 => {
+                        if settings.mask
+                            && let Err(error) = host.confirm_person("show values in command output")
+                        {
+                            self.fail(error);
+                            return;
+                        }
+                        settings.mask = !settings.mask;
+                    }
+                    _ => {
+                        settings.clipboard_seconds =
+                            cycle(&CLIPBOARD_CHOICES, settings.clipboard_seconds, back)
+                    }
+                }
+                match host.keynook().settings_file().save(&settings) {
+                    Ok(()) => self.settings = settings,
+                    Err(error) => self.fail(error),
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The settings as label and value, in order.
+    pub fn settings_rows(&self) -> [(&'static str, String); SETTINGS_ROWS] {
+        let on = |b: bool| if b { "on".to_owned() } else { "off".to_owned() };
+        [
+            (
+                "Ask before a project reads its keys",
+                on(self.settings.approval),
+            ),
+            (
+                "One approval lasts",
+                duration_text(self.settings.grant_minutes),
+            ),
+            ("Hide values in command output", on(self.settings.mask)),
+            (
+                "Clear the clipboard after",
+                format!("{} seconds", self.settings.clipboard_seconds),
+            ),
+        ]
+    }
+}
+
+fn cycle(choices: &[u32], current: u32, back: bool) -> u32 {
+    let position = choices.iter().position(|&c| c == current);
+    match (position, back) {
+        (Some(i), false) => choices[(i + 1) % choices.len()],
+        (Some(i), true) => choices[(i + choices.len() - 1) % choices.len()],
+        (None, _) => choices[0],
+    }
+}
+
+fn access_text(keynook: &Keynook, project: Option<&Project>, settings: &Settings) -> String {
+    if !settings.approval {
+        return "approval off".into();
+    }
+    let Some(project) = project else {
+        return String::new();
+    };
+    let now = OffsetDateTime::now_utc();
+    match keynook.grants().active(&project.id, now) {
+        Some(until) => format!(
+            "approved · {} min left",
+            ((until - now).whole_seconds() + 59) / 60
+        ),
+        None => "asks before running".into(),
+    }
+}

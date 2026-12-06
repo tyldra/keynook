@@ -1,0 +1,240 @@
+//! Drives the full-screen view through keys and reads what it would draw.
+
+use std::cell::Cell;
+use std::path::Path;
+use std::sync::Arc;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use keynook_core::approval::{Approval, FixedApprover};
+use keynook_core::paths::KeynookEnvironment;
+use keynook_core::project::Project;
+use keynook_core::store::MemoryStore;
+use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
+use keynook_tui::{Host, Mode, Screen, render, text};
+
+const VALUE: &str = "sk-live-abcdefghijklmnop";
+
+struct TestHost {
+    keynook: Keynook,
+    project: Option<Project>,
+    person_says_yes: bool,
+    asked: Cell<usize>,
+    copied: Cell<usize>,
+}
+
+impl Host for TestHost {
+    fn keynook(&self) -> &Keynook {
+        &self.keynook
+    }
+    fn project(&self) -> Option<Project> {
+        self.project.clone()
+    }
+    fn confirm_person(&self, _: &str) -> Result<(), KeynookError> {
+        self.asked.set(self.asked.get() + 1);
+        if self.person_says_yes {
+            Ok(())
+        } else {
+            Err(KeynookError::new("Not approved."))
+        }
+    }
+    fn copy(&self, _: &SecretValue, _: u64) -> Result<(), KeynookError> {
+        self.copied.set(self.copied.get() + 1);
+        Ok(())
+    }
+}
+
+fn host(home: &Path, yes: bool) -> TestHost {
+    let root = home.join("app");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join(".env.example"),
+        "OPENAI_API_KEY=\nGH_TOKEN=\nPORT=\n",
+    )
+    .unwrap();
+    TestHost {
+        keynook: Keynook {
+            environment: KeynookEnvironment::new(|_| None, home.to_owned()),
+            store: Arc::new(MemoryStore::with(&[
+                ("OPENAI_API_KEY", VALUE),
+                ("STRIPE_KEY", "rk_test_1234567890"),
+            ])),
+            approver: Arc::new(FixedApprover(Approval::Approved)),
+            store_name: "test store",
+        },
+        project: Some(Project::find(&root)),
+        person_says_yes: yes,
+        asked: Cell::new(0),
+        copied: Cell::new(0),
+    }
+}
+
+fn press(screen: &mut Screen, host: &TestHost, code: KeyCode) {
+    screen.handle(KeyEvent::new(code, KeyModifiers::NONE), host);
+}
+
+fn type_text(screen: &mut Screen, host: &TestHost, text: &str) {
+    for c in text.chars() {
+        press(screen, host, KeyCode::Char(c));
+    }
+}
+
+fn select(screen: &mut Screen, host: &TestHost, name: &str) {
+    for _ in 0..10 {
+        if screen.selected_key().map(KeyName::as_str) == Some(name) {
+            return;
+        }
+        press(screen, host, KeyCode::Down);
+    }
+    panic!("{name} isn't in the list");
+}
+
+fn drawn(screen: &mut Screen) -> String {
+    render(screen, 100, 24)
+        .iter()
+        .map(text)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+#[test]
+fn opens_with_values_hidden_and_the_project_first() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    let shown = drawn(&mut screen);
+    assert!(!shown.contains(VALUE), "{shown}");
+    assert!(shown.contains("app"));
+    assert!(
+        shown.contains("GH_TOKEN"),
+        "a missing key the project reads is listed"
+    );
+    assert!(shown.contains("missing"));
+    assert!(!shown.contains("PORT"), "settings-like names stay out");
+    assert!(shown.contains("All keys"));
+    assert!(shown.contains("STRIPE_KEY"));
+    assert_eq!(screen.selected_key().map(KeyName::as_str), Some("GH_TOKEN"));
+}
+
+#[test]
+fn tab_shows_one_value_only_after_the_person_confirms() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "OPENAI_API_KEY");
+    press(&mut screen, &host, KeyCode::Tab);
+    assert_eq!(host.asked.get(), 1);
+    assert!(drawn(&mut screen).contains(VALUE));
+    press(&mut screen, &host, KeyCode::Tab);
+    assert!(!drawn(&mut screen).contains(VALUE), "tab again hides it");
+    press(&mut screen, &host, KeyCode::Tab);
+    assert_eq!(host.asked.get(), 1, "asks once per view");
+    press(&mut screen, &host, KeyCode::Down);
+    assert!(!drawn(&mut screen).contains(VALUE), "moving hides it");
+}
+
+#[test]
+fn a_refusal_shows_nothing_and_copies_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), false);
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "OPENAI_API_KEY");
+    press(&mut screen, &host, KeyCode::Tab);
+    press(&mut screen, &host, KeyCode::Char('c'));
+    let shown = drawn(&mut screen);
+    assert!(!shown.contains(VALUE));
+    assert_eq!(host.copied.get(), 0);
+    assert!(shown.contains("Not approved."));
+}
+
+#[test]
+fn enter_on_a_missing_key_asks_for_its_value_without_echoing_it() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    assert_eq!(screen.selected_key().map(KeyName::as_str), Some("GH_TOKEN"));
+    press(&mut screen, &host, KeyCode::Enter);
+    type_text(&mut screen, &host, "ghp_secretsecret");
+    assert!(!drawn(&mut screen).contains("ghp_secretsecret"));
+    press(&mut screen, &host, KeyCode::Enter);
+    let stored = host
+        .keynook
+        .value(&KeyName::new("GH_TOKEN").unwrap())
+        .unwrap()
+        .unwrap();
+    assert_eq!(stored.exposed(), "ghp_secretsecret");
+    assert!(drawn(&mut screen).contains("Added GH_TOKEN"));
+}
+
+#[test]
+fn search_narrows_the_list() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('/'));
+    type_text(&mut screen, &host, "stripe");
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("STRIPE_KEY"));
+    assert!(!shown.contains("OPENAI_API_KEY"));
+}
+
+#[test]
+fn delete_asks_first() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "OPENAI_API_KEY");
+    press(&mut screen, &host, KeyCode::Char('d'));
+    assert!(matches!(screen.mode, Mode::ConfirmDelete(_)));
+    press(&mut screen, &host, KeyCode::Char('n'));
+    assert!(
+        host.keynook
+            .value(&KeyName::new("OPENAI_API_KEY").unwrap())
+            .unwrap()
+            .is_some()
+    );
+    press(&mut screen, &host, KeyCode::Char('d'));
+    press(&mut screen, &host, KeyCode::Char('y'));
+    assert!(
+        host.keynook
+            .value(&KeyName::new("OPENAI_API_KEY").unwrap())
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
+fn turning_approval_off_needs_the_person() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), false);
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('s'));
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(host.keynook.settings().approval, "a refusal keeps it on");
+    let yes = TestHost {
+        person_says_yes: true,
+        ..host
+    };
+    press(&mut screen, &yes, KeyCode::Enter);
+    assert!(!yes.keynook.settings().approval);
+    press(&mut screen, &yes, KeyCode::Enter);
+    assert!(
+        yes.keynook.settings().approval,
+        "turning it on needs no prompt"
+    );
+    assert_eq!(
+        yes.asked.get(),
+        2,
+        "one refusal, one yes, nothing for turning it on"
+    );
+}
+
+#[test]
+fn fits_a_narrow_terminal() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    for line in render(&mut screen, 30, 8) {
+        assert!(text(&line).chars().count() <= 30, "{}", text(&line));
+    }
+    assert_eq!(render(&mut screen, 30, 8).len(), 8);
+}
