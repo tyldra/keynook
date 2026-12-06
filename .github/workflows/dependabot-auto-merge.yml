@@ -6,7 +6,8 @@
 #
 # A major update (semver-major in Dependabot's commit message, or below 1.0 a
 # new minor version, 0.3 to 0.4) can remove or change what the project uses,
-# so it never merges by itself. The first run
+# so it never merges by itself, and neither does a pull request with a commit
+# that isn't Dependabot's own signed one. The first run
 # that sees one opens a draft pull request from the same commit, on
 # deps/major/<Dependabot's branch>, for the work the update needs, and links
 # the two. Merge that one when it's done; Dependabot then closes its own. A
@@ -69,6 +70,16 @@ jobs:
             --json number,headRefName,headRefOid --jq '.[] | "\(.number) \(.headRefName) \(.headRefOid)"')
           for line in "${open[@]}"; do
             read -r number branch sha <<<"$line"
+            # Only Dependabot's own work: one commit at the head, authored by
+            # Dependabot, committed and signed by GitHub. Anyone with write access
+            # can push to its branch, and their commit must not merge unread.
+            commits=$(gh api --paginate "repos/$GH_REPO/pulls/$number/commits" --jq '.[] | [.sha,
+              (.author.login == "dependabot[bot]" and .committer.login == "web-flow"
+              and .commit.verification.verified == true)] | @tsv' </dev/null)
+            if [ "$commits" != "$sha"$'\t'true ]; then
+              echo "#$number: not a single signed Dependabot commit at its head; left for a maintainer."
+              continue
+            fi
             # Dependabot's commit message lists each update with its versions and
             # update-type.
             message=$(gh api "repos/$GH_REPO/commits/$sha" --jq .commit.message)

@@ -9,11 +9,15 @@
 #
 # - protected-files (required): only the maintainers in .github/MAINTAINERS
 #   change what decides how the project is run, checked, released or
-#   licensed. Dependabot may change workflow files only, to update action
-#   pins. With no bypass on the ruleset, a failing pull request cannot merge.
-# - linked-issue (required): a pull request from outside names the issue it
-#   resolves ("Closes #12") or is linked under Development. Maintainers,
-#   automation and Markdown-only changes need none. It reruns when the
+#   licensed. A Dependabot pull request may change workflow files only, to
+#   update action pins, and only while every commit in it is Dependabot's own
+#   signed commit; dependabot-auto-merge's working pull request for a major
+#   update (github-actions[bot]) may also hold maintainers' commits. Any other
+#   commit, or a head that moved during the run, fails. With no bypass on the
+#   ruleset, a failing pull request cannot merge.
+# - linked-issue (required): a pull request from outside names the issue in
+#   this repository that it resolves ("Closes #12") or is linked under
+#   Development. Maintainers, automation and Markdown-only changes need none. It reruns when the
 #   description changes, which is why it is not a job in ci.yml: an edit must
 #   not rerun the build, and a description-only rerun must not report
 #   "ci" as passed.
@@ -52,35 +56,44 @@ jobs:
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.pull_request.number }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
+          CHANGED: ${{ github.event.pull_request.changed_files }}
+          COMMITS: ${{ github.event.pull_request.commits }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           # The only accounts that change protected files, whatever access anyone
           # else is given: .github/MAINTAINERS on the default branch. A failed
           # read stops the step (bash -e) instead of passing it.
           maintainers=$(gh api "repos/$REPO/contents/.github/MAINTAINERS" -H 'Accept: application/vnd.github.raw')
-          while IFS= read -r line; do
-            login=${line%%#*}
-            login=${login//[[:space:]]/}
-            if [ -n "$login" ] && [ "${login,,}" = "${AUTHOR,,}" ]; then
-              echo "Opened by $AUTHOR, a maintainer: any file may change."
-              exit 0
-            fi
-          done <<< "$maintainers"
-          # A working pull request for a major Dependabot update, which
-          # dependabot-auto-merge opens with GITHUB_TOKEN: only a workflow in this
-          # repository can open one, and only people with write access push to it.
-          if [ "$AUTHOR" = 'github-actions[bot]' ]; then
-            echo "Opened by $AUTHOR from a workflow here: any file may change."
+          is_maintainer() {
+            local line login
+            while IFS= read -r line; do
+              login=${line%%#*}
+              login=${login//[[:space:]]/}
+              if [ -n "$login" ] && [ "${login,,}" = "${1,,}" ]; then return 0; fi
+            done <<< "$maintainers"
+            return 1
+          }
+          if is_maintainer "$AUTHOR"; then
+            echo "Opened by $AUTHOR, a maintainer: any file may change."
             exit 0
           fi
-          dependabot=0
-          if [ "$AUTHOR" = 'dependabot[bot]' ]; then dependabot=1; fi
+          # The file listing stops at 3000 files; past that nothing can be judged.
+          if [ "$CHANGED" -gt 3000 ]; then
+            echo "::error::$CHANGED changed files: only a maintainer can open a pull request this large."
+            exit 1
+          fi
           protected() {
             case $1 in
               .github/*) return 0 ;;
               LICENSE | LICENSE.* | LICENSE-* | COPYING | COPYING.* | NOTICE | NOTICE.*) return 0 ;;
               SECURITY.md | CODE_OF_CONDUCT.md | CONTRIBUTING.md | GOVERNANCE.md | SUPPORT.md) return 0 ;;
+              docs/SECURITY.md | docs/CODE_OF_CONDUCT.md | docs/CONTRIBUTING.md) return 0 ;;
+              docs/GOVERNANCE.md | docs/SUPPORT.md) return 0 ;;
               MAINTAINERS | MAINTAINERS.md | CODEOWNERS | docs/CODEOWNERS) return 0 ;;
-              AGENTS.md | */AGENTS.md) return 0 ;;
+              # Agent instructions and settings steer maintainers' tools.
+              AGENTS.md | */AGENTS.md | CLAUDE.md | */CLAUDE.md | GEMINI.md | */GEMINI.md) return 0 ;;
+              .claude/* | .agents/* | .cursor/* | .mcp.json) return 0 ;;
+              */.claude/* | */.agents/* | */.cursor/* | */.mcp.json) return 0 ;;
               scripts/check.sh | scripts/ci-scope.*) return 0 ;;
               # The scripts people run to install Keynook, and the scripts that
               # build, sign and describe a release, its packages and manifests.
@@ -94,11 +107,40 @@ jobs:
           }
           # A failed listing stops the step (bash -e) instead of passing it.
           files=$(gh api --paginate "repos/$REPO/pulls/$NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')
+          # Dependabot may update action pins in workflow files, while nobody
+          # else has added to its pull request: every commit is authored by
+          # Dependabot, committed and signed by GitHub. The same holds for the
+          # working pull request dependabot-auto-merge opens for a major update
+          # (github-actions[bot]), where a maintainer's commits count too. A
+          # failed read, or more commits than the API lists (250), leaves the
+          # files protected.
+          dependabot=false
+          case $AUTHOR in
+            'dependabot[bot]' | 'github-actions[bot]')
+              if [ "$COMMITS" -lt 250 ]; then
+                foreign=$(gh api --paginate "repos/$REPO/pulls/$NUMBER/commits" --jq '.[]
+                  | select(.author.login != "dependabot[bot]" or .committer.login != "web-flow"
+                    or .commit.verification.verified != true) | .author.login // "-"')
+                dependabot=true
+                while IFS= read -r login; do
+                  [ -n "$login" ] || continue
+                  # Only a maintainer adds to the working pull request.
+                  if [ "$AUTHOR" = 'dependabot[bot]' ] || ! is_maintainer "$login"; then dependabot=false; fi
+                done <<< "$foreign"
+              fi
+              ;;
+          esac
+          # The lists show the pull request as it is now; the result lands on the
+          # commit that started this run. A moved head fails.
+          head=$(gh api "repos/$REPO/pulls/$NUMBER" --jq .head.sha)
+          if [ "$head" != "$HEAD_SHA" ]; then
+            echo "::error::The head moved since this run started; the newer run judges it."
+            exit 1
+          fi
           blocked=()
           while IFS= read -r file; do
             [ -n "$file" ] || continue
-            # Dependabot updates action pins in workflow files, nothing else here.
-            if [ "$dependabot" = 1 ]; then
+            if [ "$dependabot" = true ]; then
               case $file in .github/workflows/*) continue ;; esac
             fi
             if protected "$file"; then blocked+=("$file"); fi
@@ -133,6 +175,7 @@ jobs:
           REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.pull_request.number }}
           AUTHOR: ${{ github.event.pull_request.user.login }}
+          CHANGED: ${{ github.event.pull_request.changed_files }}
         run: |
           # Automation that opens pull requests. Add the login of any other bot
           # this repository uses; a login ending in [bot] belongs to a GitHub
@@ -149,9 +192,10 @@ jobs:
               exit 0
               ;;
           esac
-          # Failed reads stop the step (bash -e) instead of passing it.
+          # Only this repository's issues count: a pull request can also close
+          # another's. Failed reads stop the step (bash -e) instead of passing it.
           linked=$(gh pr view "$NUMBER" --repo "$REPO" --json closingIssuesReferences \
-            --jq '.closingIssuesReferences | length')
+            --jq '[.closingIssuesReferences[] | select(.repository.owner.login + "/" + .repository.name == env.REPO)] | length')
           if [ "$linked" -gt 0 ]; then
             echo "Resolves $linked issue(s)."
             exit 0
@@ -167,6 +211,8 @@ jobs:
           done <<< "$maintainers"
           files=$(gh api --paginate "repos/$REPO/pulls/$NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')
           markdown_only=1
+          # The listing stops at 3000 files: a larger change is not judged by it.
+          if [ "$CHANGED" -gt 3000 ]; then markdown_only=0; fi
           while IFS= read -r file; do
             case $file in
               *.md) ;;
