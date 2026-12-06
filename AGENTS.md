@@ -21,7 +21,7 @@ APT, DNF, APK and pacman repositories, and the plain archives.
 
 ## Skills
 
-Before working in an area below, load its skill from `~/.agents/skills/`.
+Before working in an area below, load the matching skill if your setup has it.
 Everyday skills (Git, GitHub, CI and releases, writing, this file) come from
 your own setup, not this table. Human contributors do not need them.
 

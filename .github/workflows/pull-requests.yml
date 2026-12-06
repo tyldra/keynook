@@ -11,9 +11,9 @@
 #   change what decides how the project is run, checked, released or
 #   licensed. A Dependabot pull request may change workflow files only, to
 #   update action pins, and only while every commit in it is Dependabot's own
-#   signed commit; dependabot-auto-merge's working pull request for a major
-#   update (github-actions[bot]) may also hold maintainers' commits. Any other
-#   commit, or a head that moved during the run, fails. With no bypass on the
+#   signed commit. Nothing else is exempt, other workflows' pull requests
+#   (github-actions[bot]) included: anyone with write access can push to
+#   those. A head that moved during the run fails. With no bypass on the
 #   ruleset, a failing pull request cannot merge.
 #
 # Until outside contributions cause a real problem, this is the only check. The
@@ -96,27 +96,16 @@ jobs:
           files=$(gh api --paginate "repos/$REPO/pulls/$NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')
           # Dependabot may update action pins in workflow files, while nobody
           # else has added to its pull request: every commit is authored by
-          # Dependabot, committed and signed by GitHub. The same holds for the
-          # working pull request dependabot-auto-merge opens for a major update
-          # (github-actions[bot]), where a maintainer's commits count too. A
-          # failed read, or more commits than the API lists (250), leaves the
+          # Dependabot, committed and signed by GitHub. No other bot is exempt.
+          # A failed read, or more commits than the API lists (250), leaves the
           # files protected.
           dependabot=false
-          case $AUTHOR in
-            'dependabot[bot]' | 'github-actions[bot]')
-              if [ "$COMMITS" -lt 250 ]; then
-                foreign=$(gh api --paginate "repos/$REPO/pulls/$NUMBER/commits" --jq '.[]
-                  | select(.author.login != "dependabot[bot]" or .committer.login != "web-flow"
-                    or .commit.verification.verified != true) | .author.login // "-"')
-                dependabot=true
-                while IFS= read -r login; do
-                  [ -n "$login" ] || continue
-                  # Only a maintainer adds to the working pull request.
-                  if [ "$AUTHOR" = 'dependabot[bot]' ] || ! is_maintainer "$login"; then dependabot=false; fi
-                done <<< "$foreign"
-              fi
-              ;;
-          esac
+          if [ "$AUTHOR" = 'dependabot[bot]' ] && [ "$COMMITS" -lt 250 ]; then
+            foreign=$(gh api --paginate "repos/$REPO/pulls/$NUMBER/commits" --jq '.[]
+              | select(.author.login != "dependabot[bot]" or .committer.login != "web-flow"
+                or .commit.verification.verified != true) | .sha')
+            if [ -z "$foreign" ]; then dependabot=true; fi
+          fi
           # The lists show the pull request as it is now; the result lands on the
           # commit that started this run. A moved head fails.
           head=$(gh api "repos/$REPO/pulls/$NUMBER" --jq .head.sha)
