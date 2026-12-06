@@ -35,6 +35,10 @@ None. This release needs no changes from you.
 
 **Keynook installs with one command or your package manager on every system, updates by itself to releases its maintainers signed, and updates and uninstalls the way it was installed.**
 
+### Action needed
+
+None. This release needs no changes from you.
+
 ### Security
 
 - **Updates are signed.** A copy from the install script or by hand installs only an archive whose checksum is in `feed/app.json`, the file the maintainers sign with a key kept off GitHub, and an automatic Homebrew update checks the formula against it. An older signed file served again changes nothing, so it can't bring back a withdrawn release. Until now the checksum came from the same release page as the archive. ([#73](https://github.com/tyldra/keynook/pull/73), [#74](https://github.com/tyldra/keynook/pull/74))
