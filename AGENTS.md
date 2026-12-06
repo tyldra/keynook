@@ -129,7 +129,7 @@ Run `./scripts/check.sh` once before saying the work is done.
   reach the login session.
 - Anything Keynook adds outside `~/.config/keynook` (a file, a line in a
   startup file, a login item, a Keychain item) is removed by
-  `lifecycle::uninstall` and listed in the README's "Everything Keynook adds".
+  `lifecycle::uninstall` and listed under "Everything Keynook adds" in `docs/how-it-works.md`.
   Add all three together.
 - A copy with its own `KEYNOOK_SERVICE_PREFIX` is a preview: it changes only
   its own keys and folder. Guard any change to the startup file, login item or
