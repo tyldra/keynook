@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Prints the GitHub release notes for a version from its CHANGELOG.md section: the
 # changes under reader-friendly headings, install steps, how to verify the
-# download and a link to the full diff.
+# download and a link to the full diff. Fails when the section is missing, has no
+# Action needed heading, or, after 0.10.0, has more than one entry and no bold
+# summary sentence first.
 #
 #   ./scripts/release-notes.sh <version>
 set -euo pipefail
@@ -37,6 +39,22 @@ fi
 if ! grep -q '^## Action needed$' <<<"$section"; then
   echo "release-notes.sh: the $version section has no '### Action needed' (write \"None. This release needs no changes from you.\" when empty)" >&2
   exit 1
+fi
+# Versions up to 0.10.0 stay as published.
+after_0_10_0() {
+  local major minor patch
+  IFS=. read -r major minor patch <<<"$1"
+  ((major > 0 || minor > 10 || (minor == 10 && patch > 0)))
+}
+# A release with more than one entry opens with one bold sentence that sums it up.
+if after_0_10_0 "$version"; then
+  # "None. This release needs no changes from you." under Action needed is not an entry.
+  entries=$(grep '^- ' <<<"$section" | grep -cv '^- None\. This release needs no changes' || true)
+  first=$(sed -n '/[^[:space:]]/{p;q;}' <<<"$section")
+  if [[ $entries -gt 1 && ! $first =~ ^\*\*.+\*\*$ ]]; then
+    echo "release-notes.sh: the $version section has $entries entries and must open with a one-sentence summary in bold" >&2
+    exit 1
+  fi
 fi
 # The compare link at the bottom of CHANGELOG.md; the first release has none.
 compare=$(sed -n "s/^\[$version\]: \(.*\/compare\/.*\)$/\1/p" "$changelog")
