@@ -149,17 +149,15 @@ issue describing the change instead.
 
 ## Pull requests
 
-- If your change resolves an issue, name it in the description:
-  `Closes #<number>`.
+- When an issue exists, link it in the description, maintainers included:
+  `Closes #<number>`, or `Refs #<number>` when it fixes part of it. If it
+  continues someone else's pull request, say `Based on #<number>` (or
+  `Supersedes` or `Replaces`). The release uses these links to credit
+  whoever reported the problem or started the work.
 - Dependabot's pull requests merge by themselves once the checks pass, except a
-  major update: for one of those, `dependabot-auto-merge` opens a draft pull
-  request on `deps/major/…` from the same commit, where the changes the update
-  needs are made. Dependabot's own pull request closes when that one merges.
-- When an issue exists, link it, maintainers included: `Fixes #<number>`,
-  or `Refs #<number>` when it fixes part of it. If it continues someone
-  else's pull request, say `Based on #<number>` (or `Supersedes` or
-  `Replaces`). The release uses these links to credit whoever reported the
-  problem or started the work.
+  major update: `dependabot-auto-merge` comments on it and leaves it to a
+  maintainer, who merges it or opens their own pull request from its commit
+  with the changes the update needs.
 - Fill in the pull request template: a short summary in your own words,
   where you want a careful look, and what you tested and did not test.
 - Never paste a real key value into code, tests, output or the description.
