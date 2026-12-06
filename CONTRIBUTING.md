@@ -126,16 +126,6 @@ Allowed types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`,
 `build`, `ci`, `chore`, `revert`. Mark breaking changes with `!` after the type
 or scope and explain the migration in the body.
 
-## Labels and trust
-
-Issues and pull requests carry an `area:` label for the part of Keynook they
-touch, such as `area: keychain` or `area: shell`; pull requests get theirs from
-the files they change. Anyone may open a pull request. People the maintainer
-trusts, after a merged pull request or a confirmed bug report with a fix, are
-listed in [`.github/VOUCHED.td`](.github/VOUCHED.td), and their pull requests
-are marked `contributor: vouched`. Issues and pull requests from people
-denounced there close automatically.
-
 ## Files only maintainers change
 
 Only the maintainers in [`.github/MAINTAINERS`](.github/MAINTAINERS) change
@@ -159,10 +149,8 @@ issue describing the change instead.
 
 ## Pull requests
 
-- Name the issue your change resolves in the description: `Closes #<number>`.
-  The `linked-issue` check fails without one, unless the pull request changes
-  Markdown files only, such as a typo fix. Pull requests from the maintainers
-  in [`.github/MAINTAINERS`](.github/MAINTAINERS) and from Dependabot need none.
+- If your change resolves an issue, name it in the description:
+  `Closes #<number>`.
 - Dependabot's pull requests merge by themselves once the checks pass, except a
   major update: for one of those, `dependabot-auto-merge` opens a draft pull
   request on `deps/major/…` from the same commit, where the changes the update

@@ -19,7 +19,7 @@ expect() {
 
 # Docs only: no job and no test.
 expect classify full=false README.md docs/guide.md .github/ISSUE_TEMPLATE/bug_report.yml
-expect classify full=false .github/VOUCHED.td .github/labeler.yml .github/MAINTAINERS
+expect classify full=false .github/MAINTAINERS
 expect classify code=false README.md docs/guide.md
 expect select tests=none README.md
 # The CI wiring runs everything.
