@@ -31,9 +31,8 @@ Cargo fetches the dependencies that `Cargo.lock` pins on the first build.
 ### Keep your own keys out of it
 
 Keynook works on your real secret store (the login Keychain, the Secret
-Service or Credential Manager), your session environment and
-`~/.config/keynook`. While developing, point a build at a scratch registry
-and a separate set of store items:
+Service or Credential Manager) and `~/.config/keynook`. While developing,
+point a build at a scratch folder and a separate set of store items:
 
 ```sh
 export KEYNOOK_CONFIG_DIR="$(mktemp -d)"
@@ -41,16 +40,12 @@ export KEYNOOK_SERVICE_PREFIX=keynook-dev
 cargo run -q -p keynook -- add EXAMPLE_KEY
 ```
 
-Use made-up names and values. `publish`, `add`, `set` and `rename` still
-change your session environment (`launchctl setenv` on macOS,
-`systemctl --user set-environment` on Linux), so pick names that cannot clash
-with real variables and remove them when you are done.
+Use made-up names and values, and remove them when you are done.
 
-A copy with its own `KEYNOOK_SERVICE_PREFIX` is a preview: `setup`, the
-Terminals and Open at login switches and `uninstall` leave your shell startup
-file, login item and installed program alone, and say so. Never run
-`keynook agent install` from a development build: the login agent would run
-a binary the next build replaces.
+A copy with its own `KEYNOOK_SERVICE_PREFIX` is a preview: its `uninstall`
+leaves the installed program alone, and it never removes a 0.x setup from
+your startup files or login item. `keynook setup` writes into your real
+agents' skill folders, so run it with `HOME` set to a scratch folder.
 
 ## Make a change
 
@@ -58,9 +53,10 @@ a binary the next build replaces.
 2. Keep the change focused on one purpose. Split unrelated work into separate
    pull requests.
 3. Add or update tests that prove the change. The rules live in
-   `crates/keynook-core` and are tested with an in-memory store and session
-   (`src/memory.rs`), so most tests never touch the Keychain. The full-screen
-   manager's tests are in `crates/keynook-tui/tests/screen.rs`.
+   `crates/keynook-core` and are tested with an in-memory store and a fixed
+   approver (`src/store.rs`, `src/approval.rs`), so most tests never touch the
+   Keychain or ask anyone. The full-screen view's tests are in
+   `crates/keynook-tui/tests/screen.rs`.
 4. Update documentation, and add a line to `CHANGELOG.md` under `Unreleased`
    when behavior visible to users changes. Write what a user now sees, not how
    the code changed: "`keynook list` shows keys in the order you added them",
@@ -95,10 +91,10 @@ a binary the next build replaces.
    of your own.
 
    `./scripts/e2e-test.sh "$(./scripts/package.sh "$(mktemp -d)")"` builds the
-   release archive for your system and uses it end to end: every command, the
-   shell integrations, projects and the full-screen view, against the real store
-   under a throwaway prefix. CI and the release run it on macOS, Linux and
-   Windows, and there also run setup and uninstall on the throwaway runner.
+   release archive for your system and uses it end to end: every command,
+   projects and the full-screen view, against the real store under a throwaway
+   prefix. CI and the release run it on macOS, Linux and Windows, and there
+   also clean up a planted 0.x setup and uninstall on the throwaway runner.
 
    CI runs only what your change needs (`scripts/ci-scope.sh` decides): a
    docs-only pull request finishes in seconds, and the macOS and Windows jobs
