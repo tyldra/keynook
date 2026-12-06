@@ -98,10 +98,10 @@ main() {
     say "Couldn't write $settings/script-install, so Keynook won't update itself."
   say "Installed $folder/keynook."
   case ":$PATH:" in
-    *":$folder:"*) say "Run keynook to finish: it offers to connect your terminals and apps." ;;
+    *":$folder:"*) say "Add a key with keynook add NAME, then start programs with keynook run -- <command>." ;;
     *)
-      say "Run $folder/keynook to finish: it offers to connect your terminals and apps."
-      say "Terminals you connect find keynook by themselves; elsewhere, add $folder to your PATH."
+      say "Add $folder to your PATH, then add a key with keynook add NAME"
+      say "and start programs with keynook run -- <command>."
       ;;
   esac
   finished=yes

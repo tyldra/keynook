@@ -2,17 +2,18 @@
 # Tests a release archive end to end on the system it is for, as someone who
 # downloads it would use it. It unpacks the archive into a temporary folder and
 # runs every command against this system's real secret store, under a
-# throwaway prefix and settings folder: add, get, list, set, scope, rename,
-# remove, import, export, env in each format, run with --only and profiles,
-# projects, the shell integrations (bash, zsh, PowerShell, whichever are
-# installed), copy (in CI only, since it uses the clipboard), doctor and,
-# where tmux is installed, the full-screen view.
-# Keys go to shells or on demand only, so no session environment changes.
+# throwaway prefix and settings folder: add, set, rename, remove, list, run
+# (values, masking, exit codes), a project found from its files, need, use,
+# status, scan, env-file (macOS and Linux), settings, setup with a stand-in
+# home folder, the clean-up after 0.x, doctor and, where tmux (or pywinpty on
+# Windows) is installed, the full-screen view.
+#
+# Approval asks a person, so the throwaway settings folder turns it off.
 #
 # On a GitHub Actions runner with KEYNOOK_E2E_REAL=1 it also runs the real
-# thing in the runner's home folder, which only a throwaway machine allows: setup,
-# the login item, a key published to apps, a new shell that loads the keys,
-# then uninstall, checking that nothing is left behind.
+# thing in the runner's home folder, which only a throwaway machine allows: a
+# 0.x setup planted there is cleaned up by the first command, then uninstall
+# removes everything.
 #
 #   ./scripts/e2e-test.sh <archive>
 #
@@ -59,7 +60,7 @@ skip() {
   echo "e2e: skip: $*"
 }
 kn() { "$program" "$@"; }
-# The program as the system names it, for PowerShell, which can't run a Git Bash path.
+# The program as the system names it, for Windows tools that can't run a Git Bash path.
 native_program=$program
 [ "$system" = windows ] && native_program=$(cygpath -w "$program")
 # within <seconds> <command...>: runs it, and fails if it hasn't finished by then.
@@ -93,10 +94,11 @@ expect_lacks() { # <what> <text> <needle>
 export KEYNOOK_CONFIG_DIR="$work/config"
 export KEYNOOK_SERVICE_PREFIX="keynook-e2e-$RANDOM$RANDOM"
 export KEYNOOK_NO_UPDATE_CHECK=1
-names=(E2E_SHELLS E2E_DEMAND E2E_PROF E2E_PROF_DEV E2E_LOOSE_DEV E2E_RENAMED E2E_IMPORTED E2E_EXPORTED)
+names=(E2E_TRICKY E2E_UNICODE E2E_WORK E2E_RENAMED E2E_SCANNED_TOKEN E2E_MISSING_KEY)
 cleanup() {
   for name in "${names[@]}"; do kn remove "$name" --yes >/dev/null 2>&1 || true; done
   if [ -n "${tmux_socket:-}" ]; then tmux -L "$tmux_socket" kill-server >/dev/null 2>&1 || true; fi
+  if [ -n "${serving:-}" ]; then kill "$serving" >/dev/null 2>&1 || true; fi
   rm -rf "$work"
 }
 # In bash 3.2, the macOS bash, an unset variable under set -u runs the EXIT
@@ -114,154 +116,116 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Quoting that breaks naive shell or PowerShell output: a quote, a dollar sign,
-# a backslash, a hash and spaces.
+# Quoting that breaks naive shell output: a quote, a dollar sign, a backslash,
+# a hash and spaces.
 tricky="it's \"q\" \$HOME \\b #x"
 unicode="ключ ✓ $version"
+# value <NAME> [run options]: the value a command started by keynook run sees.
+value() {
+  local name=$1
+  shift
+  kn run "$@" --no-mask -- sh -c "printf %s \"\$$name\""
+}
 
 echo "e2e: $(basename "$archive") on $system, prefix $KEYNOOK_SERVICE_PREFIX"
 expect_eq "--version" "$(kn --version)" "$version"
+
+# The 0.x files a new version removes by itself, and what it keeps.
+mkdir -p "$KEYNOOK_CONFIG_DIR"
+printf 'E2E_OLD\n' >"$KEYNOOK_CONFIG_DIR/keys"
+printf 'export X=1\n' >"$KEYNOOK_CONFIG_DIR/shell.zsh"
+printf '{"clipboardSeconds": 30}\n' >"$KEYNOOK_CONFIG_DIR/preferences.json"
 expect_has "list starts empty" "$(kn list 2>&1)" "No keys yet"
+[ ! -e "$KEYNOOK_CONFIG_DIR/keys" ] && [ ! -e "$KEYNOOK_CONFIG_DIR/shell.zsh" ] && [ ! -e "$KEYNOOK_CONFIG_DIR/preferences.json" ] ||
+  fail "the first command left 0.x files: $(ls "$KEYNOOK_CONFIG_DIR")"
+ok "the first command removes what 0.x left"
+expect_eq "it records the version it cleaned up for" "$(cat "$KEYNOOK_CONFIG_DIR/version")" "$version"
+expect_has "it keeps the 0.x clipboard setting" "$(kn settings)" "30 seconds"
 
-printf '%s' "$tricky" | kn add E2E_SHELLS --scope shells >/dev/null 2>&1
-printf '%s' "$unicode" | kn add E2E_DEMAND --scope on-demand >/dev/null 2>&1
-printf 'prof-base' | kn add E2E_PROF --scope shells >/dev/null 2>&1
-printf 'prof-dev' | kn add E2E_PROF --profile dev >/dev/null 2>&1
-expect_eq "get, with quotes and \$" "$(kn get E2E_SHELLS)" "$tricky"
-expect_eq "get, with non-ASCII" "$(kn get E2E_DEMAND)" "$unicode"
-expect_eq "add --profile dev saves NAME_DEV" "$(kn get E2E_PROF_DEV)" "prof-dev"
+# Approval asks a person; this folder is throwaway.
+printf '{"approval": false}\n' >"$KEYNOOK_CONFIG_DIR/settings.json"
+
+printf '%s' "$tricky" | kn add E2E_TRICKY >/dev/null 2>&1
+printf '%s' "$unicode" | kn add E2E_UNICODE >/dev/null 2>&1
+printf 'work-value-123456' | kn add E2E_WORK >/dev/null 2>&1
+if printf 'x' | kn add E2E_TRICKY >/dev/null 2>&1; then fail "add replaced a key"; fi
+ok "add won't replace a key"
+expect_eq "run --key passes a value with quotes and \$" "$(value E2E_TRICKY -k E2E_TRICKY)" "$tricky"
+expect_eq "run --key passes non-ASCII" "$(value E2E_UNICODE -k E2E_UNICODE)" "$unicode"
+expect_eq "run masks values in output" "$(kn run -k E2E_WORK -- sh -c 'printf "v=%s" "$E2E_WORK"')" "v=<E2E_WORK>"
+expect_eq "run passes on the command's exit status" "$(kn run -- sh -c 'exit 3' >/dev/null 2>&1 || echo $?)" "3"
 json=$(kn list --json)
-expect_has "list --json names a key" "$json" '"E2E_DEMAND"'
-expect_has "list --json gives scopes" "$json" '"on-demand"'
-expect_lacks "list --json holds no value" "$json" "prof-dev"
+expect_has "list --json names a key" "$json" '"E2E_UNICODE"'
+expect_lacks "list --json holds no value" "$json" "work-value"
 
-sh_env=$(kn env)
-expect_has "env includes a shells key" "$sh_env" "E2E_SHELLS"
-expect_lacks "env leaves out an on-demand key" "$sh_env" "E2E_DEMAND"
-expect_eq "env output evaluates in bash" "$(bash -c 'eval "$1"; printf %s "$E2E_SHELLS"' sh "$sh_env")" "$tricky"
-expect_has "env --format dotenv" "$(kn env --format dotenv)" "E2E_SHELLS="
-expect_has "env --format json" "$(kn env --format json)" '"E2E_SHELLS"'
-expect_has "env --format powershell" "$(kn env --format powershell)" '$env:E2E_SHELLS = '
+# A project, found from its own files.
+app="$work/app"
+mkdir -p "$app"
+(cd "$app" && git init -q 2>/dev/null) || mkdir -p "$app/.git"
+printf 'E2E_WORK=\nE2E_MISSING_KEY=\nE2E_PORT=3000\n' >"$app/.env.example"
+# In the project, and back; not a subshell, so its checks count.
+cd "$app"
+expect_eq "a project gets the keys its .env.example names" "$(value E2E_WORK)" "work-value-123456"
+expect_eq "it doesn't get other keys" "$(value E2E_TRICKY)" ""
+status=$(kn status --json)
+expect_has "status --json lists what the project reads" "$status" '"E2E_WORK"'
+expect_lacks "status --json holds no value" "$status" "work-value"
+expect_has "status names a missing key" "$(kn status 2>&1)" "E2E_MISSING_KEY"
+kn need E2E_UNICODE >/dev/null 2>&1
+expect_eq "need adds a key to the project" "$(value E2E_UNICODE)" "$unicode"
+kn need E2E_UNICODE --remove >/dev/null 2>&1
+expect_eq "need --remove takes it out" "$(value E2E_UNICODE)" ""
+kn use E2E_WORK E2E_TRICKY >/dev/null 2>&1
+expect_eq "use fills a name from another key" "$(value E2E_WORK)" "$tricky"
+kn use E2E_WORK E2E_WORK >/dev/null 2>&1
+expect_eq "use with the same name goes back" "$(value E2E_WORK)" "work-value-123456"
+extra=$(find "$app" -mindepth 1 -maxdepth 1 ! -name .git ! -name .env.example)
+[ -z "$extra" ] || fail "Keynook wrote into the project: $extra"
+ok "nothing is written into the project"
 
-pwsh=$(command -v pwsh || command -v powershell || true)
-if [ -n "$pwsh" ]; then
-  got=$(kn env --format powershell | "$pwsh" -NoProfile -NonInteractive -Command '$input | Out-String | Invoke-Expression; [Console]::Out.Write($env:E2E_SHELLS)')
-  expect_eq "env --format powershell evaluates in PowerShell" "$got" "$tricky"
-  got=$("$pwsh" -NoProfile -NonInteractive -Command "& '$native_program' init powershell | Out-String | Invoke-Expression; [Console]::Out.Write(\$env:E2E_SHELLS)")
-  expect_eq "the PowerShell integration loads the keys" "$got" "$tricky"
+printf 'E2E_SCANNED_TOKEN=scanned-value-1234\nE2E_PLAIN=1\n' >.env
+kn scan --yes >/dev/null 2>&1
+expect_eq "scan moves a key from .env into the store" "$(value E2E_SCANNED_TOKEN -k E2E_SCANNED_TOKEN)" "scanned-value-1234"
+expect_eq "scan leaves the rest of .env" "$(cat .env)" "E2E_PLAIN=1"
+rm .env
+
+if [ "$system" != windows ]; then
+  # The program itself, not the kn function, so the signal reaches it.
+  "$program" env-file >/dev/null 2>&1 &
+  serving=$!
+  waited=0
+  until [ -p .env ]; do
+    sleep 0.2
+    waited=$((waited + 1))
+    [ "$waited" -lt 50 ] || fail "env-file made no pipe"
+  done
+  expect_has "env-file serves the project's keys" "$(within 10 cat .env)" 'E2E_WORK="work-value-123456"'
+  expect_has "env-file keeps the pipe out of git" "$(cat .git/info/exclude 2>/dev/null || echo none)" "/.env"
+  kill -TERM "$serving"
+  wait "$serving" 2>/dev/null || true
+  serving=
+  [ ! -e .env ] || fail "env-file left the pipe"
+  ok "env-file removes the pipe when stopped"
 else
-  skip "PowerShell isn't installed"
+  skip "env-file (no named pipes in the Windows file system)"
 fi
-expect_eq "the bash integration loads the keys" "$(bash -c 'eval "$("$1" init bash)"; printf %s "$E2E_SHELLS"' sh "$program")" "$tricky"
-if command -v zsh >/dev/null; then
-  # zsh loads the keys just before the first command, from its preexec hook.
-  got=$(zsh -fc 'eval "$("$1" init zsh)"; for hook in $preexec_functions; do $hook; done; printf %s "$E2E_SHELLS"' sh "$program")
-  expect_eq "the zsh integration loads the keys" "$got" "$tricky"
-else
-  skip "zsh isn't installed"
-fi
+cd "$work"
 
-expect_eq "run --only passes an on-demand key" "$(kn run --only E2E_DEMAND -- sh -c 'printf %s "$E2E_DEMAND"')" "$unicode"
-expect_eq "run without --only leaves it out" "$(kn run -- sh -c 'printf %s "${E2E_DEMAND-unset}"')" "unset"
-expect_eq "run passes shells keys" "$(kn run -- sh -c 'printf %s "$E2E_PROF"')" "prof-base"
-expect_eq "run --profile dev fills NAME from NAME_DEV" "$(kn run --profile dev -- sh -c 'printf %s "$E2E_PROF"')" "prof-dev"
-loose() { kn run --profile dev -- sh -c 'printf %s "${E2E_LOOSE-unset}"'; }
-printf 'loose' | kn add E2E_LOOSE_DEV --scope shells >/dev/null 2>&1
-expect_eq "a key ending in _DEV isn't in dev until you put it there" "$(loose)" "unset"
-kn profiles put E2E_LOOSE_DEV dev >/dev/null 2>&1
-expect_eq "profiles put makes it fill its name" "$(loose)" "loose"
-kn profiles take E2E_LOOSE_DEV >/dev/null 2>&1
-expect_eq "profiles take takes it out" "$(loose)" "unset"
-kn profiles new e2eqa >/dev/null 2>&1
-kn profiles rename e2eqa e2estage >/dev/null 2>&1
-expect_has "profiles new and rename" "$(kn profiles)" "e2estage"
-kn profiles delete e2estage >/dev/null 2>&1
-expect_lacks "profiles delete" "$(kn profiles)" "e2estage"
-
-kn scope E2E_SHELLS on-demand >/dev/null 2>&1
-expect_lacks "scope on-demand takes a key out of env" "$(kn env)" "E2E_SHELLS"
-kn scope E2E_SHELLS shells >/dev/null 2>&1
-expect_has "scope shells puts it back" "$(kn env)" "E2E_SHELLS"
-printf 'second value' | kn set E2E_SHELLS >/dev/null 2>&1
-expect_eq "set replaces the value" "$(kn get E2E_SHELLS)" "second value"
-kn rename E2E_SHELLS E2E_RENAMED >/dev/null 2>&1
-expect_eq "rename keeps the value" "$(kn get E2E_RENAMED)" "second value"
-if kn get E2E_SHELLS >/dev/null 2>&1; then fail "the old name still answers after rename"; fi
+printf 'second value' | kn set E2E_TRICKY >/dev/null 2>&1
+expect_eq "set replaces the value" "$(value E2E_TRICKY -k E2E_TRICKY)" "second value"
+kn rename E2E_TRICKY E2E_RENAMED >/dev/null 2>&1
+expect_eq "rename keeps the value" "$(value E2E_RENAMED -k E2E_RENAMED)" "second value"
+if kn run -k E2E_TRICKY -- true >/dev/null 2>&1; then fail "the old name still answers after rename"; fi
 ok "the old name is gone after rename"
 
-printf "E2E_IMPORTED='imported value'\n# a comment\nexport E2E_EXPORTED=x\n" >"$work/keys.env"
-kn import "$work/keys.env" >/dev/null 2>&1
-expect_eq "import reads a .env file" "$(kn get E2E_IMPORTED)" "imported value"
-expect_eq "import reads export lines" "$(kn get E2E_EXPORTED)" "x"
-kn export "$work/out.json" >/dev/null 2>&1
-expect_has "export writes .json" "$(cat "$work/out.json")" '"E2E_IMPORTED": "imported value"'
-kn export "$work/out.env" >/dev/null 2>&1
-expect_has "export writes .env" "$(cat "$work/out.env")" "E2E_RENAMED="
-if kn export "$work/out.env" >/dev/null 2>&1; then fail "export replaced a file without --force"; fi
-ok "export won't replace a file without --force"
-if [ "$system" != windows ]; then
-  mode=$(stat -c %a "$work/out.env" 2>/dev/null || stat -f %Lp "$work/out.env")
-  expect_eq "export makes the file private" "$mode" "600"
-fi
-
-prof() { kn run -- sh -c 'printf %s "$E2E_PROF"'; }
-mkdir -p "$work/shop" "$work/cloned"
-(
-  cd "$work/shop"
-  kn project init E2E_PROF --profile dev --profile prod >/dev/null 2>&1
-  [ -f .keynook ] || fail "project init wrote no .keynook"
-  ok "project init writes .keynook"
-  expect_eq "the project fills NAME from its default profile" "$(prof)" "prof-dev"
-  kn profile prod >/dev/null 2>&1
-  expect_eq "a profile with no NAME_PROD key leaves NAME as it is" "$(prof)" "prof-base"
-  kn profile dev >/dev/null 2>&1
-  expect_eq "profile switches back" "$(prof)" "prof-dev"
-  kn deny >/dev/null 2>&1
-  expect_eq "deny stops the project" "$(prof)" "prof-base"
-)
-(
-  # A .keynook that came with a clone, which nobody here has allowed.
-  cd "$work/cloned"
-  printf 'E2E_PROF
-
-[dev]
-' >.keynook
-  expect_eq "a project isn't loaded before allow" "$(prof)" "prof-base"
-  kn allow >/dev/null 2>&1
-  expect_eq "allow loads it" "$(prof)" "prof-dev"
-  printf 'E2E_PROF
-E2E_RENAMED
-
-[dev]
-' >.keynook
-  expect_eq "a changed project file needs allowing again" "$(prof)" "prof-base"
-)
-
-# The clipboard is the person's own outside CI, so only CI checks it.
-paste=()
-[ "${CI:-}" = true ] && case $system in
-  macos) paste=(pbpaste) ;;
-  windows) paste=("$pwsh" -NoProfile -NonInteractive -Command Get-Clipboard) ;;
-  linux)
-    if [ -n "${WAYLAND_DISPLAY:-}" ] && command -v wl-paste >/dev/null; then
-      paste=(wl-paste -n)
-    elif [ -n "${DISPLAY:-}" ] && command -v xclip >/dev/null; then
-      paste=(xclip -o -selection clipboard)
-    fi
-    ;;
-esac
-if [ ${#paste[@]} -gt 0 ]; then
-  # Long enough to read it back, however slowly the reader starts.
-  copied_at=$SECONDS
-  kn copy E2E_IMPORTED --clear-after 30 >/dev/null 2>&1 || fail "copy failed: $(kn copy E2E_IMPORTED --clear-after 30 2>&1)"
-  got=$("${paste[@]}" | tr -d '\r')
-  expect_eq "copy puts the value on the clipboard" "${got%$'\n'}" "imported value"
-  while [ $((SECONDS - copied_at)) -lt 34 ]; do sleep 1; done
-  got=$("${paste[@]}" 2>/dev/null | tr -d '\r' || true)
-  expect_lacks "the clipboard clears itself" "$got" "imported value"
-else
-  skip "the clipboard (CI only, and it needs a display on Linux)"
-fi
+# Coding agents: a stand-in home folder with two of them installed.
+agents="$work/agents-home"
+mkdir -p "$agents/.claude" "$agents/.codex"
+HOME="$agents" USERPROFILE="$agents" kn setup >/dev/null 2>&1 || fail "setup: $(HOME="$agents" kn setup 2>&1)"
+[ -f "$agents/.claude/skills/keynook/SKILL.md" ] || fail "setup wrote no skill for Claude Code"
+ok "setup writes the skill for an installed agent"
+[ ! -e "$agents/.cursor" ] || fail "setup made a folder for an agent that isn't installed"
+ok "setup makes nothing for agents that aren't installed"
 
 case $system in
   macos) store=Keychain ;;
@@ -272,18 +236,15 @@ expect_has "doctor checks the secret store" "$(kn doctor 2>&1 || true)" "$store"
 
 if command -v tmux >/dev/null && [ "$system" != windows ]; then
   tmux_socket="keynook-e2e-$$"
-  tmux -L "$tmux_socket" new-session -d -s e2e -x 110 -y 32 \
+  tmux -L "$tmux_socket" new-session -d -s e2e -x 100 -y 30 \
     env KEYNOOK_CONFIG_DIR="$KEYNOOK_CONFIG_DIR" KEYNOOK_SERVICE_PREFIX="$KEYNOOK_SERVICE_PREFIX" \
     KEYNOOK_NO_UPDATE_CHECK=1 TERM=xterm-256color "$program" ui
   screen() { sleep 1.5; tmux -L "$tmux_socket" capture-pane -p -t e2e; }
-  screen >/dev/null
-  # The first run offers setup; escape leaves things as they are.
-  tmux -L "$tmux_socket" send-keys -t e2e Escape
   shown=$(screen)
   expect_has "the full-screen view lists the keys" "$shown" "E2E_RENAMED"
   expect_lacks "it opens with values hidden" "$shown" "second value"
-  tmux -L "$tmux_socket" send-keys -t e2e Tab
-  expect_has "tab shows the values" "$(screen)" "values shown"
+  tmux -L "$tmux_socket" send-keys -t e2e '?'
+  expect_has "? shows every key it takes" "$(screen)" "rename"
   tmux -L "$tmux_socket" send-keys -t e2e q
   sleep 1
   if tmux -L "$tmux_socket" has-session -t e2e 2>/dev/null; then fail "q didn't quit the full-screen view"; fi
@@ -303,14 +264,19 @@ else
   skip "the full-screen view needs tmux (pywinpty on Windows) to drive it"
 fi
 
-for name in "${names[@]}"; do kn remove "$name" --yes >/dev/null 2>&1 || true; done
-expect_has "remove leaves no keys" "$(kn list 2>&1)" "No keys yet"
+# A preview copy's uninstall: its keys, its folder and the skill it wrote; never the program.
+kn uninstall --yes >/dev/null 2>&1 || fail "uninstall: $(kn uninstall --yes 2>&1)"
+[ ! -e "$KEYNOOK_CONFIG_DIR" ] || fail "uninstall left $KEYNOOK_CONFIG_DIR"
+ok "uninstall removes Keynook's folder"
+[ ! -e "$agents/.claude/skills/keynook" ] || fail "uninstall left the skill"
+ok "uninstall removes the skill"
+[ -x "$program" ] || fail "a preview's uninstall deleted the program"
+ok "a preview's uninstall leaves the program"
+expect_has "uninstall deletes the keys" "$(kn list 2>&1)" "No keys yet"
 
 # The real thing uses Keynook's real prefix: on a person's computer, its uninstall would
 # delete their keys. So it runs only on a GitHub Actions runner, which is thrown away.
 if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_REAL:-}" = 1 ]; then
-  # The runner's own home folder: the system's tools find the login keychain and the
-  # session through it, and the runner is thrown away afterwards.
   echo "e2e: the real thing, in this runner's home folder"
   home=$HOME
   mkdir -p "$work/bin"
@@ -318,70 +284,55 @@ if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_
   cp "$program" "$bin"
   unset KEYNOOK_CONFIG_DIR KEYNOOK_SERVICE_PREFIX XDG_CONFIG_HOME
   case $system in
-    macos) export SHELL=/bin/zsh; startup="$home/.zshrc"; config="$home/.config/keynook" ;;
-    linux) export SHELL=/bin/bash; startup="$home/.bashrc"; config="$home/.config/keynook" ;;
+    macos) startup="$home/.zshrc"; config="$home/.config/keynook" ;;
+    linux) startup="$home/.bashrc"; config="$home/.config/keynook" ;;
     windows)
       config="$(cygpath -u "$APPDATA")/keynook"
-      startup=$("$pwsh" -NoProfile -NonInteractive -Command '[Console]::Out.Write($PROFILE)')
-      startup=$(cygpath -u "$startup")
+      startup="$(cygpath -u "$USERPROFILE")/Documents/PowerShell/Microsoft.PowerShell_profile.ps1"
       ;;
   esac
   real() { within 60 "$bin" "$@"; }
-  real setup >/dev/null 2>&1 || fail "setup failed: $(real setup 2>&1 || true)"
-  expect_has "setup connects the shell's startup file" "$(cat "$startup")" ">>> keynook >>>"
+  # What a 0.x setup left: the startup block, the login item and its files.
+  mkdir -p "$(dirname "$startup")" "$config"
+  printf 'echo before\n# >>> keynook >>>\nsource keynook\n# <<< keynook <<<\necho after\n' >>"$startup"
+  printf 'E2E_REAL\n' >"$config/keys"
+  login_item=
   case $system in
-    macos) [ -f "$home/Library/LaunchAgents/keynook.publish.plist" ] || fail "setup installed no LaunchAgent" ;;
-    linux) [ -f "$home/.config/autostart/keynook-publish.desktop" ] || fail "setup installed no autostart entry" ;;
-    windows) schtasks.exe //Query //TN 'Keynook\Publish' >/dev/null 2>&1 || fail "setup installed no logon task" ;;
-  esac
-  ok "setup installs the login item"
-  printf 'real-value' | real add E2E_REAL >/dev/null 2>&1 || fail "add failed: $(printf x | "$bin" add E2E_REAL 2>&1 || true)"
-  names+=(E2E_REAL)
-  case $system in
-    macos) security find-generic-password -s keynook.E2E_REAL >/dev/null 2>&1 || fail "add stored no Keychain item" ;;
-    windows) grep -qi 'Target:.*keynook\.E2E_REAL' <<<"$(cmdkey.exe //list:keynook.E2E_REAL 2>&1)" || fail "add stored no credential" ;;
-    linux) ;;
-  esac
-  ok "add stores the key under the real prefix"
-  case $system in
-    macos) expect_eq "a key that goes everywhere reaches the launchd session" "$(launchctl getenv E2E_REAL)" "real-value" ;;
-    linux)
-      if systemctl --user show-environment >/dev/null 2>&1; then
-        expect_has "a key that goes everywhere reaches the systemd environment" "$(systemctl --user show-environment)" "E2E_REAL=real-value"
-      else
-        skip "no systemd user session, so apps get no keys here"
-      fi
+    macos)
+      mkdir -p "$home/Library/LaunchAgents"
+      login_item="$home/Library/LaunchAgents/keynook.publish.plist"
+      printf '<?xml version="1.0"?><plist version="1.0"><dict></dict></plist>\n' >"$login_item"
       ;;
-    windows) skip "apps don't get keys on Windows" ;;
+    linux)
+      mkdir -p "$home/.config/autostart"
+      login_item="$home/.config/autostart/keynook-publish.desktop"
+      printf '[Desktop Entry]\nType=Application\nExec=true\n' >"$login_item"
+      ;;
   esac
-  case $system in
-    # Interactive, reading the startup file setup changed; without the system's own
-    # startup files, which on a runner may stop to ask something.
-    macos) got=$(printf 'printf "[%%s]" "$E2E_REAL"\nexit\n' | within 30 zsh -d -i 2>/dev/null || true) ;;
-    linux) got=$(printf 'printf "[%%s]" "$E2E_REAL"\nexit\n' | within 30 bash -i 2>/dev/null || true) ;;
-    windows) got=$(within 60 "$pwsh" -NonInteractive -Command '[Console]::Out.Write("[" + $env:E2E_REAL + "]")') ;;
-  esac
-  expect_has "a new shell has the key" "$got" "[real-value]"
-  real uninstall --yes >/dev/null 2>&1 || fail "uninstall failed"
+  real list >/dev/null 2>&1 || fail "the first command failed: $(real list 2>&1 || true)"
+  got=$(cat "$startup")
+  expect_lacks "the first command removes the 0.x startup block" "$got" ">>> keynook >>>"
+  expect_has "and keeps the rest of the startup file" "$got" "echo after"
+  if [ -n "$login_item" ]; then
+    [ ! -e "$login_item" ] || fail "the first command left the 0.x login item"
+    ok "the first command removes the 0.x login item"
+  fi
+  [ ! -e "$config/keys" ] || fail "the first command left 0.x files"
+  ok "the first command removes the 0.x files"
+  printf 'real-value' | real add E2E_REAL >/dev/null 2>&1 || fail "add failed"
+  names+=(E2E_REAL)
+  real uninstall --yes >/dev/null 2>&1 || fail "uninstall failed: $("$bin" uninstall --yes 2>&1 || true)"
   [ ! -e "$bin" ] || fail "uninstall left the program"
   ok "uninstall removes the program"
   [ ! -e "$config" ] || fail "uninstall left $config"
   ok "uninstall removes Keynook's folder"
-  expect_lacks "uninstall removes the startup line" "$(cat "$startup" 2>/dev/null || true)" ">>> keynook >>>"
   case $system in
-    macos)
-      [ ! -e "$home/Library/LaunchAgents/keynook.publish.plist" ] || fail "uninstall left the LaunchAgent"
-      expect_eq "uninstall takes the key out of the launchd session" "$(launchctl getenv E2E_REAL || true)" ""
-      if security find-generic-password -s keynook.E2E_REAL >/dev/null 2>&1; then fail "uninstall left the Keychain item"; fi
-      ;;
-    linux) [ ! -e "$home/.config/autostart/keynook-publish.desktop" ] || fail "uninstall left the autostart entry" ;;
-    windows)
-      if schtasks.exe //Query //TN 'Keynook\Publish' >/dev/null 2>&1; then fail "uninstall left the logon task"; fi
-      # cmdkey repeats the name in its "none found" answer, so only a Target line counts.
-      if grep -qi 'Target:.*keynook\.E2E_REAL' <<<"$(cmdkey.exe //list:keynook.E2E_REAL 2>&1)"; then fail "uninstall left the credential"; fi
-      ;;
+    macos) if security find-generic-password -s keynook.E2E_REAL >/dev/null 2>&1; then fail "uninstall left the Keychain item"; fi ;;
+    # cmdkey repeats the name in its "none found" answer, so only a Target line counts.
+    windows) if grep -qi 'Target:.*keynook\.E2E_REAL' <<<"$(cmdkey.exe //list:keynook.E2E_REAL 2>&1)"; then fail "uninstall left the credential"; fi ;;
+    linux) ;;
   esac
-  ok "uninstall removes the login item and the stored key"
+  ok "uninstall removes the stored key"
 fi
 
 summary="e2e: $(basename "$archive"): $passed checks passed"

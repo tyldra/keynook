@@ -64,10 +64,6 @@ def fail(message):
 start = mark()
 if not wait_for("keynook", start):
     fail("the full-screen view didn't draw")
-time.sleep(1)
-# The first run offers setup; escape leaves things as they are.
-before = mark()
-process.write("\x1b")
 if not wait_for(name, start):
     fail(f"the full-screen view doesn't list {name}")
 print("ok: the full-screen view lists the keys")
@@ -75,10 +71,10 @@ if value in shown(start):
     fail("a value showed before tab")
 print("ok: it opens with values hidden")
 before = mark()
-process.write("\t")
-if not wait_for("values shown", before):
-    fail("tab didn't show the values")
-print("ok: tab shows the values")
+process.write("?")
+if not wait_for("rename", before):
+    fail("? didn't show every key it takes")
+print("ok: ? shows every key it takes")
 process.write("q")
 deadline = time.time() + 10
 while process.isalive() and time.time() < deadline:
