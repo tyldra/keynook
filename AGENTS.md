@@ -76,14 +76,14 @@ Run `./scripts/check.sh` once before saying the work is done.
   `env --reveal`, `security find-generic-password -w`, `launchctl getenv` on a
   real key, or `launchctl print` on a service, whose output includes the
   session environment.
-- `git push --force` to `main`, or any push to a remote, unless the user asks.
-- A push straight to `main`: it is protected and rejects it.
-- Any command that changes GitHub state (`gh repo edit`, `gh label`,
-  `gh release create`, `gh secret`, `gh api -X POST|PUT|PATCH|DELETE`),
-  unless the user asks.
-- Commands that create tags or publish anything, including running the
-  Release workflow by hand, and `scripts/e2e-installers.ps1` outside a CI
-  runner.
+- A push straight to `main`: it is protected and rejects it. Commits, pushes
+  of work branches, pull requests, merges and issues follow the user's git
+  policy; where there is none, ask first. Add no AI attribution or notes.
+- Without an explicit request for that action: tags, releases and publishing
+  (running the Release workflow by hand included), force pushes, history
+  rewrites, deletions, and GitHub settings, rulesets, labels, environments and
+  secrets (`gh repo edit`, `gh label`, `gh secret`, `gh api -X`).
+- `scripts/e2e-installers.ps1` outside a CI runner.
 - Edits to the files CONTRIBUTING lists under "Files only maintainers change",
   unless you work as the maintainer: the `protected-files` check fails them.
 
@@ -137,9 +137,9 @@ Run `./scripts/check.sh` once before saying the work is done.
 - Every `unsafe` expression has a `// SAFETY:` comment saying why it is safe.
 - Conventional commits: `type(scope?): description`. Pull requests are squash
   merged with the PR title as the commit subject.
-- Changes reach `main` only by pull request: branch, push the branch, open a
-  PR, wait for `ci`, squash merge, delete the branch, then
-  `git switch main && git pull --ff-only`.
+- Changes reach `main` only by pull request. Merging and cleanup follow the
+  git policy; never block on CI. A squash merge passes
+  `--subject "<title> (#<number>)"` and `--body`.
 - A pull request closes an issue: find or open it first and put
   `Closes #<n>` in the body. The `linked-issue` check fails without one, except
   for Markdown-only changes and pull requests from the maintainers in
@@ -156,5 +156,5 @@ A change is done when:
 
 1. `./scripts/check.sh` passes locally.
 2. New behavior has a test that fails without the change.
-3. The PR description states what changed, why, and the exact commands used to
-   verify it.
+3. The pull request says what changed, why, and what was tested and not tested
+   beyond CI.

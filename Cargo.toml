@@ -1,4 +1,3 @@
-# The Rust port of Keynook, built beside the Swift version until it matches it.
 [workspace]
 resolver = "3"
 members = ["crates/*"]

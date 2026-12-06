@@ -3,39 +3,49 @@
 # label here must exist in the repository.
 "area: commands":
   - changed-files:
-      - any-glob-to-any-file: ["Sources/keynook/**", "Sources/KeynookTUI/**"]
+      - any-glob-to-any-file: ["crates/keynook/**", "crates/keynook-tui/**"]
 
 "area: keychain":
   - changed-files:
       - any-glob-to-any-file:
-          - "Sources/KeynookCore/SecretStore.swift"
-          - "Sources/KeynookCore/SecretValue.swift"
-          - "Sources/KeynookCore/KeyName.swift"
-          - "Sources/KeynookCore/Registry.swift"
-          - "Sources/KeynookCore/Vault.swift"
-          - "Sources/KeynookCore/KeyScope.swift"
-          - "Sources/KeynookCore/Dotenv.swift"
-          - "Sources/KeynookCore/Import.swift"
+          - "crates/keynook-core/src/platform/**"
+          - "crates/keynook-core/src/secret.rs"
+          - "crates/keynook-core/src/key_name.rs"
+          - "crates/keynook-core/src/registry.rs"
+          - "crates/keynook-core/src/vault.rs"
+          - "crates/keynook-core/src/scope.rs"
+          - "crates/keynook-core/src/dotenv.rs"
+          - "crates/keynook-core/src/import.rs"
+          - "crates/keynook-core/src/key_file.rs"
+          - "crates/keynook-core/tests/store.rs"
 
 "area: shell":
   - changed-files:
       - any-glob-to-any-file:
-          - "Sources/KeynookCore/ShellIntegration.swift"
-          - "Sources/KeynookCore/ShellQuoting.swift"
-          - "Sources/KeynookCore/EnvFormat.swift"
-          - "Sources/KeynookCore/PlainTextScan.swift"
+          - "crates/keynook-core/src/shell.rs"
+          - "crates/keynook-core/src/shell/**"
+          - "crates/keynook-core/src/quoting.rs"
+          - "crates/keynook-core/src/env_format.rs"
+          - "crates/keynook-core/src/plain_text_scan.rs"
 
 "area: apps":
   - changed-files:
       - any-glob-to-any-file:
-          - "Sources/KeynookCore/SessionEnvironment.swift"
-          - "Sources/KeynookCore/LoginAgent.swift"
-          - "Sources/KeynookCore/Doctor.swift"
+          - "crates/keynook-core/src/apps_profile.rs"
+          - "crates/keynook-core/src/doctor.rs"
 
 "area: build":
   - changed-files:
-      - any-glob-to-any-file: ["Package.swift", "Package.resolved", "scripts/**", ".github/workflows/**", ".github/actions/**"]
+      - any-glob-to-any-file:
+          - "Cargo.toml"
+          - "Cargo.lock"
+          - "rust-toolchain.toml"
+          - "crates/*/Cargo.toml"
+          - "scripts/**"
+          - "packaging/**"
+          - ".github/workflows/**"
+          - ".github/actions/**"
 
 documentation:
   - changed-files:
-      - any-glob-to-any-file: ["**/*.md"]
+      - any-glob-to-any-file: ["**/*.md", "docs/**"]
