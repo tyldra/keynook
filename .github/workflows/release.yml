@@ -47,9 +47,16 @@ on:
 
 permissions: {}
 
-# One release at a time; never cancel one halfway through publishing.
+# bash with pipefail, so a failing command in a pipe fails its step.
+defaults:
+  run:
+    shell: bash
+
+# One release at a time; never cancel one halfway through publishing. A newer
+# run in a group replaces a pending one, so each dry run gets a group of its
+# own and can never replace a pending tag release.
 concurrency:
-  group: release
+  group: ${{ github.event_name == 'push' && 'release' || format('release-dry-run-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
