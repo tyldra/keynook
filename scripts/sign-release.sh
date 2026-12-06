@@ -19,6 +19,12 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [[ $# -eq 1 && $1 =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Usage: sign-release.sh <version>' >&2; exit 2; }
 version=$1
 repository=tyldra/keynook
+# A draft can still change, and a prerelease never installs unasked.
+state=$(gh release view "v$version" --repo "$repository" --json isDraft,isPrerelease --jq '[.isDraft, .isPrerelease] | @tsv')
+if [[ $state != $'false\tfalse' ]]; then
+  echo "sign-release: v$version is a draft or a prerelease" >&2
+  exit 1
+fi
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 archives=()
@@ -36,8 +42,11 @@ done
   jq --raw-input --null-input '[inputs | split("  ") | {(.[1]): .[0]}] | add' >"$work/sha256.json"
 jq --arg version "$version" --slurpfile sha256 "$work/sha256.json" \
   '{serial: 0, app: "keynook"} + . | .release = {version: $version, sha256: $sha256[0]}' "$root/feed/app.json" >"$work/app.json"
-cp "$work/app.json" "$root/feed/app.json"
-swift "$root/scripts/remote-config.swift" sign "$root/feed/app.json"
+# Sign and check a copy, so a failure leaves the committed file and its
+# signature as they were.
+swift "$root/scripts/remote-config.swift" sign "$work/app.json"
 key=$(sed -n 's/^pub const PUBLIC_KEY: &str = "\(.*\)";$/\1/p' "$root/crates/keynook-core/src/remote_config.rs")
-swift "$root/scripts/remote-config.swift" verify "$root/feed/app.json" "$key"
+swift "$root/scripts/remote-config.swift" verify "$work/app.json" "$key"
+cp "$work/app.json" "$root/feed/app.json"
+cp "$work/app.json.sig" "$root/feed/app.json.sig"
 echo "sign-release: open a pull request with feed/app.json and feed/app.json.sig"
