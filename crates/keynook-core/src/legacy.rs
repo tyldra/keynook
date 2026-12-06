@@ -497,10 +497,11 @@ mod tests {
         .unwrap();
         std::fs::write(
             folder.join("projects.json"),
-            format!(
-                "{{\"{}\": {{\"digest\": \"x\", \"profile\": \"prod\"}}}}",
-                project.join(".keynook").display()
-            ),
+            // Built by serde, as 0.x wrote it: a Windows path has backslashes to escape.
+            serde_json::json!({
+                project.join(".keynook").display().to_string(): {"digest": "x", "profile": "prod"}
+            })
+            .to_string(),
         )
         .unwrap();
 
