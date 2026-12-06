@@ -1,14 +1,21 @@
-//! macOS: the login Keychain through `/usr/bin/security`, launchd's session environment, and a
-//! launchd agent at login.
+//! macOS: the login Keychain through `/usr/bin/security`, and Touch ID or the login password
+//! through LocalAuthentication for approval.
 
-use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::mpsc;
+use std::time::Duration;
 
-use super::command::{CommandRunner, ProcessResult, SystemCommandRunner};
-use super::{AgentStatus, LoginItem, Platform, account_name};
+use block2::RcBlock;
+use objc2::runtime::Bool;
+use objc2_foundation::{NSError, NSString};
+use objc2_local_authentication::{LAContext, LAPolicy};
+
+use super::command::{CommandRunner, SystemCommandRunner};
+use super::{Platform, account_name};
+use crate::approval::{Approval, Approver, Request};
 use crate::error::{KeynookError, Result};
 use crate::paths::KeynookEnvironment;
-use crate::vault::{SecretStore, SessionEnvironment};
+use crate::store::SecretStore;
 use crate::{KeyName, SecretValue};
 
 pub fn platform(environment: &KeynookEnvironment) -> Platform {
@@ -17,14 +24,10 @@ pub fn platform(environment: &KeynookEnvironment) -> Platform {
         store: Arc::new(KeychainStore::new(
             &environment.service_prefix,
             &account_name(),
-            runner.clone(),
+            runner,
         )),
-        session: Some(Arc::new(LaunchdSession {
-            runner: runner.clone(),
-        })),
-        login_item: Box::new(LaunchAgent::new(&environment.home, runner)),
+        approver: Arc::new(LocalAuthentication),
         store_name: "Keychain",
-        no_apps_reason: None,
     }
 }
 
@@ -249,226 +252,64 @@ fn attribute(key: &str, line: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-const LAUNCHCTL: &str = "/bin/launchctl";
+/// Touch ID, an Apple Watch, or the login password when neither is there: macOS's own
+/// prompt, which a program can't answer.
+pub struct LocalAuthentication;
 
-/// The launchd environment of the login session. Apps opened after a change inherit it; apps
-/// that are already running keep the environment they started with.
-///
-/// `launchctl setenv` takes the value as an argument, so it is visible to `ps` for the moment
-/// `launchctl` runs. launchd offers no other way to set a session variable.
-pub struct LaunchdSession {
-    pub runner: Arc<dyn CommandRunner>,
-}
+/// LAError codes that mean the person said no.
+const USER_CANCEL: isize = -2;
+const SYSTEM_CANCEL: isize = -4;
+const APP_CANCEL: isize = -9;
 
-impl SessionEnvironment for LaunchdSession {
-    fn value(&self, name: &KeyName) -> Result<Option<String>> {
-        let result = self
-            .runner
-            .run(LAUNCHCTL, &["getenv", name.as_str()], None)?;
-        if result.status != 0 {
-            return Err(KeynookError::new(format!(
-                "launchctl couldn't read {name}: {}",
-                result.stderr_text()
-            )));
+#[allow(unsafe_code)]
+impl Approver for LocalAuthentication {
+    fn approve(&self, request: &Request) -> Approval {
+        let policy = LAPolicy::DeviceOwnerAuthentication;
+        // SAFETY: LAContext's initializer has no preconditions; the object is used only here.
+        let context = unsafe { LAContext::new() };
+        // SAFETY: canEvaluatePolicy only reads the context and the policy constant.
+        if let Err(error) = unsafe { context.canEvaluatePolicy_error(policy) } {
+            return Approval::Unavailable(format!(
+                "macOS can't ask for Touch ID or your password here ({})",
+                error.localizedDescription()
+            ));
         }
-        let text = result.stdout_text();
-        let text = text.strip_suffix('\n').unwrap_or(&text);
-        Ok((!text.is_empty()).then(|| text.to_owned()))
-    }
-
-    fn set(&self, value: &SecretValue, name: &KeyName) -> Result<()> {
-        let result =
-            self.runner
-                .run(LAUNCHCTL, &["setenv", name.as_str(), value.exposed()], None)?;
-        if result.status != 0 {
-            return Err(KeynookError::new(format!(
-                "launchctl couldn't publish {name}: {}",
-                result.stderr_text()
-            )));
-        }
-        Ok(())
-    }
-
-    fn unset(&self, name: &KeyName) -> Result<()> {
-        let result = self
-            .runner
-            .run(LAUNCHCTL, &["unsetenv", name.as_str()], None)?;
-        if result.status != 0 {
-            return Err(KeynookError::new(format!(
-                "launchctl couldn't remove {name}: {}",
-                result.stderr_text()
-            )));
-        }
-        Ok(())
-    }
-}
-
-/// A launchd agent that runs `keynook publish --quiet` at each login.
-pub struct LaunchAgent {
-    pub plist_file: PathBuf,
-    pub log_file: PathBuf,
-    runner: Arc<dyn CommandRunner>,
-}
-
-pub const LABEL: &str = "keynook.publish";
-
-impl LaunchAgent {
-    pub fn new(home: &std::path::Path, runner: Arc<dyn CommandRunner>) -> Self {
-        Self {
-            plist_file: home.join(format!("Library/LaunchAgents/{LABEL}.plist")),
-            log_file: home.join("Library/Logs/keynook.log"),
-            runner,
-        }
-    }
-
-    fn domain(&self) -> String {
-        let uid = self
-            .runner
-            .run("/usr/bin/id", &["-u"], None)
-            .ok()
-            .map(|r| r.stdout_text().trim().to_owned())
-            .filter(|s| !s.is_empty())
-            .unwrap_or_else(|| "501".into());
-        format!("gui/{uid}")
-    }
-
-    pub fn property_list(&self, executable: &str) -> String {
-        let escape = |text: &str| {
-            text.replace('&', "&amp;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;")
-        };
-        format!(
-            r#"<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-	<key>Label</key>
-	<string>{LABEL}</string>
-	<key>ProcessType</key>
-	<string>Background</string>
-	<key>ProgramArguments</key>
-	<array>
-		<string>{}</string>
-		<string>publish</string>
-		<string>--quiet</string>
-	</array>
-	<key>RunAtLoad</key>
-	<true/>
-	<key>StandardErrorPath</key>
-	<string>{}</string>
-</dict>
-</plist>
-"#,
-            escape(executable),
-            escape(&self.log_file.display().to_string())
-        )
-    }
-}
-
-/// The program an agent's plist runs: the first string of its ProgramArguments.
-pub fn program_in_plist(text: &str) -> Option<String> {
-    let after = &text[text.find("<key>ProgramArguments</key>")?..];
-    let start = after.find("<string>")? + "<string>".len();
-    let end = after[start..].find("</string>")?;
-    Some(
-        after[start..start + end]
-            .replace("&lt;", "<")
-            .replace("&gt;", ">")
-            .replace("&amp;", "&"),
-    )
-}
-
-impl LoginItem for LaunchAgent {
-    fn install(&self, executable: &str) -> Result<()> {
-        let write = || -> std::io::Result<()> {
-            if let Some(folder) = self.plist_file.parent() {
-                std::fs::create_dir_all(folder)?;
+        let (sender, receiver) = mpsc::channel::<std::result::Result<(), isize>>();
+        let reply = RcBlock::new(move |success: Bool, error: *mut NSError| {
+            let outcome = if success.as_bool() {
+                Ok(())
+            } else if error.is_null() {
+                Err(0)
+            } else {
+                // SAFETY: LocalAuthentication passes a valid NSError, or null, for the call.
+                Err(unsafe { &*error }.code())
+            };
+            // The receiver is gone only after a timeout; nobody waits for the answer then.
+            let _ = sender.send(outcome);
+        });
+        let reason = NSString::from_str(&request.reason());
+        // SAFETY: the reply block is retained by LocalAuthentication until it has run, and
+        // only sends on a channel, which is safe from any thread.
+        unsafe { context.evaluatePolicy_localizedReason_reply(policy, &reason, &reply) };
+        match receiver.recv_timeout(Duration::from_secs(120)) {
+            Ok(Ok(())) => Approval::Approved,
+            Ok(Err(USER_CANCEL | SYSTEM_CANCEL | APP_CANCEL)) => Approval::Denied,
+            Ok(Err(code)) => {
+                Approval::Unavailable(format!("macOS couldn't confirm it's you (error {code})"))
             }
-            if let Some(folder) = self.log_file.parent() {
-                std::fs::create_dir_all(folder)?;
-            }
-            std::fs::write(&self.plist_file, self.property_list(executable))?;
-            // launchd would create the log readable by everyone; it holds key names and error text.
-            if !self.log_file.exists() {
-                std::fs::write(&self.log_file, "")?;
-            }
-            crate::private_files::set_mode(&self.log_file, 0o600)
-        };
-        write().map_err(|error| {
-            KeynookError::new(format!(
-                "Couldn't write {}: {error}",
-                self.plist_file.display()
-            ))
-        })?;
-        let domain = self.domain();
-        // Unload an earlier copy first; it fails harmlessly when none is loaded.
-        self.runner
-            .run(LAUNCHCTL, &["bootout", &format!("{domain}/{LABEL}")], None)?;
-        let plist = self.plist_file.display().to_string();
-        let mut result = ProcessResult::default();
-        // launchd can take a moment to finish unloading, and refuses to load the same label
-        // until it has, so try a few times.
-        for attempt in 1..=5 {
-            result = self
-                .runner
-                .run(LAUNCHCTL, &["bootstrap", &domain, &plist], None)?;
-            if result.status == 0 {
-                return Ok(());
-            }
-            if attempt < 5 {
-                std::thread::sleep(std::time::Duration::from_millis(200));
+            Err(_) => {
+                // SAFETY: invalidate only cancels the pending prompt.
+                unsafe { context.invalidate() };
+                Approval::Denied
             }
         }
-        Err(KeynookError::new(format!(
-            "launchctl couldn't load the login agent: {}",
-            result.stderr_text()
-        )))
-    }
-
-    fn uninstall(&self) -> Result<bool> {
-        self.runner.run(
-            LAUNCHCTL,
-            &["bootout", &format!("{}/{LABEL}", self.domain())],
-            None,
-        )?;
-        if !self.plist_file.exists() {
-            return Ok(false);
-        }
-        std::fs::remove_file(&self.plist_file).map_err(|error| {
-            KeynookError::new(format!(
-                "Couldn't delete {}: {error}",
-                self.plist_file.display()
-            ))
-        })?;
-        Ok(true)
-    }
-
-    fn status(&self) -> AgentStatus {
-        let Ok(text) = std::fs::read_to_string(&self.plist_file) else {
-            return AgentStatus::NotInstalled;
-        };
-        // Only the exit status is used: launchctl's output for a service can include the
-        // environment it runs with, which holds every published key.
-        let loaded = self
-            .runner
-            .run(LAUNCHCTL, &["list", LABEL], None)
-            .is_ok_and(|r| r.status == 0);
-        AgentStatus::Installed {
-            program: program_in_plist(&text),
-            loaded,
-        }
-    }
-
-    fn location(&self) -> String {
-        self.plist_file.display().to_string()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::platform::command::ScriptedRunner;
+    use crate::platform::command::{ProcessResult, ScriptedRunner};
 
     #[test]
     fn reads_plain_and_hex_passwords() {
@@ -518,19 +359,5 @@ mod tests {
                 .iter()
                 .all(|(_, args, _)| !args.iter().any(|a| a.contains("a \"b")))
         );
-    }
-
-    #[test]
-    fn the_plist_names_the_program_and_reads_back() {
-        let agent = LaunchAgent::new(
-            std::path::Path::new("/Users/me"),
-            Arc::new(ScriptedRunner::default()),
-        );
-        let plist = agent.property_list("/opt/homebrew/bin/keynook");
-        assert_eq!(
-            program_in_plist(&plist).as_deref(),
-            Some("/opt/homebrew/bin/keynook")
-        );
-        assert!(plist.contains("<string>/Users/me/Library/Logs/keynook.log</string>"));
     }
 }

@@ -1,28 +1,27 @@
-//! Windows: Credential Manager for values. Windows has no session environment that isn't
-//! written to disk in plain text (user variables live in the registry), so apps don't get keys
-//! there; terminals and `keynook run` do. A Task Scheduler task runs at logon, for updates.
+//! Windows: Credential Manager for values, and Windows Hello (face, fingerprint or PIN) for
+//! approval.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use keyring_core::{CredentialStore, Entry, Error as KeyringError};
+use windows::Security::Credentials::UI::{
+    UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability,
+};
+use windows::core::HSTRING;
 
-use super::command::{CommandRunner, SystemCommandRunner};
-use super::{AgentStatus, LoginItem, Platform};
+use super::Platform;
+use crate::approval::{Approval, Approver, Request};
 use crate::error::{KeynookError, Result};
 use crate::paths::KeynookEnvironment;
-use crate::vault::SecretStore;
+use crate::store::SecretStore;
 use crate::{KeyName, SecretValue};
 
 pub fn platform(environment: &KeynookEnvironment) -> Platform {
     Platform {
         store: Arc::new(CredentialManagerStore::new(&environment.service_prefix)),
-        session: None,
-        login_item: Box::new(LogonTask { runner: Arc::new(SystemCommandRunner) }),
+        approver: Arc::new(WindowsHello),
         store_name: "Credential Manager",
-        no_apps_reason: Some(
-            "Windows keeps environment variables for apps in the registry in plain text, so Keynook doesn't give keys to apps here. Terminals and keynook run get them.".into(),
-        ),
     }
 }
 
@@ -116,75 +115,34 @@ impl SecretStore for CredentialManagerStore {
     }
 }
 
-const TASK: &str = "Keynook\\Publish";
+/// Windows Hello: face, fingerprint or the device PIN, Windows's own prompt.
+pub struct WindowsHello;
 
-/// A Task Scheduler task that runs `keynook publish --quiet` at logon.
-pub struct LogonTask {
-    pub runner: Arc<dyn CommandRunner>,
-}
-
-impl LoginItem for LogonTask {
-    fn install(&self, executable: &str) -> Result<()> {
-        let command = format!("\"{executable}\" publish --quiet");
-        let result = self.runner.run(
-            "schtasks",
-            &[
-                "/Create", "/F", "/SC", "ONLOGON", "/RL", "LIMITED", "/TN", TASK, "/TR", &command,
-            ],
-            None,
-        )?;
-        if result.status != 0 {
-            return Err(KeynookError::new(format!(
-                "Task Scheduler couldn't add the logon task: {}",
-                result.stderr_text()
-            )));
+impl Approver for WindowsHello {
+    fn approve(&self, request: &Request) -> Approval {
+        let available =
+            UserConsentVerifier::CheckAvailabilityAsync().and_then(|operation| operation.join());
+        match available {
+            Ok(UserConsentVerifierAvailability::Available) => {}
+            Ok(_) => {
+                return Approval::Unavailable(
+                    "Windows Hello isn't set up; set up a PIN in Settings > Accounts > Sign-in options".into(),
+                );
+            }
+            Err(error) => {
+                return Approval::Unavailable(format!("Windows Hello isn't available ({error})"));
+            }
         }
-        Ok(())
-    }
-
-    fn uninstall(&self) -> Result<bool> {
-        if self.status() == AgentStatus::NotInstalled {
-            return Ok(false);
+        let message = HSTRING::from(format!("Keynook wants to {}", request.reason()));
+        match UserConsentVerifier::RequestVerificationAsync(&message)
+            .and_then(|operation| operation.join())
+        {
+            Ok(UserConsentVerificationResult::Verified) => Approval::Approved,
+            Ok(UserConsentVerificationResult::Canceled) => Approval::Denied,
+            Ok(other) => Approval::Unavailable(format!(
+                "Windows Hello couldn't confirm it's you ({other:?})"
+            )),
+            Err(error) => Approval::Unavailable(format!("Windows Hello failed ({error})")),
         }
-        let result = self
-            .runner
-            .run("schtasks", &["/Delete", "/F", "/TN", TASK], None)?;
-        if result.status != 0 {
-            return Err(KeynookError::new(format!(
-                "Task Scheduler couldn't remove the logon task: {}",
-                result.stderr_text()
-            )));
-        }
-        Ok(true)
-    }
-
-    fn status(&self) -> AgentStatus {
-        let Ok(result) = self
-            .runner
-            .run("schtasks", &["/Query", "/TN", TASK, "/XML"], None)
-        else {
-            return AgentStatus::NotInstalled;
-        };
-        if result.status != 0 {
-            return AgentStatus::NotInstalled;
-        }
-        let text = String::from_utf8_lossy(&result.stdout).replace('\0', "");
-        let program = text.find("<Command>").and_then(|start| {
-            let rest = &text[start + "<Command>".len()..];
-            rest.find("</Command>").map(|end| {
-                rest[..end]
-                    .trim_matches('"')
-                    .replace("&quot;", "")
-                    .to_owned()
-            })
-        });
-        AgentStatus::Installed {
-            program,
-            loaded: true,
-        }
-    }
-
-    fn location(&self) -> String {
-        format!("Task Scheduler: {TASK}")
     }
 }

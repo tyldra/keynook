@@ -1,6 +1,6 @@
 [package]
 name = "keynook-core"
-description = "Keynook's rules and the adapters to each system's secret store and session"
+description = "Keynook's rules and the adapters to each system's secret store and approval prompt"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -21,6 +21,13 @@ time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Touch ID or the login password for approval (LocalAuthentication).
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
+objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "block2", "LAContext", "LAPublicDefines"] }
+block2 = "0.6"
+
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring-core = "1"
 zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] }
@@ -28,6 +35,8 @@ zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] 
 [target.'cfg(windows)'.dependencies]
 keyring-core = "1"
 windows-native-keyring-store = "1"
+# Windows Hello for approval.
+windows = { version = "0.62", features = ["Security_Credentials_UI", "Foundation"] }
 
 [dev-dependencies]
 tempfile = "3"

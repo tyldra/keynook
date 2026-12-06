@@ -1,0 +1,95 @@
+//! The few choices a person makes, in `settings.json` in Keynook's folder.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+use crate::error::{KeynookError, Result};
+use crate::private_files::write_private;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    /// Ask the system (Touch ID, Windows Hello, the device password) before a project reads
+    /// its keys. Off hands keys to any command started through Keynook without asking.
+    pub approval: bool,
+    /// How long one approval lasts.
+    pub grant_minutes: u32,
+    /// Seconds until a copied value is cleared from the clipboard.
+    pub clipboard_seconds: u32,
+    /// Replace values in the output of `keynook run`.
+    pub mask: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            approval: true,
+            grant_minutes: 15,
+            clipboard_seconds: 45,
+            mask: true,
+        }
+    }
+}
+
+/// The lengths Settings offers for one approval, in minutes.
+pub const GRANT_CHOICES: [u32; 5] = [5, 15, 60, 240, 480];
+pub const CLIPBOARD_CHOICES: [u32; 4] = [15, 30, 45, 90];
+
+impl Settings {
+    /// Keeps hand-edited values sensible.
+    fn clamped(mut self) -> Self {
+        self.grant_minutes = self.grant_minutes.clamp(1, 24 * 60);
+        self.clipboard_seconds = self.clipboard_seconds.clamp(5, 600);
+        self
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct SettingsFile {
+    pub file: PathBuf,
+}
+
+impl SettingsFile {
+    pub fn new(config_directory: &Path) -> Self {
+        Self {
+            file: config_directory.join("settings.json"),
+        }
+    }
+
+    /// The saved settings; a missing or unreadable file gives the defaults.
+    pub fn load(&self) -> Settings {
+        std::fs::read(&self.file)
+            .ok()
+            .and_then(|data| serde_json::from_slice::<Settings>(&data).ok())
+            .unwrap_or_default()
+            .clamped()
+    }
+
+    pub fn save(&self, settings: &Settings) -> Result<()> {
+        let mut data = serde_json::to_vec_pretty(settings)
+            .map_err(|error| KeynookError::new(format!("Couldn't save the settings: {error}")))?;
+        data.push(b'\n');
+        write_private(&self.file, &data)
+            .map_err(|error| KeynookError::new(format!("Couldn't save the settings: {error}")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_and_odd_values_fall_back() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = SettingsFile::new(folder.path());
+        assert_eq!(file.load(), Settings::default());
+        std::fs::write(&file.file, r#"{"approval": false, "grantMinutes": 0}"#).unwrap();
+        let loaded = file.load();
+        assert!(!loaded.approval);
+        assert_eq!(loaded.grant_minutes, 1);
+        assert_eq!(loaded.clipboard_seconds, 45);
+        file.save(&loaded).unwrap();
+        assert_eq!(file.load(), loaded);
+    }
+}
