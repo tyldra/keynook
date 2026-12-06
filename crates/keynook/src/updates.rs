@@ -337,6 +337,7 @@ pub fn install_release(release: &Release, context: &Context) -> Result<Done, Key
         })?;
         replace(context, binary, release, &sha256)?;
         terminal::say(&format!("Updated Keynook to {}.", release.version));
+        clean_up_with(binary);
         return Ok(Done::Now);
     }
     let manager = installation.manager().unwrap_or("its package manager");
@@ -350,15 +351,29 @@ pub fn install_release(release: &Release, context: &Context) -> Result<Done, Key
     }
     let done = installers::update(&installation)?;
     match &done {
-        Done::Now => terminal::say(&format!(
-            "Updated Keynook to {}.",
-            newly_installed(&installation, &release.version)?
-        )),
+        Done::Now => {
+            terminal::say(&format!(
+                "Updated Keynook to {}.",
+                newly_installed(&installation, &release.version)?
+            ));
+            if let Some(program) = installers::program(&installation) {
+                clean_up_with(&program);
+            }
+        }
         Done::WhenKeynookEnds => terminal::say(&format!(
             "{manager} installs it as soon as this keynook ends. Run keynook again after that."
         )),
     }
     Ok(done)
+}
+
+/// Has the new program remove what older versions left, now rather than at its first
+/// command. It says nothing unless something failed.
+fn clean_up_with(program: &Path) {
+    let _ = Command::new(program)
+        .arg("__upgrade")
+        .stdin(Stdio::null())
+        .status();
 }
 
 /// The version a package manager just installed, as that program says it. A manager succeeds when

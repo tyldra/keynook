@@ -1,21 +1,21 @@
-//! keynook: keeps API keys in your system's secret store and hands them to your shells, apps
-//! and scripts.
+//! keynook: keeps API keys in your system's secret store and hands them to one command at a
+//! time, after you approve.
 
 mod clipboard;
 mod context;
+mod envfile;
 mod hardening;
 mod input;
 mod installers;
 mod keys;
 mod lifecycle;
-mod profile;
-mod profiles_cmd;
 mod projects;
-mod setup;
+mod run;
+mod scan;
+mod settings;
 mod terminal;
 mod ui;
 mod updates;
-mod use_cmds;
 
 use clap::{CommandFactory, Parser, Subcommand};
 use keynook_core::KeynookError;
@@ -47,66 +47,52 @@ impl From<KeynookError> for Failure {
 
 pub type Outcome = Result<(), Failure>;
 
-const GROUPS: &str = "\x1b[1;4mKeys:\x1b[0m
-  list      Show each key, a hint to recognise its value, and where it goes.
-  add       Store a new key and give it to your shells and apps.
-  set       Replace a key's value.
-  scope     Show or change where a key goes.
-  rename    Give a key a new name, keeping its value.
-  remove    Delete a key from the secret store and from apps.
-  import    Add keys from a .env, .json or .csv file, or a shell startup file.
+macro_rules! groups {
+    () => {
+        "\x1b[1mUse\x1b[0m
+  run        Run a command with the keys the project here reads
+  status     What the project here reads, and whether it may now
+  env-file   Serve the project's .env without writing it to disk
 
-\x1b[1;4mUse:\x1b[0m
-  get       Print one key's value, for scripts: $(keynook get NAME).
-  copy      Copy a key's value to the clipboard, and clear it again after a while.
-  run       Run one command with your keys in its environment.
-  env       Write your keys as shell exports, a .env file or JSON.
+\x1b[1mKeys\x1b[0m
+  add        Store a new key
+  set        Replace a key's value
+  rename     Rename a key, keeping its value
+  remove     Delete a key
+  list       Show your keys
+  copy       Copy a value to the clipboard (terminal only)
+  get        Print a value (terminal only)
 
-\x1b[1;4mProjects:\x1b[0m
-  project   Show which key fills each name the project here reads.
-  allow     Let the .keynook here give its names to terminals and keynook run.
-  deny      Stop the .keynook here from giving its names to terminals.
-  profile   Show or switch the profile, like dev or prod.
-  profiles  Make, rename and delete profiles, and choose the keys in each.
+\x1b[1mProjects\x1b[0m
+  need       Add or take out a name the project here reads
+  use        Fill a name here from another key
+  allow      Approve the project here for a while
+  revoke     End an approval
 
-\x1b[1;4mSetup:\x1b[0m
-  setup     Connect Keynook to your terminals and to apps.
-  init      Print the shell code that loads your keys into every shell.
-  agent     Manage the login item that gives your keys to apps at each login.
-  publish   Give every key to the login session, so apps you open next get them.
-  doctor    Check every step from the secret store to your shell and apps.
-  update    Install the newest Keynook, or turn automatic updates on or off.
-  news      Show news from the Keynook maintainers.
-  export    Write your keys to a .env, .json or .csv file.
-  uninstall Remove everything Keynook added or changed, and Keynook.
-  ui        Open the full-screen key manager. Plain keynook opens it too.";
+\x1b[1mKeynook\x1b[0m
+  scan       Move keys written in plain text into the store
+  settings   Approval, its length, masking, the clipboard
+  setup      Teach the coding agents here to use Keynook
+  doctor     Check everything
+  update     Install the newest version
+  news       News from the maintainers
+  uninstall  Remove Keynook and everything it added"
+    };
+}
 
-/// Keep API keys in your system's secret store and hand them to your shells, apps and scripts.
+/// Keeps API keys in your system's secret store and hands them to one command at a time.
 ///
-/// Run keynook on its own for the full-screen manager. Values live only in your system's secret
-/// store (the Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows), and
-/// Keynook passes them on:
-///
-///   Shells    keynook setup connects new terminals (one marked line in your shell's startup file).
-///   Apps      keynook setup also adds a login item that gives them to the apps you open
-///             (macOS and Linux).
-///   Commands  keynook run -- <command> starts one command with them.
-///   Projects  a .keynook file lists the names a project reads; keynook allow loads them in its
-///             folder, and keynook profile prod fills NAME from the key you put in prod.
-///
-/// A key's scope narrows that: keynook scope NAME shells keeps it out of apps, and keynook scope
-/// NAME on-demand gives it only to commands that name it.
-///
-/// Keynook never prints a value unless you ask: get and env write to a pipe or a file, and need
-/// --reveal to write to the terminal.
+/// Run keynook on its own for the full-screen view.
 #[derive(Parser, Debug)]
 #[command(
     name = "keynook",
-    verbatim_doc_comment,
     disable_version_flag = true,
     disable_help_subcommand = true,
-    help_template = "{about-with-newline}\n{usage-heading} {usage}\n\n{before-help}\n\n\x1b[1;4mOptions:\x1b[0m\n{options}{after-help}",
-    before_help = GROUPS,
+    help_template = concat!(
+        "{about-with-newline}\n{usage-heading} {usage}\n\n",
+        groups!(),
+        "\n\n\x1b[1mOptions\x1b[0m\n{options}"
+    ),
 )]
 struct Cli {
     /// Print the version.
@@ -118,92 +104,72 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    #[command(visible_alias = "ls")]
-    List(keys::List),
+    Run(run::Run),
+    Status(projects::Status),
+    #[command(name = "env-file")]
+    EnvFile(envfile::EnvFile),
     Add(keys::Add),
     #[command(visible_alias = "edit")]
     Set(keys::Set),
-    Scope(keys::Scope),
     Rename(keys::Rename),
     #[command(visible_aliases = ["rm", "delete"])]
     Remove(keys::Remove),
-    Import(keys::Import),
-    Get(use_cmds::Get),
-    Copy(use_cmds::Copy),
-    Run(use_cmds::Run),
-    Env(use_cmds::Env),
-    Project(projects::ProjectCommand),
+    #[command(visible_alias = "ls")]
+    List(keys::List),
+    Copy(keys::Copy),
+    Get(keys::Get),
+    Need(projects::NeedCommand),
+    Use(projects::Use),
     Allow(projects::Allow),
-    Deny(projects::Deny),
-    Profile(projects::ProfileCommand),
-    Profiles(profiles_cmd::ProfilesCommand),
-    Setup(setup::Setup),
-    Init(setup::Init),
-    Agent(setup::Agent),
-    #[command(visible_alias = "load")]
-    Publish(setup::Publish),
-    Doctor(setup::Doctor),
-    Update(setup::Update),
-    News(setup::News),
-    Export(setup::Export),
-    Uninstall(setup::Uninstall),
-    Ui(ui::Ui),
+    Revoke(projects::Revoke),
+    Scan(scan::Scan),
+    Settings(settings::SettingsCommand),
+    Setup(lifecycle::Setup),
+    Doctor(lifecycle::Doctor),
+    Update(lifecycle::Update),
+    News(lifecycle::News),
+    Uninstall(lifecycle::Uninstall),
+    /// The full-screen view; plain keynook opens it too.
+    Ui,
     /// Print a completion script for zsh, bash, fish or PowerShell.
     Completions {
         #[arg(value_enum)]
         shell: clap_complete::Shell,
     },
     #[command(name = "__clipboard", hide = true)]
-    Clipboard(use_cmds::ClipboardHelper),
+    Clipboard(keys::ClipboardHelper),
     #[command(name = "__check-updates", hide = true)]
     CheckUpdates,
+    /// Removes what older versions left; the update runs it with the new program.
+    #[command(name = "__upgrade", hide = true)]
+    Upgrade,
 }
 
 impl Command {
-    /// Commands after which every open terminal should load its keys again.
-    fn changes_keys(&self) -> bool {
-        match self {
-            Self::Add(_)
-            | Self::Set(_)
-            | Self::Scope(_)
-            | Self::Rename(_)
-            | Self::Remove(_)
-            | Self::Import(_) => true,
-            Self::Profile(_) | Self::Allow(_) | Self::Deny(_) | Self::Ui(_) => true,
-            Self::Project(project) => project.changes_keys(),
-            Self::Profiles(profiles) => profiles.changes_keys(),
-            _ => false,
-        }
-    }
-
     fn run(&self) -> Outcome {
         match self {
-            Self::List(c) => c.run(),
+            Self::Run(c) => c.run(),
+            Self::Status(c) => c.run(),
+            Self::EnvFile(c) => c.run(),
             Self::Add(c) => c.run(),
             Self::Set(c) => c.run(),
-            Self::Scope(c) => c.run(),
             Self::Rename(c) => c.run(),
             Self::Remove(c) => c.run(),
-            Self::Import(c) => c.run(),
-            Self::Get(c) => c.run(),
+            Self::List(c) => c.run(),
             Self::Copy(c) => c.run(),
-            Self::Run(c) => c.run(),
-            Self::Env(c) => c.run(),
-            Self::Project(c) => c.run(),
+            Self::Get(c) => c.run(),
+            Self::Need(c) => c.run(),
+            Self::Use(c) => c.run(),
             Self::Allow(c) => c.run(),
-            Self::Deny(c) => c.run(),
-            Self::Profile(c) => c.run(),
-            Self::Profiles(c) => c.run(),
+            Self::Revoke(c) => c.run(),
+            Self::Scan(c) => c.run(),
+            Self::Settings(c) => c.run(),
             Self::Setup(c) => c.run(),
-            Self::Init(c) => c.run(),
-            Self::Agent(c) => c.run(),
-            Self::Publish(c) => c.run(),
             Self::Doctor(c) => c.run(),
             Self::Update(c) => c.run(),
             Self::News(c) => c.run(),
-            Self::Export(c) => c.run(),
             Self::Uninstall(c) => c.run(),
-            Self::Ui(c) => c.run(),
+            Self::Ui => ui::run(),
             Self::Completions { shell } => {
                 clap_complete::generate(
                     *shell,
@@ -215,22 +181,28 @@ impl Command {
             }
             Self::Clipboard(c) => c.run(),
             Self::CheckUpdates => updates::check_now().map_err(Failure::from),
+            // upgrade_if_due already ran before this command.
+            Self::Upgrade => Ok(()),
         }
     }
 
-    /// Commands that never print update notices or start a check.
+    /// Commands that print no update notices and start no check: their output is read by
+    /// programs, or they run in the background.
     fn is_quiet(&self) -> bool {
         matches!(
             self,
-            Self::Update(_)
+            Self::Run(_)
+                | Self::EnvFile(_)
+                | Self::Update(_)
                 | Self::CheckUpdates
-                | Self::Ui(_)
-                | Self::Init(_)
+                | Self::Upgrade
+                | Self::Ui
                 | Self::News(_)
                 | Self::Uninstall(_)
                 | Self::Clipboard(_)
                 | Self::Completions { .. }
-        )
+        ) || matches!(self, Self::Status(s) if s.is_json())
+            || matches!(self, Self::List(l) if l.is_json())
     }
 }
 
@@ -242,20 +214,14 @@ fn main() {
         println!("{VERSION}");
         return;
     }
-    let command = cli.command.unwrap_or(Command::Ui(ui::Ui::default()));
+    let command = cli.command.unwrap_or(Command::Ui);
     #[cfg(windows)]
     updates::remove_replaced_program();
     let uninstalling = matches!(command, Command::Uninstall(_));
-    if !uninstalling && !matches!(command, Command::Clipboard(_)) {
-        // After an upgrade, new terminals load this version's shell code.
-        let context = Context::current();
-        lifecycle::refresh_shell_files(&context);
-        context.remove_old_access_log();
+    if !uninstalling && !matches!(command, Command::Clipboard(_) | Command::Completions { .. }) {
+        lifecycle::upgrade_if_due(&Context::current());
     }
     let result = command.run();
-    if result.is_ok() && command.changes_keys() {
-        Context::current().keys_changed();
-    }
     // Nothing may write Keynook's files back after an uninstall.
     if !uninstalling && !command.is_quiet() {
         updates::after_command();
