@@ -1,0 +1,80 @@
+# Installs the shellcheck, actionlint and zizmor that the shell and workflows stages of
+# scripts/check.sh run, at the versions pinned here, so CI and releases lint with the same
+# tools. Dependabot cannot bump these; update them by hand. The shellcheck checksum is the
+# SHA-256 of the release's linux.x86_64.tar.xz. Linux runners only; run it after checking out
+# the repository.
+name: Set up lint tools
+description: Install the shellcheck, actionlint and zizmor versions Keynook pins.
+inputs:
+  cache:
+    description: Restore actionlint from the Actions cache, and save it on main. The release workflow passes "false".
+    default: "true"
+runs:
+  using: composite
+  steps:
+    - name: Pin the versions
+      id: versions
+      shell: bash
+      run: |
+        {
+          echo "actionlint=v1.7.12"
+          echo "zizmor=1.33.1"
+          echo "shellcheck=v0.11.0"
+          echo "shellcheck-sha256=8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198"
+        } >> "$GITHUB_OUTPUT"
+
+    # actionlint comes from the Actions cache, so most CI runs download nothing. On a miss it
+    # is built from the Go module proxy, which go install checks against the Go checksum
+    # database, with retries. Only main saves it; pull requests restore it.
+    - name: Restore actionlint
+      id: actionlint
+      if: inputs.cache == 'true'
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/bin/actionlint
+        key: ${{ runner.os }}-actionlint-${{ steps.versions.outputs.actionlint }}
+    - name: Install actionlint
+      if: steps.actionlint.outputs.cache-hit != 'true'
+      shell: bash
+      env:
+        VERSION: ${{ steps.versions.outputs.actionlint }}
+      run: |
+        for attempt in 1 2 3; do
+          go install "github.com/rhysd/actionlint/cmd/actionlint@$VERSION" && break
+          [ "$attempt" -lt 3 ] || exit 1
+          sleep $((attempt * 15))
+        done
+    - name: Save actionlint
+      if: inputs.cache == 'true' && github.ref == 'refs/heads/main' && steps.actionlint.outputs.cache-hit != 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/go/bin/actionlint
+        key: ${{ runner.os }}-actionlint-${{ steps.versions.outputs.actionlint }}
+
+    # zizmor from PyPI through pipx, which GitHub's Linux images include.
+    - name: Install zizmor
+      shell: bash
+      env:
+        VERSION: ${{ steps.versions.outputs.zizmor }}
+      run: pipx install "zizmor==$VERSION"
+
+    # The runner image's shellcheck changes with the image; this one changes only here.
+    - name: Install shellcheck
+      shell: bash
+      env:
+        VERSION: ${{ steps.versions.outputs.shellcheck }}
+        SHA256: ${{ steps.versions.outputs.shellcheck-sha256 }}
+      # The paths written to GITHUB_PATH are fixed folders under the runner's home and temp.
+      run: | # zizmor: ignore[github-env]
+        dir="$RUNNER_TEMP/shellcheck"
+        mkdir -p "$dir"
+        curl -fsSL --retry 3 -o "$dir/shellcheck.tar.xz" \
+          "https://github.com/koalaman/shellcheck/releases/download/$VERSION/shellcheck-$VERSION.linux.x86_64.tar.xz"
+        echo "$SHA256  $dir/shellcheck.tar.xz" | sha256sum -c -
+        tar -xJf "$dir/shellcheck.tar.xz" -C "$dir" --strip-components=1
+        "$dir/shellcheck" --version
+        {
+          echo "$dir"
+          echo "$HOME/go/bin"
+          echo "$HOME/.local/bin"
+        } >> "$GITHUB_PATH"
