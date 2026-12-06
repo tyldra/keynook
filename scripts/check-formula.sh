@@ -16,7 +16,20 @@ config=$(mktemp -d)
 cleanup() {
   rm -rf "$taps/keynook-check" "$config"
 }
-trap cleanup EXIT
+# In bash 3.2, the macOS bash, an unset variable under set -u runs the EXIT
+# trap with status 0, so the script would report success. It succeeds only
+# once its last line has set finished=yes.
+finished=no
+finish() {
+  rc=$?
+  cleanup
+  [ "$finished" = yes ] || [ "$rc" -ne 0 ] || rc=1
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # CI checks with the newest Homebrew, as the tap's CI does. Local runs use the
 # installed one.
@@ -35,3 +48,4 @@ zeros=$(printf '0%.0s' {1..64})
 brew trust --tap "$tap" >/dev/null
 brew style "$tap"
 brew audit --formula --tap="$tap"
+finished=yes

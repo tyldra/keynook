@@ -26,7 +26,20 @@ if [[ $state != $'false\tfalse' ]]; then
   exit 1
 fi
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+# In bash 3.2, the macOS bash, an unset variable under set -u runs the EXIT
+# trap with status 0, so the script would report success. It succeeds only
+# once its last line has set finished=yes.
+finished=no
+finish() {
+  rc=$?
+  rm -rf "$work"
+  [ "$finished" = yes ] || [ "$rc" -ne 0 ] || rc=1
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 archives=()
 for platform in macos.tar.gz linux-x86_64.tar.gz linux-aarch64.tar.gz windows-x86_64.zip windows-aarch64.zip; do
   archives+=("keynook-$version-$platform")
@@ -50,3 +63,4 @@ swift "$root/scripts/remote-config.swift" verify "$work/app.json" "$key"
 cp "$work/app.json" "$root/feed/app.json"
 cp "$work/app.json.sig" "$root/feed/app.json.sig"
 echo "sign-release: open a pull request with feed/app.json and feed/app.json.sig"
+finished=yes

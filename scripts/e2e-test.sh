@@ -99,7 +99,20 @@ cleanup() {
   if [ -n "${tmux_socket:-}" ]; then tmux -L "$tmux_socket" kill-server >/dev/null 2>&1 || true; fi
   rm -rf "$work"
 }
-trap cleanup EXIT
+# In bash 3.2, the macOS bash, an unset variable under set -u runs the EXIT
+# trap with status 0, so the script would report success. It succeeds only
+# once its last line has set finished=yes.
+finished=no
+finish() {
+  rc=$?
+  cleanup
+  [ "$finished" = yes ] || [ "$rc" -ne 0 ] || rc=1
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 # Quoting that breaks naive shell or PowerShell output: a quote, a dollar sign,
 # a backslash, a hash and spaces.
@@ -374,3 +387,4 @@ fi
 summary="e2e: $(basename "$archive"): $passed checks passed"
 for reason in ${skipped[@]+"${skipped[@]}"}; do summary+="; skipped: $reason"; done
 echo "$summary"
+finished=yes

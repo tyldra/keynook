@@ -32,7 +32,20 @@ if [ -n "${SYSTEMROOT:-}" ] && command -v cygpath >/dev/null 2>&1; then
 fi
 
 stage=$(mktemp -d)
-trap 'rm -rf "$stage"' EXIT
+# In bash 3.2, the macOS bash, an unset variable under set -u runs the EXIT
+# trap with status 0, so the script would report success. It succeeds only
+# once its last line has set finished=yes.
+finished=no
+finish() {
+  rc=$?
+  rm -rf "$stage"
+  [ "$finished" = yes ] || [ "$rc" -ne 0 ] || rc=1
+  exit "$rc"
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 case $host in
   *-apple-darwin)
@@ -97,3 +110,4 @@ else
   (cd "$out" && shasum -a 256 "$name" >"$name.sha256")
 fi
 echo "$archive"
+finished=yes
