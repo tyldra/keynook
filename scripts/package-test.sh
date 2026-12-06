@@ -36,7 +36,7 @@ if [[ ${1:-} == --inside ]]; then
       apt-get install -y -qq apt-utils >/dev/null 2>&1
       install_keynook() { apt-get install -y -qq "$package" >/dev/null; }
       install_other() { dpkg -i "$other" >/dev/null; }
-      installed() { dpkg-query --show --showformat '${Status}' "$1" 2>/dev/null | grep -q 'ok installed'; }
+      installed() { grep -q 'ok installed' <<<"$(dpkg-query --show --showformat '${Status}' "$1" 2>/dev/null)"; }
       package_version() { dpkg-query --show --showformat '${Version}' keynook; }
       remove_keynook() { dpkg --purge keynook >/dev/null; }
       offer_newer() {
@@ -201,7 +201,7 @@ CURL
   ! lists_repository || fail "uninstall left the repository listed"
   case $kind in
     rpm)
-      if rpm --query gpg-pubkey --queryformat '%{SUMMARY}\n' 2>/dev/null | grep -q Tyldra; then fail "uninstall left the signing key in the RPM database"; fi
+      if grep -q Tyldra <<<"$(rpm --query gpg-pubkey --queryformat '%{SUMMARY}\n' 2>/dev/null)"; then fail "uninstall left the signing key in the RPM database"; fi
       ;;
     apk) grep -q alpinelinux /etc/apk/repositories || fail "uninstall removed other repositories" ;;
     pacman)

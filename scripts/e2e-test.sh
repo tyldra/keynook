@@ -326,7 +326,7 @@ if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_
   names+=(E2E_REAL)
   case $system in
     macos) security find-generic-password -s keynook.E2E_REAL >/dev/null 2>&1 || fail "add stored no Keychain item" ;;
-    windows) cmdkey.exe //list:keynook.E2E_REAL 2>&1 | grep -qi 'Target:.*keynook\.E2E_REAL' || fail "add stored no credential" ;;
+    windows) grep -qi 'Target:.*keynook\.E2E_REAL' <<<"$(cmdkey.exe //list:keynook.E2E_REAL 2>&1)" || fail "add stored no credential" ;;
     linux) ;;
   esac
   ok "add stores the key under the real prefix"
@@ -365,7 +365,7 @@ if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_
     windows)
       if schtasks.exe //Query //TN 'Keynook\Publish' >/dev/null 2>&1; then fail "uninstall left the logon task"; fi
       # cmdkey repeats the name in its "none found" answer, so only a Target line counts.
-      if cmdkey.exe //list:keynook.E2E_REAL 2>&1 | grep -qi 'Target:.*keynook\.E2E_REAL'; then fail "uninstall left the credential"; fi
+      if grep -qi 'Target:.*keynook\.E2E_REAL' <<<"$(cmdkey.exe //list:keynook.E2E_REAL 2>&1)"; then fail "uninstall left the credential"; fi
       ;;
   esac
   ok "uninstall removes the login item and the stored key"
