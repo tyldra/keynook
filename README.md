@@ -7,17 +7,14 @@
 <p align="center">
   <a href="https://github.com/tyldra/keynook/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/tyldra/keynook/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <a href="LICENSE"><img alt="License: Apache-2.0" src="https://img.shields.io/badge/license-Apache--2.0-blue.svg"></a>
-  <img alt="macOS 15 or later, Linux and Windows" src="https://img.shields.io/badge/runs%20on-macOS%2015%2B%20%7C%20Linux%20%7C%20Windows-black.svg">
+  <a href="https://github.com/tyldra/keynook/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/tyldra/keynook"></a>
 </p>
 
 <p align="center">
   <a href="#install">Install</a> ·
-  <a href="#features">Features</a> ·
   <a href="#commands">Commands</a> ·
-  <a href="#what-its-for">Uses</a> ·
-  <a href="#choose-where-each-key-goes">Scopes</a> ·
-  <a href="#projects-and-profiles">Projects</a> ·
-  <a href="#how-it-works">How it works</a> ·
+  <a href="docs/how-it-works.md">How it works</a> ·
+  <a href="https://github.com/tyldra/keynook/releases">Releases</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="CONTRIBUTING.md">Contributing</a> ·
   <a href="SECURITY.md">Security</a>
@@ -70,6 +67,9 @@ Both check the download against its checksum and install for you alone, without 
 
 ### With a package manager
 
+<details>
+<summary>Homebrew, Scoop, APT, DNF, APK and pacman</summary>
+
 **Homebrew** (macOS and Linux):
 
 ```sh
@@ -119,6 +119,8 @@ sudo pacman -Syu keynook
 ```
 
 On Linux, Keynook needs a Secret Service, which GNOME and KDE desktops run: GNOME Keyring or KWallet. On a system without one, install `gnome-keyring`; `keynook doctor` says when it can't reach one.
+
+</details>
 
 ### By hand
 
@@ -281,7 +283,7 @@ In a pipe or a script, plain `keynook` prints the list instead.
 | `keynook doctor` | Check the registry, the secret store, apps, the login item, the shell and plain-text copies, with a fix for each problem |
 | `keynook update` | Install the newest Keynook with the package manager that installed it (Homebrew, Scoop, APT, DNF or APK; on Arch, `pacman -Syu` does), or a signed download for a copy from the install script or by hand. `--check` only says whether one is out. A copy from Homebrew or the install script installs new versions by itself unless you turn that off with `--auto off` or in Settings |
 | `keynook news` | Messages from the maintainers that apply to this computer, such as steps after a change. Keynook reads them from a signed file in this repository with its update check and shows a new one after a command, at most once a day |
-| `keynook setup` | Connect new terminals (one marked line in your shell's startup file that loads Keynook's shell file; see [How it works](#how-it-works)) and install the login item. `--no-terminals` or `--no-apps` for one |
+| `keynook setup` | Connect new terminals (one marked line in your shell's startup file that loads Keynook's shell file; see [How Keynook works](docs/how-it-works.md)) and install the login item. `--no-terminals` or `--no-apps` for one |
 | `keynook uninstall` | Remove everything Keynook added or changed, your keys included, then Keynook itself, with the package manager that installed it. Asks first; `--yes` doesn't |
 | `keynook init zsh` | The shell code itself, for people who load it their own way: `zsh`, `bash` or `powershell` |
 | `keynook agent` | `install`, `uninstall` or `status` of the login item that runs `keynook publish` at each login: a LaunchAgent on macOS, an autostart entry on Linux, a logon task on Windows |
@@ -290,7 +292,7 @@ Key names are environment variable names: uppercase letters, digits and undersco
 
 ## On Linux and Windows
 
-Keynook works the same way on all three systems: the same commands, the same full-screen view, the same scopes, projects and profiles. What differs is where it keeps things (see [How it works](#how-it-works)), and two things apps get:
+Keynook works the same way on all three systems: the same commands, the same full-screen view, the same scopes, projects and profiles. What differs is where it keeps things (see [How Keynook works](docs/how-it-works.md)), and two things apps get:
 
 - **Linux** keeps keys in the Secret Service, so your login keyring has to be unlocked, as it is after a desktop login. Apps get keys through the systemd user environment; without a systemd user session, as in many containers and WSL, only terminals and `keynook run` do. `keynook doctor` says which applies.
 - **Windows** keeps keys in Credential Manager and connects PowerShell. Apps don't get keys there, because the only environment Windows gives every new app is stored in the registry in plain text. A key that goes everywhere reaches every new PowerShell window and `keynook run`; an app you start from either gets it too. The login item, Run at logon in Settings, looks for a new version at each logon.
@@ -350,71 +352,7 @@ Your code reads `STRIPE_SECRET_KEY` whichever profile is on. With `prod` on, the
 
 ## How it works
 
-- **Values** live in your system's secret store, one item per key named `keynook.NAME`:
-  - **macOS:** generic passwords in the login Keychain, read and written through `/usr/bin/security`. Items are trusted by that program, so reading never prompts, even though a self-built `keynook` gets a new code signature on every build. Values reach `security` on stdin, not in its arguments.
-  - **Linux:** items in the Secret Service's default collection (your login keyring), labelled `Keynook: NAME`, reached over D-Bus.
-  - **Windows:** generic credentials in Credential Manager, kept on this computer only.
-- **Profiles** and the keys in each are listed in `profiles.json` next to the keys list, written the first time a key or profile changes.
-- **Names** and scopes are listed in `~/.config/keynook/keys` (`%APPDATA%\keynook\keys` on Windows), one per line, readable only by you. It holds no values.
-- **Apps** get keys from the session environment, which every app opened afterwards inherits. `keynook publish` fills it with the keys whose scope is `everywhere` and takes the others out, and the login item runs that at each login. Apps already running keep the values they started with.
-  - **macOS:** the launchd session (`launchctl setenv`).
-  - **Linux:** the systemd user manager's environment (`systemctl --user set-environment`), which the desktop session and programs started through it inherit. Without a systemd user session, as in many containers and WSL, apps don't get keys; terminals and `keynook run` still do.
-  - **Windows:** apps don't get keys. The only session environment Windows has is kept in the registry, in plain text, so Keynook leaves it alone. Start an app from a terminal, or with `keynook run`, to give it keys.
-- **Shells** load Keynook's own shell file through one marked block that `keynook setup` adds to the shell's startup file:
-
-  | Shell | Startup file | Shell file |
-  | --- | --- | --- |
-  | zsh | `~/.zshrc` | `~/.config/keynook/shell.zsh` |
-  | bash | `~/.bash_profile` on macOS, `~/.bashrc` on Linux | `~/.config/keynook/shell.bash` |
-  | PowerShell | `$PROFILE` | `%APPDATA%\keynook\shell.ps1` |
-
-  ```sh
-  # >>> keynook >>>
-  [ -r ~/.config/keynook/shell.zsh ] && source ~/.config/keynook/shell.zsh
-  # <<< keynook <<<
-  ```
-
-  The shell file runs `keynook env` before the first command, and again whenever keys or profiles change, in that terminal or any other (Keynook rewrites `changed` in its folder, which each terminal checks before a command), and when you enter or leave an allowed project. A separate program can't change the shell that started it, so this is how every terminal stays current. Keynook rewrites the file when a new version changes it, so the startup file is written once. The block does nothing when the file is gone.
-- **Updates.** Keynook asks GitHub for its newest release at most once an hour, in the background after a command you type in a terminal, and at each login through the login item. What happens next depends on how you installed it, which Keynook reads from the receipt left by whoever did:
-
-  | Installed with | A new version |
-  | --- | --- |
-  | Homebrew (`tyldra/tools`), or the install script | Installs by itself, and the next command says so. Turn it off in Settings or with `keynook update --auto off` |
-  | An archive, by hand | Keynook tells you, and `keynook update` replaces it |
-  | Scoop, APT, DNF, APK | Keynook tells you when that manager should have it, and `keynook update` runs the manager |
-  | pacman, paru or yay | Keynook tells you; `sudo pacman -Syu` (or `paru`, `yay`) installs it |
-  | Nix, `cargo install`, someone else's package | Keynook tells you which tool to use, and never touches the file |
-
-  A copy from the install script or by hand installs only an archive whose SHA-256 is in `feed/app.json`, a file the maintainers sign on their own computer after checking where the archive was built, and only when it runs as that version (and, on macOS, has Keynook's code signature). An automatic Homebrew update checks the formula against the same file. Keynook says once a day when a newer version is out; never in a pipe, a script or shell startup. `KEYNOOK_NO_UPDATE_CHECK=1` turns all of it off; it never runs when `CI` is set.
-
-## Everything Keynook adds
-
-`keynook uninstall` removes all of it, then the program:
-
-| What | macOS | Linux | Windows |
-| --- | --- | --- | --- |
-| Your keys | Login Keychain items named `keynook.NAME`, and their values in the launchd session | Secret Service items for `keynook.NAME`, and their values in the systemd user environment | Credential Manager entries named `keynook.NAME` |
-| The key list, settings, update state, the install script's receipt, cached messages, allowed projects and shell files | `~/.config/keynook/` | `~/.config/keynook/` | `%APPDATA%\keynook\` |
-| The line that connects terminals | A `# >>> keynook >>>` block in `~/.zshrc` or `~/.bash_profile` | The same block in `~/.zshrc` or `~/.bashrc` | The same block in your PowerShell `$PROFILE` |
-| The login item | `~/Library/LaunchAgents/keynook.publish.plist`, and its log `~/Library/Logs/keynook.log` | `~/.config/autostart/keynook-publish.desktop` | The Task Scheduler task `Keynook\Publish` |
-| The program | `brew uninstall keynook` for a Homebrew install, or the `keynook` file you installed | `brew`, `apt-get`, `dnf`, `apk` or `pacman` for those installs, or the `keynook` file you installed | `scoop uninstall` for a Scoop install, once `keynook` has ended; or the `keynook.exe` you installed, with its folder and its `Path` entry when nothing else is in it |
-| Where the package manager got it | The `tyldra/tools` tap, when nothing else installed comes from it | The tap, or Tyldra's repository (its entry, signing key and downloaded lists), when no other Tyldra package is installed | The Scoop bucket, when nothing else installed comes from it |
-
-`.keynook` files in your projects stay: they hold names only, and belong to the project.
-
-Programs already running keep the keys they started with until you restart them.
-
-## What Keynook protects, and what it doesn't
-
-Keynook keeps keys out of dotfiles, shell history, scrollback and screenshots of your terminal:
-
-- It prints a value only into a pipe or a file, or when you ask: `--reveal`, `keynook list --show`, or tab in the full-screen view, which hides them again on a second tab or when you quit.
-- Values never appear in its errors.
-- A copied value is marked to stay out of clipboard history: by the [nspasteboard.org](http://nspasteboard.org) markers on macOS, which clipboard managers that honour them skip, the password-manager hint on Linux, and on Windows out of clipboard history and cloud sync. It is cleared after 45 seconds, or the time chosen in Settings.
-- Keynook creates files only you can read, and on macOS and Linux turns off core dumps for itself.
-- `keynook export` is the exception that writes values out: in plain text, to a file only you can read. Delete it when you're done with it.
-
-It doesn't hide keys from programs that get them, or from programs running as you. Any process in your login session can read the session environment, which is how apps get the keys, and a program you start from a shell inherits every key in that shell. While your keyring is unlocked, any program running as you can ask the Secret Service or Credential Manager for a key too. `launchctl setenv` on macOS and `systemctl --user set-environment` on Linux take the value as an argument, so it is visible in the process list, to every account on the computer, for the moment it runs. Keys with the `shells` or `on-demand` scope never go through them.
+Values stay in your system's secret store and names in a list in Keynook's folder. Apps get keys through the session environment, and shells through one marked block in the shell's startup file. [How Keynook works](docs/how-it-works.md) has the details for each system, how updates install, everything Keynook adds (which `keynook uninstall` removes), and what Keynook protects and what it doesn't.
 
 ## Development
 

@@ -11,7 +11,8 @@ A key reaching a program its scope excludes is a security problem too: a
 Windows, or an `on-demand` key in a shell or in `keynook run` without
 `--only`.
 
-Out of scope, because it is how Keynook works and the README says so: any
+Out of scope, because it is how Keynook works and
+[docs/how-it-works.md](docs/how-it-works.md) says so: any
 process in your own login session can read the keys Keynook publishes to the
 session, a program inherits the keys of the shell that starts it, and
 `launchctl setenv` (macOS) and `systemctl --user set-environment` (Linux)
