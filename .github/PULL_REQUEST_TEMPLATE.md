@@ -6,6 +6,8 @@ paragraphs. Report security problems privately (SECURITY.md), not here.
 -->
 
 Closes #
+<!-- The issue this resolves. Maintainers, and changes to Markdown files only,
+need none: delete the line. -->
 
 <!-- One to three sentences: the problem, and what this change does about it.
 For output changes, paste before and after with made-up key names and values. -->

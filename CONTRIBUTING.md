@@ -7,8 +7,8 @@ This guide explains how to propose a change and what makes it easy to accept.
 - Read the [Code of Conduct](CODE_OF_CONDUCT.md). It applies everywhere the
   project operates.
 - Search [existing issues](https://github.com/tyldra/keynook/issues) first.
-- Every pull request starts from an issue. Find one or open one; for anything
-  larger than a small fix, agree on the approach there before writing code.
+- For anything larger than a small fix, find or open an issue and agree on the
+  approach there before writing code.
 - Report security problems privately through [SECURITY.md](SECURITY.md), never
   in a public issue. Anything that could expose a key's value counts.
 - Issues labelled `good first issue` and `help wanted` are ready for outside
@@ -159,16 +159,15 @@ issue describing the change instead.
 
 ## Pull requests
 
-- Open an issue first, so the change is agreed before you write it, and name
-  it in the description: `Closes #<number>`. The `linked-issue` check fails
-  without one, unless the pull request changes Markdown files only, such as a
-  typo fix. Pull requests from the maintainers in
-  [`.github/MAINTAINERS`](.github/MAINTAINERS) and from Dependabot need none.
+- Name the issue your change resolves in the description: `Closes #<number>`.
+  The `linked-issue` check fails without one, unless the pull request changes
+  Markdown files only, such as a typo fix. Pull requests from the maintainers
+  in [`.github/MAINTAINERS`](.github/MAINTAINERS) and from Dependabot need none.
 - Dependabot's pull requests merge by themselves once the checks pass, except a
   major update: for one of those, `dependabot-auto-merge` opens a draft pull
   request on `deps/major/…` from the same commit, where the changes the update
   needs are made. Dependabot's own pull request closes when that one merges.
-- Link the issue your change fixes, maintainers included: `Fixes #<number>`,
+- When an issue exists, link it, maintainers included: `Fixes #<number>`,
   or `Refs #<number>` when it fixes part of it. If it continues someone
   else's pull request, say `Based on #<number>` (or `Supersedes` or
   `Replaces`). The release uses these links to credit whoever reported the
