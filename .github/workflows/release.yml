@@ -3,14 +3,13 @@
 #   git tag -s v0.1.0 -m "Keynook 0.1.0" && git push origin v0.1.0
 #
 # The tag must be signed and match the workspace version in Cargo.toml (scripts/version.sh),
-# and CHANGELOG.md must have a section for that version. verify, build and
-# formula run side by side; publish runs only once all of them passed, so an
-# unchecked build is never published:
+# and CHANGELOG.md must have a section for that version. verify, build,
+# formula and sbom run side by side; attest and publish run only once they
+# passed, so nothing unchecked is signed or published:
 #   verify    the tag, the release notes and the full check, on Linux
 #   build     one archive per system, each built on that system from scratch,
 #             unpacked and tested end to end there, against the real
-#             secret store (scripts/e2e-test.sh), with its checksum and a build
-#             provenance attestation:
+#             secret store (scripts/e2e-test.sh), with its checksum:
 #               keynook-<version>-macos.tar.gz           Apple silicon and Intel
 #               keynook-<version>-linux-x86_64.tar.gz    static
 #               keynook-<version>-linux-aarch64.tar.gz   static
@@ -24,6 +23,9 @@
 #             install.sh. Each test updates and uninstalls too, and checks that
 #             nothing is left.
 #   formula   the Homebrew tap's own checks on the formula
+#   sbom      an SPDX list of every dependency Cargo.lock pins
+#   attest    build provenance and the SBOM for every archive and package,
+#             signed in a job that runs no project code
 #   publish   the GitHub release with the archives, packages, their checksums,
 #             the install scripts and the formula
 #   homebrew  a pull request with the new formula in tyldra/homebrew-tools, which
@@ -262,12 +264,42 @@ jobs:
       - name: Check the formula
         run: ./scripts/check.sh --all formula
 
+  sbom:
+    # The software bill of materials: every dependency Cargo.lock pins, read
+    # from the source by Syft. It runs no project code and needs no token
+    # beyond reading the repository; attest signs it.
+    name: List the dependencies
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Write the SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: ${{ runner.temp }}/keynook.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+          dependency-snapshot: false
+      - name: Keep the SBOM for attesting
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/keynook.spdx.json
+          if-no-files-found: error
+          retention-days: 7
+
   attest:
-    # Build provenance for every archive and package, signed in a job that runs
-    # no project code: only it can mint an identity token, so a compromised
-    # dependency in build can't sign anything.
+    # Build provenance and the SBOM for every archive and package, signed in a
+    # job that runs no project code: only it can mint an identity token, so a
+    # compromised dependency in build can't sign anything.
     name: Attest build provenance
-    needs: [verify, build]
+    needs: [verify, build, sbom]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -280,6 +312,10 @@ jobs:
           pattern: dist-*
           merge-multiple: true
           path: ${{ runner.temp }}/dist
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom
       - name: Check the checksums
         working-directory: ${{ runner.temp }}/dist
         run: sha256sum --check --strict -- *.sha256
@@ -292,6 +328,17 @@ jobs:
             ${{ runner.temp }}/dist/*.rpm
             ${{ runner.temp }}/dist/*.apk
             ${{ runner.temp }}/dist/*.pkg.tar.zst
+      - name: Attest the SBOM
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/dist/*.tar.gz
+            ${{ runner.temp }}/dist/*.zip
+            ${{ runner.temp }}/dist/*.deb
+            ${{ runner.temp }}/dist/*.rpm
+            ${{ runner.temp }}/dist/*.apk
+            ${{ runner.temp }}/dist/*.pkg.tar.zst
+          sbom-path: ${{ runner.temp }}/sbom/keynook.spdx.json
 
   publish:
     name: Publish the release
