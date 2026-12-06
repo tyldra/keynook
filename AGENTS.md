@@ -140,11 +140,8 @@ Run `./scripts/check.sh` once before saying the work is done.
 - Changes reach `main` only by pull request. Merging and cleanup follow the
   git policy; never block on CI. A squash merge passes
   `--subject "<title> (#<number>)"` and `--body`.
-- A pull request from outside names the issue it resolves (`Closes #<n>`);
-  `linked-issue` fails without one. The maintainers in `.github/MAINTAINERS`,
-  Dependabot, its working pull request for a major update and Markdown-only
-  changes need none, so open no issue just to satisfy it. When working for an
-  outsider, open the issue first.
+- A pull request names the issue it resolves, if there is one (`Closes #<n>`).
+  Open no issue just for a pull request.
 - Keep changes focused; do not reformat or refactor unrelated code.
 - Pin GitHub Actions to full commit SHAs with the tag in a trailing comment.
 - Add a `CHANGELOG.md` entry under `Unreleased` for user-visible changes: what a

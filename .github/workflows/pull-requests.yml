@@ -1,4 +1,4 @@
-# Pull request and issue checks that judge, label or close, in one file. Every
+# Pull request checks that judge, in one file. Every
 # job reads metadata from the API and never checks out or runs the pull
 # request's code, so pull_request_target is safe here: the workflow and its
 # config come from the default branch, and a pull request cannot rewrite the
@@ -15,28 +15,15 @@
 #   update (github-actions[bot]) may also hold maintainers' commits. Any other
 #   commit, or a head that moved during the run, fails. With no bypass on the
 #   ruleset, a failing pull request cannot merge.
-# - linked-issue (required): a pull request from outside names the issue in
-#   this repository that it resolves ("Closes #12") or is linked under
-#   Development. Maintainers, automation and Markdown-only changes need none. It reruns when the
-#   description changes, which is why it is not a job in ci.yml: an edit must
-#   not rerun the build, and a description-only rerun must not report
-#   "ci" as passed.
-# - labeler: area labels by changed paths (.github/labeler.yml).
-# - contributors: reads .github/VOUCHED.td (github.com/mitchellh/vouch);
-#   closes issues and pull requests from denounced authors and labels pull
-#   requests "contributor: vouched" or "contributor: new". It skips the
-#   owner, members, collaborators and bots. collaboration limited: set
-#   require-vouch to "true" on
-#   check-pr and add a template-file that says how to get vouched
-#   (references/trust-and-labels.md). collaboration off: delete this job and
-#   the issues trigger.
+#
+# Until outside contributions cause a real problem, this is the only check. The
+# linked-issue, labeler and contributors jobs, and the issues trigger they
+# need, come back then; git history has them.
 name: pull-requests
 
 on:
   pull_request_target: # zizmor: ignore[dangerous-triggers] no checkout; reads API metadata and default-branch config only
     types: [opened, edited, reopened, synchronize]
-  issues:
-    types: [opened, reopened]
 
 permissions: {}
 
@@ -158,142 +145,3 @@ jobs:
           echo "::$stop::"
           echo "::error::This pull request changes files only maintainers change. Open an issue describing the change instead (CONTRIBUTING.md)."
           exit 1
-
-  linked-issue:
-    name: linked-issue
-    if: github.event_name == 'pull_request_target'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: read
-      pull-requests: read
-    steps:
-      - name: Find the issue this pull request resolves
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          AUTHOR: ${{ github.event.pull_request.user.login }}
-          CHANGED: ${{ github.event.pull_request.changed_files }}
-        run: |
-          # Automation that opens pull requests. Add the login of any other bot
-          # this repository uses; a login ending in [bot] belongs to a GitHub
-          # App and no person can take it.
-          case $AUTHOR in
-            'dependabot[bot]')
-              echo "Opened by $AUTHOR: no issue needed."
-              exit 0
-              ;;
-            # dependabot-auto-merge's working pull request for a major update,
-            # which links Dependabot's.
-            'github-actions[bot]')
-              echo "Opened by $AUTHOR for a major Dependabot update: no issue needed."
-              exit 0
-              ;;
-          esac
-          # Only this repository's issues count: a pull request can also close
-          # another's. Failed reads stop the step (bash -e) instead of passing it.
-          linked=$(gh pr view "$NUMBER" --repo "$REPO" --json closingIssuesReferences \
-            --jq '[.closingIssuesReferences[] | select(.repository.owner.login + "/" + .repository.name == env.REPO)] | length')
-          if [ "$linked" -gt 0 ]; then
-            echo "Resolves $linked issue(s)."
-            exit 0
-          fi
-          maintainers=$(gh api "repos/$REPO/contents/.github/MAINTAINERS" -H 'Accept: application/vnd.github.raw')
-          while IFS= read -r line; do
-            login=${line%%#*}
-            login=${login//[[:space:]]/}
-            if [ -n "$login" ] && [ "${login,,}" = "${AUTHOR,,}" ]; then
-              echo "Opened by $AUTHOR, a maintainer: no issue needed."
-              exit 0
-            fi
-          done <<< "$maintainers"
-          files=$(gh api --paginate "repos/$REPO/pulls/$NUMBER/files" --jq '.[] | .filename, (.previous_filename // empty)')
-          markdown_only=1
-          # The listing stops at 3000 files: a larger change is not judged by it.
-          if [ "$CHANGED" -gt 3000 ]; then markdown_only=0; fi
-          while IFS= read -r file; do
-            case $file in
-              *.md) ;;
-              *) markdown_only=0 ;;
-            esac
-          done <<< "$files"
-          if [ "$markdown_only" = 1 ]; then
-            echo "Changes Markdown files only: no issue needed."
-            exit 0
-          fi
-          echo '::error::Link the issue this pull request resolves: add "Closes #<number>" to its description. Open an issue first if there is none. A change to Markdown files alone needs no issue.'
-          exit 1
-
-  labeler:
-    name: labeler
-    if: github.event_name == 'pull_request_target' && github.event.action != 'edited'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: write
-    steps:
-      - uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
-
-  contributors:
-    name: contributors
-    # Only outside authors: the owner, members, collaborators and bots are
-    # never denounced or labelled, so their issues and pull requests start
-    # no runner.
-    if: >-
-      (github.event_name == 'issues' || github.event.action == 'opened' || github.event.action == 'reopened') &&
-      !contains(fromJSON('["OWNER","MEMBER","COLLABORATOR"]'), github.event.issue.author_association || github.event.pull_request.author_association) &&
-      (github.event.issue.user.type || github.event.pull_request.user.type) != 'Bot'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-    steps:
-      - name: Close a denounced author's pull request
-        if: github.event_name == 'pull_request_target'
-        uses: mitchellh/vouch/action/check-pr@d66fa29a64600490892131ad87597c30c91fcac4 # v1.5.0
-        with:
-          pr-number: ${{ github.event.pull_request.number }}
-          require-vouch: "false"
-          auto-close: "true"
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-
-      - name: Close a denounced author's issue
-        if: github.event_name == 'issues'
-        uses: mitchellh/vouch/action/check-issue@d66fa29a64600490892131ad87597c30c91fcac4 # v1.5.0
-        with:
-          issue-number: ${{ github.event.issue.number }}
-          require-vouch: "false"
-          auto-close: "true"
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-
-      - name: Check the author
-        id: author
-        if: github.event_name == 'pull_request_target'
-        uses: mitchellh/vouch/action/check-user@d66fa29a64600490892131ad87597c30c91fcac4 # v1.5.0
-        with:
-          user: ${{ github.event.pull_request.user.login }}
-          allow-fail: "true"
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-
-      - name: Label the pull request
-        if: github.event_name == 'pull_request_target'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          NUMBER: ${{ github.event.pull_request.number }}
-          STATUS: ${{ steps.author.outputs.status }}
-        run: |
-          case $STATUS in
-            vouched) label='contributor: vouched' ;;
-            unknown) label='contributor: new' ;;
-            *) echo "Author status: $STATUS; no label."; exit 0 ;;
-          esac
-          gh pr edit "$NUMBER" --repo "$REPO" --add-label "$label"
