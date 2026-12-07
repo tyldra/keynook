@@ -10,7 +10,7 @@ use keynook_core::paths::KeynookEnvironment;
 use keynook_core::project::Project;
 use keynook_core::store::MemoryStore;
 use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
-use keynook_tui::{Host, Mode, Screen, render, text};
+use keynook_tui::{Host, Mode, Screen, Tone, render, text};
 
 const VALUE: &str = "sk-live-abcdefghijklmnop";
 
@@ -192,6 +192,44 @@ fn enter_copies_the_selected_value() {
     let shown = drawn(&mut screen);
     assert!(shown.contains("Copied OPENAI_API_KEY"), "{shown}");
     assert!(!shown.contains(VALUE), "copying shows nothing");
+}
+
+#[test]
+fn add_edit_and_delete_open_a_panel_over_the_dimmed_list() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "OPENAI_API_KEY");
+    for (key, title) in [
+        ('a', "New key"),
+        ('e', "Edit OPENAI_API_KEY"),
+        ('r', "Rename OPENAI_API_KEY"),
+        ('d', "Delete OPENAI_API_KEY"),
+    ] {
+        press(&mut screen, &host, KeyCode::Char(key));
+        let lines = render(&mut screen, 100, 24);
+        let row = lines
+            .iter()
+            .find(|l| text(l).contains(title))
+            .unwrap_or_else(|| panic!("no {title}"));
+        let column = text(row).find(title).unwrap();
+        assert!(
+            (30..60).contains(&column),
+            "{title} is centred, at column {column}"
+        );
+        let list_line = lines
+            .iter()
+            .find(|l| text(l).contains("STRIPE_KEY"))
+            .unwrap();
+        assert!(
+            list_line
+                .iter()
+                .any(|s| s.text.contains("STRIPE_KEY") && s.tone == Tone::Dim),
+            "the list behind is dimmed"
+        );
+        press(&mut screen, &host, KeyCode::Esc);
+        assert_eq!(screen.mode, Mode::Browse);
+    }
 }
 
 #[test]

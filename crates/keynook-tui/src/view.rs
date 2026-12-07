@@ -94,7 +94,10 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     for line in footer {
         lines.push(fit(line, width));
     }
-    lines
+    match panel(screen) {
+        Some(panel) => with_panel(lines, panel, width),
+        None => lines,
+    }
 }
 
 fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
@@ -231,31 +234,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             span(screen.search.clone(), Tone::Plain),
             span("▏", Tone::Accent),
         ]],
-        Mode::Prompt { prompt, text } => {
-            let (label, shown) = match prompt {
-                Prompt::NewName => ("Name".to_owned(), text.clone()),
-                Prompt::Value { name, .. } => (
-                    format!("Value for {name}"),
-                    "•".repeat(text.chars().count()),
-                ),
-                Prompt::Rename(old) => (format!("Rename {old} to"), text.clone()),
-            };
-            vec![
-                vec![
-                    span(format!(" {label}  "), Tone::Strong),
-                    span(shown, Tone::Plain),
-                    span("▏", Tone::Accent),
-                ],
-                hints(&[("enter", "save"), ("esc", "cancel")], width),
-            ]
-        }
-        Mode::ConfirmDelete(name) => vec![
-            vec![
-                span(format!(" Delete {name}? "), Tone::Warn),
-                span("Its value can't be recovered.", Tone::Dim),
-            ],
-            hints(&[("y", "delete"), ("any key", "keep")], width),
-        ],
+        Mode::Prompt { .. } | Mode::ConfirmDelete(_) => vec![main_hints(tab, width)],
         Mode::Settings { .. } => vec![hints(
             &[("↑↓", "move"), ("enter", "change"), ("esc", "back")],
             width,
@@ -282,18 +261,176 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
                 width,
             ),
         ],
-        Mode::Browse => vec![hints(
-            &[
-                ("tab", tab),
-                ("a", "add"),
-                ("enter", "copy"),
-                ("e", "edit"),
-                ("/", "search"),
-                ("s", "settings"),
-                ("?", "more"),
-                ("q", "quit"),
-            ],
-            width,
-        )],
+        Mode::Browse => vec![main_hints(tab, width)],
     }
+}
+
+fn main_hints(tab: &str, width: usize) -> Line {
+    hints(
+        &[
+            ("tab", tab),
+            ("a", "add"),
+            ("enter", "copy"),
+            ("e", "edit"),
+            ("d", "delete"),
+            ("/", "search"),
+            ("s", "settings"),
+            ("?", "more"),
+            ("q", "quit"),
+        ],
+        width,
+    )
+}
+
+/// What a panel says: its title, its lines, and the keys at its foot.
+struct Panel {
+    title: String,
+    body: Vec<Line>,
+    keys: Vec<(&'static str, &'static str)>,
+}
+
+const LABEL: usize = 7;
+
+fn field(label: &str, value: Vec<Span>) -> Line {
+    let mut line = vec![span(format!("{label:<LABEL$}"), Tone::Dim)];
+    line.extend(value);
+    line
+}
+
+fn typing(text: String) -> Vec<Span> {
+    vec![span(text, Tone::Plain), span("▏", Tone::Accent)]
+}
+
+fn panel(screen: &Screen) -> Option<Panel> {
+    match &screen.mode {
+        Mode::Prompt { prompt, text } => Some(match prompt {
+            Prompt::NewName => Panel {
+                title: "New key".into(),
+                body: vec![
+                    field("Name", typing(text.clone())),
+                    field("Value", vec![span("next", Tone::Dim)]),
+                ],
+                keys: vec![("enter", "next"), ("esc", "cancel")],
+            },
+            Prompt::Value { name, new: true } => Panel {
+                title: "New key".into(),
+                body: vec![
+                    field("Name", vec![span(name.to_string(), Tone::Plain)]),
+                    field("Value", typing("•".repeat(text.chars().count()))),
+                ],
+                keys: vec![("enter", "save"), ("esc", "cancel")],
+            },
+            Prompt::Value { name, new: false } => Panel {
+                title: format!("Edit {name}"),
+                body: vec![
+                    field("Value", typing("•".repeat(text.chars().count()))),
+                    vec![span("Replaces the stored value.", Tone::Dim)],
+                ],
+                keys: vec![("enter", "save"), ("esc", "cancel")],
+            },
+            Prompt::Rename(old) => Panel {
+                title: format!("Rename {old}"),
+                body: vec![field("To", typing(text.clone()))],
+                keys: vec![("enter", "rename"), ("esc", "cancel")],
+            },
+        }),
+        Mode::ConfirmDelete(name) => Some(Panel {
+            title: format!("Delete {name}"),
+            body: vec![vec![span("Its value can't be recovered.", Tone::Dim)]],
+            keys: vec![("y", "delete"), ("esc", "keep")],
+        }),
+        _ => None,
+    }
+}
+
+/// The panel's lines, framed, `inner` columns wide inside.
+fn framed(panel: Panel, inner: usize) -> Vec<Line> {
+    let edge = |text: String| span(text, Tone::Dim);
+    let row = |content: Line| {
+        let mut line = vec![edge("│  ".into())];
+        let content = fit(content, inner);
+        let used = width_of(&content);
+        line.extend(content);
+        line.push(span(" ".repeat(inner.saturating_sub(used)), Tone::Plain));
+        line.push(edge("  │".into()));
+        line
+    };
+    let mut lines = vec![vec![edge(format!("╭{}╮", "─".repeat(inner + 4)))]];
+    lines.push(row(Vec::new()));
+    lines.push(row(vec![span(panel.title, Tone::Strong)]));
+    lines.push(row(Vec::new()));
+    for line in panel.body {
+        lines.push(row(line));
+    }
+    lines.push(row(Vec::new()));
+    let mut keys = Vec::new();
+    for (index, (key, label)) in panel.keys.iter().enumerate() {
+        if index > 0 {
+            keys.push(span("   ", Tone::Plain));
+        }
+        let tone = if *key == "y" {
+            Tone::Error
+        } else {
+            Tone::Plain
+        };
+        keys.push(span(*key, tone));
+        keys.push(span(format!(" {label}"), Tone::Dim));
+    }
+    lines.push(row(keys));
+    lines.push(row(Vec::new()));
+    lines.push(vec![edge(format!("╰{}╯", "─".repeat(inner + 4)))]);
+    lines
+}
+
+/// Puts `insert` over `line` from column `left`, keeping what lies to its left.
+fn splice(line: &Line, left: usize, insert: &Line) -> Line {
+    let mut cells: Vec<(char, Tone)> = line
+        .iter()
+        .flat_map(|s| s.text.chars().map(move |c| (c, s.tone)))
+        .collect();
+    let new: Vec<(char, Tone)> = insert
+        .iter()
+        .flat_map(|s| s.text.chars().map(move |c| (c, s.tone)))
+        .collect();
+    // What lay to the right goes behind the panel too: a stray tail reads as noise.
+    cells.resize(left + new.len(), (' ', Tone::Plain));
+    cells.splice(left..left + new.len(), new);
+    let mut out: Line = Vec::new();
+    for (c, tone) in cells {
+        match out.last_mut() {
+            Some(last) if last.tone == tone => last.text.push(c),
+            _ => out.push(span(c.to_string(), tone)),
+        }
+    }
+    out
+}
+
+/// Dims everything behind a panel, then draws the panel in the middle.
+fn with_panel(mut lines: Vec<Line>, panel: Panel, width: usize) -> Vec<Line> {
+    for line in &mut lines {
+        for piece in line.iter_mut() {
+            piece.tone = Tone::Dim;
+        }
+    }
+    let inner = 42.min(width.saturating_sub(12)).max(10);
+    // A clear margin, so the dimmed list doesn't run into the frame.
+    let margin = 2;
+    let outer = inner + 6 + margin * 2;
+    let blank = vec![span(" ".repeat(outer), Tone::Plain)];
+    let mut boxed = vec![blank.clone()];
+    for row in framed(panel, inner) {
+        let mut padded = vec![span(" ".repeat(margin), Tone::Plain)];
+        padded.extend(row);
+        padded.push(span(" ".repeat(margin), Tone::Plain));
+        boxed.push(padded);
+    }
+    boxed.push(blank);
+    let top = lines.len().saturating_sub(boxed.len()) / 2;
+    let left = width.saturating_sub(outer) / 2;
+    for (offset, row) in boxed.iter().enumerate() {
+        if let Some(line) = lines.get_mut(top + offset) {
+            *line = fit(splice(line, left, row), width);
+        }
+    }
+    lines
 }
