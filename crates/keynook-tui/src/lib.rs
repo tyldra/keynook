@@ -7,6 +7,6 @@ mod screen;
 mod terminal;
 mod view;
 
-pub use screen::{Hit, Host, Mode, Screen, Target};
+pub use screen::{Host, Mode, SHAKE_FRAMES, Screen};
 pub use terminal::run;
 pub use view::{Line, Span, Tone, render, text};

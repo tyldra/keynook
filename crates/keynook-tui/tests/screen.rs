@@ -4,13 +4,13 @@ use std::cell::Cell;
 use std::path::Path;
 use std::sync::Arc;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use keynook_core::approval::{Approval, FixedApprover};
 use keynook_core::paths::KeynookEnvironment;
 use keynook_core::project::Project;
 use keynook_core::store::MemoryStore;
 use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
-use keynook_tui::{Host, Mode, Screen, Tone, render, text};
+use keynook_tui::{Host, Mode, SHAKE_FRAMES, Screen, Tone, render, text};
 
 const VALUE: &str = "sk-live-abcdefghijklmnop";
 
@@ -569,108 +569,6 @@ fn a_new_key_can_be_shared_as_it_is_saved() {
     assert_eq!(host.asked.get(), 1, "sharing asks the person");
 }
 
-fn click(screen: &mut Screen, host: &dyn Host, x: usize, y: usize) {
-    screen.mouse(
-        MouseEvent {
-            kind: MouseEventKind::Down(MouseButton::Left),
-            column: x as u16,
-            row: y as u16,
-            modifiers: KeyModifiers::NONE,
-        },
-        host,
-    );
-}
-
-/// Where `needle` first appears on the screen as drawn, as column and line.
-fn find(screen: &mut Screen, needle: &str) -> (usize, usize) {
-    let shown = drawn(screen);
-    for (y, line) in shown.lines().enumerate() {
-        if let Some(at) = line.find(needle) {
-            return (line[..at].chars().count(), y);
-        }
-    }
-    panic!("{needle} isn't on screen:\n{shown}");
-}
-
-#[test]
-fn a_click_selects_a_key_and_a_second_click_acts_on_it() {
-    let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
-    let mut screen = Screen::new(&host);
-    let (x, y) = find(&mut screen, "STRIPE_KEY");
-    click(&mut screen, &host, x, y);
-    assert_eq!(
-        screen.selected_key().map(|k| k.as_str()),
-        Some("STRIPE_KEY")
-    );
-    assert_eq!(host.asked.get(), 0, "selecting asks nothing");
-    let (x, y) = find(&mut screen, "STRIPE_KEY");
-    click(&mut screen, &host, x, y);
-    assert!(
-        drawn(&mut screen).contains("Copied"),
-        "a click on the selected key copies it, as enter does"
-    );
-}
-
-#[test]
-fn the_wheel_moves_and_hints_are_buttons() {
-    let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
-    let mut screen = Screen::new(&host);
-    drawn(&mut screen);
-    let before = screen.selected_key().cloned();
-    screen.mouse(
-        MouseEvent {
-            kind: MouseEventKind::ScrollDown,
-            column: 0,
-            row: 0,
-            modifiers: KeyModifiers::NONE,
-        },
-        &host,
-    );
-    assert_ne!(screen.selected_key().cloned(), before);
-    let (x, y) = find(&mut screen, "a add");
-    click(&mut screen, &host, x + 2, y);
-    assert!(drawn(&mut screen).contains("New key"));
-    let (x, y) = find(&mut screen, "esc cancel");
-    click(&mut screen, &host, x, y);
-    assert!(!drawn(&mut screen).contains("New key"));
-}
-
-#[test]
-fn panels_answer_clicks_and_close_on_a_click_outside() {
-    let home = tempfile::tempdir().unwrap();
-    let host = new_host(home.path(), true);
-    let mut screen = Screen::new(&host);
-    let (x, y) = find(&mut screen, "Go to my keys");
-    click(&mut screen, &host, x, y);
-    assert!(!drawn(&mut screen).contains("Welcome to Keynook"));
-    press(&mut screen, &host, KeyCode::Char('s'));
-    let (x, y) = find(&mut screen, "Settings");
-    click(&mut screen, &host, x, y);
-    assert!(
-        drawn(&mut screen).contains("Settings"),
-        "a click inside keeps it open"
-    );
-    click(&mut screen, &host, 0, 0);
-    assert!(
-        !drawn(&mut screen).contains("One approval lasts"),
-        "outside closes it"
-    );
-}
-
-#[test]
-fn a_click_outside_never_loses_what_is_typed() {
-    let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
-    let mut screen = Screen::new(&host);
-    press(&mut screen, &host, KeyCode::Char('a'));
-    press(&mut screen, &host, KeyCode::Char('X'));
-    drawn(&mut screen);
-    click(&mut screen, &host, 0, 0);
-    assert!(drawn(&mut screen).contains("New key"));
-}
-
 #[test]
 fn a_wide_terminal_shows_the_view_in_a_centred_card() {
     let home = tempfile::tempdir().unwrap();
@@ -681,8 +579,8 @@ fn a_wide_terminal_shows_the_view_in_a_centred_card() {
     let bottom = lines.iter().find(|l| l.contains('╰')).unwrap();
     let left = top.chars().position(|c| c == '╭').unwrap();
     assert_eq!(
-        left, 32,
-        "centred: (160 - 96) / 2 columns on the left: {top}"
+        left, 18,
+        "centred: (160 - 124) / 2 columns on the left: {top}"
     );
     assert_eq!(bottom.chars().position(|c| c == '╰'), Some(left));
     assert!(
@@ -690,17 +588,128 @@ fn a_wide_terminal_shows_the_view_in_a_centred_card() {
             .iter()
             .any(|l| l.contains("│  ") && l.contains("OPENAI_API_KEY"))
     );
-    // A click still lands where the key is drawn inside the card.
-    let (y, line) = lines
+    // The selected row's bar lies inside the card, on the row drawn with the marker.
+    let (y, x) = screen.bar.clone().expect("a bar under the selected row");
+    assert!(lines[y].contains('›'), "{}", lines[y]);
+    assert!(x.start > left && x.end < left + 124);
+}
+
+#[test]
+fn settings_always_shows_on_the_bottom_line() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    for width in [80, 100, 120, 200] {
+        let shown: Vec<String> = render(&mut screen, width, 30).iter().map(text).collect();
+        let footer = shown.iter().rfind(|l| l.contains("q quit")).unwrap();
+        assert!(footer.contains("s settings"), "{width}: {footer}");
+    }
+}
+
+/// The column of the open panel's top-left corner, as drawn at `width`.
+fn panel_left(screen: &mut Screen, width: usize) -> usize {
+    render(screen, width, 30)
         .iter()
-        .enumerate()
-        .rfind(|(_, l)| l.contains("STRIPE_KEY"))
-        .unwrap();
-    let x = line[..line.find("STRIPE_KEY").unwrap()].chars().count();
-    assert!(x > left);
-    click(&mut screen, &host, x, y);
-    assert_eq!(
-        screen.selected_key().map(|k| k.as_str()),
-        Some("STRIPE_KEY")
+        .map(text)
+        .find_map(|l| l.chars().position(|c| c == '╭'))
+        .expect("a panel")
+}
+
+#[test]
+fn a_yes_or_no_panel_takes_only_y_and_esc_and_shakes_at_anything_else() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    let stripe = KeyName::new("STRIPE_KEY").unwrap();
+    select(&mut screen, &host, "STRIPE_KEY");
+    press(&mut screen, &host, KeyCode::Char('d'));
+    let still = panel_left(&mut screen, 100);
+    for code in [KeyCode::Enter, KeyCode::Char('n'), KeyCode::Char(' ')] {
+        press(&mut screen, &host, code);
+        assert!(
+            matches!(screen.mode, Mode::ConfirmDelete(_)),
+            "{code:?} leaves the panel open"
+        );
+        assert_eq!(screen.shake, SHAKE_FRAMES, "{code:?} shakes it");
+    }
+    assert_ne!(panel_left(&mut screen, 100), still, "a shaking panel moves");
+    screen.shake = 0;
+    assert_eq!(panel_left(&mut screen, 100), still, "and comes back");
+    press(&mut screen, &host, KeyCode::Esc);
+    assert_eq!(screen.mode, Mode::Browse);
+    assert!(
+        host.keynook.value(&stripe).unwrap().is_some(),
+        "esc keeps it"
     );
+
+    press(&mut screen, &host, KeyCode::Char('w'));
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(matches!(screen.mode, Mode::ConfirmShare { .. }));
+    assert!(!host.keynook.shared_keys().load().contains(&stripe));
+    press(&mut screen, &host, KeyCode::Char('y'));
+    assert_eq!(screen.mode, Mode::Browse);
+    assert!(host.keynook.shared_keys().load().contains(&stripe));
+    assert_eq!(screen.shake, 0);
+}
+
+#[test]
+fn tab_keeps_the_new_key_panel_still_and_its_keys_centred() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('a'));
+    type_text(&mut screen, &host, "NEW_KEY");
+    press(&mut screen, &host, KeyCode::Enter);
+    type_text(&mut screen, &host, "value-123456");
+    let frame = |screen: &mut Screen| -> (String, String) {
+        let lines: Vec<String> = render(screen, 100, 30).iter().map(text).collect();
+        let top = lines.iter().find(|l| l.contains('╭')).unwrap().clone();
+        let keys = lines
+            .iter()
+            .find(|l| l.contains("enter save"))
+            .unwrap()
+            .clone();
+        (top, keys)
+    };
+    let (before, keys) = frame(&mut screen);
+    press(&mut screen, &host, KeyCode::Tab);
+    assert!(drawn(&mut screen).contains("◆ yes"));
+    let (after, _) = frame(&mut screen);
+    assert_eq!(before, after, "tab doesn't move or resize the panel");
+    // Inside the panel's edges, as much room left of the keys as right of them.
+    let chars: Vec<char> = keys.chars().collect();
+    let left_edge = chars.iter().position(|&c| c == '│').unwrap();
+    let right_edge = chars.iter().rposition(|&c| c == '│').unwrap();
+    let inside: String = chars[left_edge + 1..right_edge].iter().collect();
+    let lead = inside.len() - inside.trim_start().len();
+    let trail = inside.len() - inside.trim_end().len();
+    assert!(lead.abs_diff(trail) <= 1, "centred: {inside:?}");
+}
+
+#[test]
+fn the_bottom_line_groups_the_selected_keys_actions_apart_from_the_rest() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    let shown: Vec<String> = render(&mut screen, 160, 30).iter().map(text).collect();
+    let footer = shown.iter().rfind(|l| l.contains("q quit")).unwrap();
+    for hint in [
+        "enter copy",
+        "e edit",
+        "r rename",
+        "d delete",
+        "w share",
+        "tab show values",
+        "a add",
+        "/ search",
+        "s settings",
+        "? more",
+        "q quit",
+    ] {
+        assert!(footer.contains(hint), "{hint} in {footer}");
+    }
+    // The key's actions first, then a gap, then the rest ending at the card's right edge.
+    let gap = footer.find("w share").unwrap() + "w share".len();
+    assert!(footer[gap..].starts_with("     "), "{footer}");
+    assert!(footer.trim_end().ends_with("q quit   │"), "{footer:?}");
 }
