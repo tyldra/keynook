@@ -115,8 +115,9 @@ Run `./scripts/check.sh` once before saying the work is done.
   `Approver`. Anything that widens access or shows a value (approval off,
   `allow`, masking off, `get`, `copy`, showing in the full-screen view) goes
   through `Context::confirm_person`, so a program can't approve itself.
-- The full-screen view draws a value only while tab shows it, for the selected
-  key, and always opens with values hidden; `tests/screen.rs` checks both.
+- The full-screen view draws values only while tab shows them (every value at
+  once, after the person approves, with the header saying so), and always
+  opens with them hidden; `tests/screen.rs` checks both.
   It is one quiet list: a header line, the keys the project needs, all keys,
   and the hints on the last line. Never let colour alone carry state: pair
   every status with a symbol (● ○) or words, and take colours from the

@@ -116,20 +116,36 @@ fn opens_with_values_hidden_and_the_project_first() {
 }
 
 #[test]
-fn tab_shows_one_value_only_after_the_person_confirms() {
+fn tab_shows_every_value_only_after_the_person_confirms() {
     let home = tempfile::tempdir().unwrap();
     let host = host(home.path(), true);
     let mut screen = Screen::new(&host);
-    select(&mut screen, &host, "OPENAI_API_KEY");
+    assert!(!drawn(&mut screen).contains(VALUE));
+    // From a missing key's row, too: tab is about the whole list.
     press(&mut screen, &host, KeyCode::Tab);
     assert_eq!(host.asked.get(), 1);
-    assert!(drawn(&mut screen).contains(VALUE));
+    let shown = drawn(&mut screen);
+    assert!(shown.contains(VALUE), "{shown}");
+    assert!(
+        shown.contains("rk_test_1234567890"),
+        "every value shows, not only the selected one"
+    );
+    assert!(shown.contains("values shown"), "the header says so");
+    press(&mut screen, &host, KeyCode::Down);
+    assert!(
+        drawn(&mut screen).contains(VALUE),
+        "moving keeps them shown"
+    );
     press(&mut screen, &host, KeyCode::Tab);
-    assert!(!drawn(&mut screen).contains(VALUE), "tab again hides it");
+    let hidden = drawn(&mut screen);
+    assert!(
+        !hidden.contains(VALUE) && !hidden.contains("rk_test_1234567890"),
+        "tab again hides them"
+    );
     press(&mut screen, &host, KeyCode::Tab);
     assert_eq!(host.asked.get(), 1, "asks once per view");
-    press(&mut screen, &host, KeyCode::Down);
-    assert!(!drawn(&mut screen).contains(VALUE), "moving hides it");
+    press(&mut screen, &host, KeyCode::Esc);
+    assert!(!drawn(&mut screen).contains(VALUE), "escape hides them");
 }
 
 #[test]

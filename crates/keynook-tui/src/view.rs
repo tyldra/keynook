@@ -73,6 +73,9 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     if !screen.access.is_empty() {
         header.push(span(format!("  {}", screen.access), Tone::Dim));
     }
+    if screen.revealed.is_some() {
+        header.push(span("  ◆ values shown", Tone::Warn));
+    }
     lines.push(fit(header, width));
     lines.push(Vec::new());
 
@@ -166,10 +169,7 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
 
 /// A key's hint, or its value while it is on show.
 fn detail(screen: &Screen, key: &keynook_core::KeyName) -> Span {
-    if let Some((shown, value)) = &screen.revealed
-        && shown == key
-        && screen.selected_key() == Some(key)
-    {
+    if let Some(value) = screen.revealed.as_ref().and_then(|shown| shown.get(key)) {
         return span(value.exposed(), Tone::Accent);
     }
     span(
@@ -214,6 +214,11 @@ fn hints(pairs: &[(&str, &str)], width: usize) -> Line {
 }
 
 fn footer(screen: &Screen, width: usize) -> Vec<Line> {
+    let tab = if screen.revealed.is_some() {
+        "hide values"
+    } else {
+        "show values"
+    };
     if let Some((message, error)) = &screen.message {
         return vec![vec![span(
             format!(" {message}"),
@@ -258,7 +263,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
         Mode::Browse if screen.help => vec![
             hints(
                 &[
-                    ("tab", "show"),
+                    ("tab", tab),
                     ("c", "copy"),
                     ("e", "edit"),
                     ("r", "rename"),
@@ -279,6 +284,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
         ],
         Mode::Browse => vec![hints(
             &[
+                ("tab", tab),
                 ("a", "add"),
                 ("c", "copy"),
                 ("e", "edit"),

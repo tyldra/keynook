@@ -54,7 +54,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Changed
 
-- **A new, quieter full-screen view.** One list: the keys the project here needs, then all your keys. Values stay hidden until you approve, and only the selected one shows. ([#103](https://github.com/tyldra/keynook/pull/103))
+- **A new, quieter full-screen view.** One list: the keys the project here needs, then all your keys. Values stay hidden until you approve; tab then shows them all, and the header says so. ([#103](https://github.com/tyldra/keynook/pull/103))
 - **`get` and `copy` work only in a terminal, after approval.** ([#103](https://github.com/tyldra/keynook/pull/103))
 - **`keynook list` prints names only.** ([#103](https://github.com/tyldra/keynook/pull/103))
 

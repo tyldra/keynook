@@ -73,7 +73,8 @@ pub struct Screen {
     pub search: String,
     pub mode: Mode,
     /// The one value on show, until the selection moves or tab is pressed again.
-    pub revealed: Option<(KeyName, SecretValue)>,
+    /// Every value, while tab shows them; tab again, or escape, hides them.
+    pub revealed: Option<HashMap<KeyName, SecretValue>>,
     pub message: Option<(String, bool)>,
     pub settings: Settings,
     pub access: String,
@@ -168,6 +169,10 @@ impl Screen {
         }
         rows.extend(all);
         self.rows = rows;
+        // Values on show follow an add, a change, a rename or a delete.
+        if self.revealed.is_some() {
+            self.revealed = Some(self.read_values(host));
+        }
         let selectable: Vec<usize> = self.selectable();
         self.selected = current
             .and_then(|key| {
@@ -208,10 +213,7 @@ impl Screen {
             return;
         };
         let next = (position as isize + by).clamp(0, selectable.len() as isize - 1) as usize;
-        if selectable[next] != self.selected {
-            self.selected = selectable[next];
-            self.revealed = None;
-        }
+        self.selected = selectable[next];
     }
 
     pub fn handle(&mut self, key: KeyEvent, host: &dyn Host) {
@@ -235,7 +237,6 @@ impl Screen {
                         Ok(_) => self.say(format!("Deleted {name}")),
                         Err(error) => self.fail(error),
                     }
-                    self.revealed = None;
                     self.reload(host);
                 }
             }
@@ -354,19 +355,21 @@ impl Screen {
     }
 
     fn reveal(&mut self, host: &dyn Host) {
-        if self.revealed.take().is_some() {
+        if self.revealed.take().is_some() || self.hints.is_empty() || !self.unlock(host) {
             return;
         }
-        if self
-            .selected_key()
-            .is_some_and(|n| !self.hints.contains_key(n))
-        {
-            return;
-        }
-        if !self.unlock(host) {
-            return;
-        }
-        self.revealed = self.value_of_selected(host);
+        self.revealed = Some(self.read_values(host));
+    }
+
+    /// Every stored value, read fresh; one that can't be read keeps its hint.
+    fn read_values(&self, host: &dyn Host) -> HashMap<KeyName, SecretValue> {
+        self.hints
+            .keys()
+            .filter_map(|name| match host.keynook().value(name) {
+                Ok(Some(value)) => Some((name.clone(), value)),
+                _ => None,
+            })
+            .collect()
     }
 
     fn copy(&mut self, host: &dyn Host) {
@@ -452,7 +455,6 @@ impl Screen {
                         } else {
                             format!("Saved {name}")
                         });
-                        self.revealed = None;
                         self.reload(host);
                         self.select(&name);
                     }
@@ -465,7 +467,6 @@ impl Screen {
                 Ok(new) => match keynook.rename(&old, &new) {
                     Ok(()) => {
                         self.say(format!("Renamed {old} to {new}"));
-                        self.revealed = None;
                         self.reload(host);
                         self.select(&new);
                     }

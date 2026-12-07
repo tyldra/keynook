@@ -198,13 +198,13 @@ Key names are environment variable names: uppercase letters, digits and undersco
 
 ## The full-screen view
 
-`keynook` on its own opens a quiet list: the keys the project here needs at the top, with ● for present and ○ for missing, and all your keys below. Values stay hidden; tab shows the selected one after you approve, and moving away hides it again. It takes its colours from your terminal.
+`keynook` on its own opens a quiet list: the keys the project here needs at the top, with ● for present and ○ for missing, and all your keys below. Values stay hidden; tab shows them all after you approve, and tab again or escape hides them. It takes its colours from your terminal.
 
 | Press | To |
 | --- | --- |
 | `↑` `↓`, or `j` `k` | Move |
-| enter | Add the value of a missing key, or show a value |
-| tab | Show or hide the selected value |
+| enter | Add the value of a missing key, or show the values |
+| tab | Show or hide every value |
 | `c` | Copy the selected value; the clipboard clears itself |
 | `a`, `e`, `r`, `d` | Add a key, give it a new value, rename it, delete it (asks first) |
 | `/` | Search |
