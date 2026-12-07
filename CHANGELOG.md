@@ -27,6 +27,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Security
+
+- Updates are now signed by the release workflow, only after a maintainer approves each release, and Keynook reads them from the repository's `feed` branch. ([#109](https://github.com/tyldra/keynook/pull/109))
+
 ### Changed
 
 - **Getting started says what to do.** With no keys yet, the full-screen view says to press `a` or run `keynook scan`, also in a project that already lists the keys it needs, and `keynook setup` ends with the same next step. ([#110](https://github.com/tyldra/keynook/pull/110))
