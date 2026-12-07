@@ -579,8 +579,8 @@ fn a_wide_terminal_shows_the_view_in_a_centred_card() {
     let bottom = lines.iter().find(|l| l.contains('╰')).unwrap();
     let left = top.chars().position(|c| c == '╭').unwrap();
     assert_eq!(
-        left, 20,
-        "centred: (160 - 120) / 2 columns on the left: {top}"
+        left, 18,
+        "centred: (160 - 124) / 2 columns on the left: {top}"
     );
     assert_eq!(bottom.chars().position(|c| c == '╰'), Some(left));
     assert!(
@@ -591,7 +591,7 @@ fn a_wide_terminal_shows_the_view_in_a_centred_card() {
     // The selected row's bar lies inside the card, on the row drawn with the marker.
     let (y, x) = screen.bar.clone().expect("a bar under the selected row");
     assert!(lines[y].contains('›'), "{}", lines[y]);
-    assert!(x.start > left && x.end < left + 120);
+    assert!(x.start > left && x.end < left + 124);
 }
 
 #[test]

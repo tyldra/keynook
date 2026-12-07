@@ -62,7 +62,7 @@ fn fit(mut line: Line, width: usize) -> Line {
 }
 
 /// The widest the card grows, frame included, so lines stay easy to read on a wide screen.
-const CARD: usize = 120;
+const CARD: usize = 124;
 /// The tallest it grows; on a taller screen it sits in the middle.
 const CARD_HEIGHT: usize = 34;
 
