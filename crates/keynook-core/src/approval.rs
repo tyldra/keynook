@@ -5,6 +5,10 @@
 //! commands, such as an agent, can't answer it. With no one able to answer, approval is
 //! unavailable and the command fails at once instead of waiting.
 
+use time::{Duration, OffsetDateTime};
+
+use crate::settings::UNTIL_REVOKED;
+
 /// What is being approved, for the prompt's text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Request {
@@ -28,20 +32,48 @@ impl Request {
         } else {
             format!("{} keys", self.keys)
         };
-        let duration = duration_text(self.minutes);
+        let duration = lasting(self.minutes);
         match &self.command {
             Some(command) => format!(
-                "give {keys} to \"{}\" in {} for {duration}",
+                "give {keys} to \"{}\" in {} {duration}",
                 shorten(command, 60),
                 self.project
             ),
-            None => format!("give {keys} to {} for {duration}", self.project),
+            None => format!("give {keys} to {} {duration}", self.project),
         }
     }
 }
 
-/// "15 minutes", "1 hour", "2 hours 30 minutes".
+/// "for 15 minutes", or "until you revoke it".
+pub fn lasting(minutes: u32) -> String {
+    if minutes == UNTIL_REVOKED {
+        "until you revoke it".into()
+    } else {
+        format!("for {}", duration_text(minutes))
+    }
+}
+
+/// When an approval ends: so far off it's one that lasts until revoked.
+pub fn grant_end(now: OffsetDateTime, minutes: u32) -> OffsetDateTime {
+    if minutes == UNTIL_REVOKED {
+        now + Duration::days(FOREVER_DAYS)
+    } else {
+        now + Duration::minutes(i64::from(minutes))
+    }
+}
+
+/// Whether an approval ending at `until` is one that lasts until revoked.
+pub fn is_until_revoked(until: OffsetDateTime, now: OffsetDateTime) -> bool {
+    until - now > Duration::days(FOREVER_DAYS / 2)
+}
+
+const FOREVER_DAYS: i64 = 100 * 365;
+
+/// "15 minutes", "1 hour", "2 hours 30 minutes", "until revoked".
 pub fn duration_text(minutes: u32) -> String {
+    if minutes == UNTIL_REVOKED {
+        return "until revoked".into();
+    }
     let plural = |n: u32, word: &str| {
         if n == 1 {
             format!("1 {word}")
@@ -106,5 +138,11 @@ mod tests {
         );
         assert_eq!(duration_text(1), "1 minute");
         assert_eq!(duration_text(120), "2 hours");
+        assert_eq!(duration_text(UNTIL_REVOKED), "until revoked");
+        assert_eq!(lasting(60), "for 1 hour");
+        assert_eq!(lasting(UNTIL_REVOKED), "until you revoke it");
+        let now = OffsetDateTime::UNIX_EPOCH;
+        assert!(is_until_revoked(grant_end(now, UNTIL_REVOKED), now));
+        assert!(!is_until_revoked(grant_end(now, 480), now));
     }
 }

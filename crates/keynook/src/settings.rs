@@ -2,6 +2,7 @@
 
 use keynook_core::KeynookError;
 use keynook_core::approval::duration_text;
+use keynook_core::settings::UNTIL_REVOKED;
 
 use crate::context::Context;
 use crate::projects::parse_duration;
@@ -14,6 +15,7 @@ use crate::{Failure, Outcome};
 ///   keynook settings approval off       never ask before a project reads its keys
 ///   keynook settings approval on        ask with Touch ID, Windows Hello or the device password
 ///   keynook settings grant 1h           how long one approval lasts
+///   keynook settings grant never        each project asks once, until you revoke it
 ///   keynook settings mask off           show values in keynook run's output
 ///   keynook settings clipboard 30       seconds until a copied value is cleared
 #[derive(clap::Args, Debug)]
@@ -65,7 +67,12 @@ impl SettingsCommand {
                 settings.approval = on;
             }
             "grant" => {
-                settings.grant_minutes = parse_duration(value).map_err(Failure::usage)?;
+                let minutes = parse_duration(value).map_err(Failure::usage)?;
+                if minutes == UNTIL_REVOKED && settings.grant_minutes != UNTIL_REVOKED {
+                    // Approvals that never end widen access, so only the person turns them on.
+                    context.confirm_person("keep each approval until you revoke it")?;
+                }
+                settings.grant_minutes = minutes;
             }
             "mask" => {
                 let on = switch(value)?;
