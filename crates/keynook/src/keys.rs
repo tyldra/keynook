@@ -18,6 +18,9 @@ pub struct Add {
     name: String,
     #[command(flatten)]
     input: ValueInput,
+    /// Also share it with every new terminal and app (asks you first), as keynook share does.
+    #[arg(long)]
+    share: bool,
 }
 
 impl Add {
@@ -34,6 +37,13 @@ impl Add {
         let value = self.input.read(&name)?;
         context.keynook.add(&name, &value, false)?;
         terminal::say(&format!("Added {name}."));
+        if self.share {
+            let applied = crate::share::share(&context, &name)?;
+            terminal::say(&format!(
+                "Shared {name}. New terminals and apps you open get it; ones already open don't."
+            ));
+            return crate::share::report(&applied);
+        }
         Ok(())
     }
 }

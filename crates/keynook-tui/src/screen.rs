@@ -69,7 +69,12 @@ impl Row {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Prompt {
     NewName,
-    Value { name: KeyName, new: bool },
+    /// A value for `name`; for a new key, `share` says whether to share it once saved.
+    Value {
+        name: KeyName,
+        new: bool,
+        share: bool,
+    },
     Rename(KeyName),
 }
 
@@ -378,6 +383,7 @@ impl Screen {
                         prompt: Prompt::Value {
                             name: key,
                             new: true,
+                            share: false,
                         },
                         text: String::new(),
                     };
@@ -389,7 +395,11 @@ impl Screen {
                 if let Some(name) = self.selected_key().cloned() {
                     let new = !self.hints.contains_key(&name);
                     self.mode = Mode::Prompt {
-                        prompt: Prompt::Value { name, new },
+                        prompt: Prompt::Value {
+                            name,
+                            new,
+                            share: false,
+                        },
                         text: String::new(),
                     };
                 }
@@ -516,11 +526,20 @@ impl Screen {
         self.reload(host);
     }
 
-    fn prompting(&mut self, key: KeyEvent, prompt: Prompt, mut text: String, host: &dyn Host) {
+    fn prompting(&mut self, key: KeyEvent, mut prompt: Prompt, mut text: String, host: &dyn Host) {
         match key.code {
             KeyCode::Esc => {
                 self.mode = Mode::Browse;
                 return;
+            }
+            // A new key can be shared as it's saved.
+            KeyCode::Tab => {
+                if let Prompt::Value {
+                    new: true, share, ..
+                } = &mut prompt
+                {
+                    *share = !*share;
+                }
             }
             KeyCode::Backspace => {
                 text.pop();
@@ -552,13 +571,17 @@ impl Screen {
                 }
                 Ok(name) => {
                     self.mode = Mode::Prompt {
-                        prompt: Prompt::Value { name, new: true },
+                        prompt: Prompt::Value {
+                            name,
+                            new: true,
+                            share: false,
+                        },
                         text: String::new(),
                     }
                 }
                 Err(error) => self.fail(KeynookError::new(error.to_string())),
             },
-            Prompt::Value { name, new } => match SecretValue::new(text.trim()) {
+            Prompt::Value { name, new, share } => match SecretValue::new(text.trim()) {
                 Ok(value) => match keynook.add(&name, &value, !new) {
                     Ok(()) => {
                         self.say(if new {
@@ -566,6 +589,14 @@ impl Screen {
                         } else {
                             format!("Saved {name}")
                         });
+                        if new && share {
+                            match host.share(&name, true) {
+                                Ok(_) => self.say(format!(
+                                    "Added {name} and shared it; new terminals and apps get it"
+                                )),
+                                Err(error) => self.fail(error),
+                            }
+                        }
                         self.reload(host);
                         self.select(&name);
                     }

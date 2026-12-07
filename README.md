@@ -208,17 +208,24 @@ If the project already has a `.env` with the real values, `keynook scan` moves t
 
 ## Keys for every program
 
-Some keys you want everywhere, like `OPENAI_API_KEY` for every terminal tool. Share them:
+By default a key reaches a program only through `keynook run`, which asks first and hides the value in the output. Sharing a key gives it to every program instead, the way an `export` line in `~/.zshrc` would, without writing the value into that file.
 
 ```sh
-keynook share OPENAI_API_KEY        # asks with Touch ID first
-keynook share                       # lists the shared keys
+keynook share OPENAI_API_KEY          # asks with Touch ID first
+keynook add GEMINI_API_KEY --share    # add a key and share it at once
+keynook share                         # lists the shared keys (--json for scripts)
 keynook unshare OPENAI_API_KEY
 ```
 
-A shared key goes to every new terminal and every app you open, without `keynook run`. The first shared key adds a marked block to your shell's startup file, which asks Keynook for the shared keys when a terminal starts, and a login item that gives them to apps; unsharing the last one removes both. Terminals and apps already open keep what they had.
+In the full-screen view, press `w` on a key to share or unshare it, or press `tab` in the New key panel to share a key as you add it. Shared keys show ◆ shared, and the header counts them.
 
-Any program can read a shared key, coding agents included, and its value isn't masked in their output. Share only what you'd put in your shell's startup file anyway, and keep the rest per project.
+A shared key goes to every new terminal, and every app you open from then on, with no `keynook run`. Terminals and apps already open keep what they had until you reopen them.
+
+**Share a key when** every tool needs it wherever you are, and you'd otherwise put it in your shell's startup file: an AI tool's key you use from any folder, say, or a token for a command-line tool.
+
+**Keep a key unshared when** it belongs to one project (a database password, a payment provider's key), when it can spend money or change things you care about, or when you run code you don't trust, such as a new package's install script. Any program can read a shared key, coding agents included: `echo $OPENAI_API_KEY` prints it, and nothing hides it in their output.
+
+Sharing the first key adds a marked `# >>> keynook shared keys >>>` block to your shell's startup file, which asks Keynook for the shared keys each time a terminal starts, and a login item that gives them to apps. Unsharing the last key removes both, and so does `keynook uninstall`.
 
 ## Coding agents
 

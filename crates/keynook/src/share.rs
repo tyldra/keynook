@@ -51,7 +51,7 @@ pub fn unshare(context: &Context, name: &KeyName) -> Result<Applied, KeynookErro
     Ok(sync(context, std::slice::from_ref(name)))
 }
 
-fn report(applied: &Applied) -> Outcome {
+pub fn report(applied: &Applied) -> Outcome {
     for line in &applied.done {
         terminal::say(line);
     }
