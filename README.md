@@ -25,7 +25,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/list-dark.png">
-    <img alt="Keynook's full-screen view for a project called shop: the keys it needs (DATABASE_URL, OPENAI_API_KEY and STRIPE_SECRET_KEY present, filled from STRIPE_SECRET_KEY_TEST, and RESEND_API_KEY missing), then all seven keys with only the last four characters of each value. Sample data" src="docs/assets/screenshots/list-light.png" width="860">
+    <img alt="Keynook's full-screen view for a project called shop, in a centred card: the header says approval off and 1 key shared everywhere; the keys it needs (DATABASE_URL, shared, OPENAI_API_KEY and STRIPE_SECRET_KEY present, filled from STRIPE_SECRET_KEY_TEST, and RESEND_API_KEY missing), then all seven keys with only the last four characters of each value; on the bottom line the selected key's actions on the left and the rest on the right. Sample data" src="docs/assets/screenshots/list-light.png" width="860">
   </picture>
 </p>
 
@@ -284,7 +284,7 @@ Key names are environment variable names: uppercase letters, digits and undersco
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/add-dark.png">
-    <img alt="Adding a key: a New key panel with Name and Value fields in the middle, over the dimmed list. Sample data" src="docs/assets/screenshots/add-light.png" width="860">
+    <img alt="Adding a key: a New key panel with Name, a hidden Value and Share fields in the middle, over the dimmed list, with its keys centred below. Sample data" src="docs/assets/screenshots/add-light.png" width="860">
   </picture>
 </p>
 
