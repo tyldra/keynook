@@ -76,6 +76,14 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     if screen.revealed.is_some() {
         header.push(span("  ◆ values shown", Tone::Warn));
     }
+    match screen.shared.len() {
+        0 => {}
+        1 => header.push(span("  ◆ 1 key shared everywhere", Tone::Accent)),
+        n => header.push(span(
+            format!("  ◆ {n} keys shared everywhere"),
+            Tone::Accent,
+        )),
+    }
     lines.push(fit(header, width));
     let search = search_line(screen);
     let searching = !search.is_empty();
@@ -161,6 +169,9 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
                     if key != name {
                         line.push(span(format!("  from {key}"), Tone::Dim));
                     }
+                    if screen.shared.contains(key) {
+                        line.push(span("  ◆ shared", Tone::Accent));
+                    }
                 } else if key != name {
                     line.push(span(format!("{key} missing · enter to add"), Tone::Warn));
                 } else {
@@ -177,7 +188,7 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
                     detail(screen, key),
                 ];
                 if screen.shared.contains(key) {
-                    line.push(span("  ◆ everywhere", Tone::Accent));
+                    line.push(span("  ◆ shared", Tone::Accent));
                 }
                 line
             }
@@ -296,15 +307,24 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             if *error { Tone::Error } else { Tone::Good },
         )]];
     }
+    // w says what it would do to the selected key, so the footer shows its state too.
+    let share = if screen
+        .selected_key()
+        .is_some_and(|key| screen.shared.contains(key))
+    {
+        "unshare"
+    } else {
+        "share"
+    };
     match &screen.mode {
         Mode::Search => vec![hints(
             &[("↑↓", "move"), ("enter", "done"), ("esc", "clear")],
             width,
         )],
         Mode::Prompt { .. } | Mode::ConfirmDelete(_) | Mode::ConfirmShare { .. } => {
-            vec![main_hints(tab, width)]
+            vec![main_hints(tab, share, width)]
         }
-        Mode::Settings { .. } | Mode::Welcome { .. } => vec![main_hints(tab, width)],
+        Mode::Settings { .. } | Mode::Welcome { .. } => vec![main_hints(tab, share, width)],
         Mode::Browse if screen.help => vec![
             hints(
                 &[
@@ -313,7 +333,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
                     ("e", "edit"),
                     ("r", "rename"),
                     ("d", "delete"),
-                    ("w", "share"),
+                    ("w", share),
                 ],
                 width,
             ),
@@ -328,25 +348,28 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
                 width,
             ),
         ],
-        Mode::Browse => vec![main_hints(tab, width)],
+        Mode::Browse => vec![main_hints(tab, share, width)],
     }
 }
 
-fn main_hints(tab: &str, width: usize) -> Line {
-    hints(
-        &[
-            ("tab", tab),
-            ("a", "add"),
-            ("enter", "copy"),
-            ("e", "edit"),
-            ("d", "delete"),
-            ("/", "search"),
-            ("s", "settings"),
-            ("?", "more"),
-            ("q", "quit"),
-        ],
-        width,
-    )
+fn main_hints(tab: &str, share: &str, width: usize) -> Line {
+    let first = [
+        ("tab", tab),
+        ("a", "add"),
+        ("enter", "copy"),
+        ("e", "edit"),
+        ("d", "delete"),
+        ("w", share),
+        ("/", "search"),
+        ("s", "settings"),
+    ];
+    // `? more` and `q quit` always show; on a narrow terminal the ones before them go,
+    // and `?` lists them.
+    let last = [("?", "more"), ("q", "quit")];
+    let room = width.saturating_sub(width_of(&hints(&last, usize::MAX)) - 1);
+    let mut line = hints(&first, room);
+    line.extend(hints(&last, usize::MAX).into_iter().skip(1));
+    line
 }
 
 /// What a panel says: its title, its lines, and the keys at its foot.

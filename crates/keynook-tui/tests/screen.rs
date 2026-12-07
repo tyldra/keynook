@@ -438,6 +438,10 @@ fn w_shares_the_selected_key_after_a_panel_and_again_stops() {
     let host = host(home.path(), true);
     let mut screen = Screen::new(&host);
     select(&mut screen, &host, "STRIPE_KEY");
+    assert!(
+        drawn(&mut screen).contains("w share"),
+        "the footer offers w"
+    );
     press(&mut screen, &host, KeyCode::Char('w'));
     let shown = drawn(&mut screen);
     assert!(shown.contains("Share STRIPE_KEY everywhere"), "{shown}");
@@ -450,11 +454,22 @@ fn w_shares_the_selected_key_after_a_panel_and_again_stops() {
     press(&mut screen, &host, KeyCode::Char('w'));
     press(&mut screen, &host, KeyCode::Char('y'));
     assert_eq!(host.asked.get(), 1, "sharing asks the person");
-    assert!(drawn(&mut screen).contains("◆ everywhere"));
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("◆ shared"), "{shown}");
+    assert!(shown.contains("◆ 1 key shared everywhere"), "{shown}");
+    press(&mut screen, &host, KeyCode::Char('w'));
+    press(&mut screen, &host, KeyCode::Esc);
+    let shown = drawn(&mut screen);
+    assert!(
+        shown.contains("w unshare"),
+        "the footer says what w does now: {shown}"
+    );
     press(&mut screen, &host, KeyCode::Char('w'));
     assert!(drawn(&mut screen).contains("Stop sharing STRIPE_KEY"));
     press(&mut screen, &host, KeyCode::Char('y'));
-    assert!(!drawn(&mut screen).contains("◆ everywhere"));
+    let shown = drawn(&mut screen);
+    assert!(!shown.contains("◆ shared"), "{shown}");
+    assert!(!shown.contains("shared everywhere"), "{shown}");
 }
 
 #[test]
@@ -469,4 +484,23 @@ fn deleting_or_renaming_a_shared_key_keeps_the_list_true() {
     assert_eq!(shared.load(), [renamed.clone()].into());
     host.keynook.remove(&renamed).unwrap();
     assert!(shared.load().is_empty());
+}
+
+#[test]
+fn the_footer_keeps_more_and_quit_on_a_narrow_terminal() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    for width in [60, 80, 100] {
+        let lines = render(&mut screen, width, 20);
+        let footer = text(lines.last().unwrap());
+        assert!(
+            footer.trim_end().ends_with("? more  q quit"),
+            "{width}: {footer}"
+        );
+        if width >= 80 {
+            assert!(footer.contains("w share"), "{width}: {footer}");
+        }
+        assert!(footer.chars().count() <= width, "{width}: {footer}");
+    }
 }
