@@ -402,15 +402,35 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 ],
                 keys: vec![("enter", "next"), ("esc", "cancel")],
             },
-            Prompt::Value { name, new: true } => Panel {
+            Prompt::Value {
+                name,
+                new: true,
+                share,
+            } => Panel {
                 title: "New key".into(),
                 body: vec![
                     field("Name", vec![span(name.to_string(), Tone::Plain)]),
                     field("Value", typing("•".repeat(text.chars().count()))),
+                    field(
+                        "Share",
+                        if *share {
+                            vec![
+                                span("◆ yes", Tone::Accent),
+                                span("  every new terminal and app gets it", Tone::Dim),
+                            ]
+                        } else {
+                            vec![
+                                span("no", Tone::Plain),
+                                span("  only through keynook run", Tone::Dim),
+                            ]
+                        },
+                    ),
                 ],
-                keys: vec![("enter", "save"), ("esc", "cancel")],
+                keys: vec![("enter", "save"), ("tab", "share"), ("esc", "cancel")],
             },
-            Prompt::Value { name, new: false } => Panel {
+            Prompt::Value {
+                name, new: false, ..
+            } => Panel {
                 title: format!("Edit {name}"),
                 body: vec![
                     field("Value", typing("•".repeat(text.chars().count()))),

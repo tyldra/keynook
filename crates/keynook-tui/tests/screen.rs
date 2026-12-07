@@ -504,3 +504,28 @@ fn the_footer_keeps_more_and_quit_on_a_narrow_terminal() {
         assert!(footer.chars().count() <= width, "{width}: {footer}");
     }
 }
+
+#[test]
+fn a_new_key_can_be_shared_as_it_is_saved() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('a'));
+    for c in "NEW_KEY".chars() {
+        press(&mut screen, &host, KeyCode::Char(c));
+    }
+    press(&mut screen, &host, KeyCode::Enter);
+    for c in "value-123456".chars() {
+        press(&mut screen, &host, KeyCode::Char(c));
+    }
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("Share  no"), "{shown}");
+    assert!(shown.contains("tab share"), "{shown}");
+    press(&mut screen, &host, KeyCode::Tab);
+    assert!(drawn(&mut screen).contains("Share  ◆ yes"));
+    press(&mut screen, &host, KeyCode::Enter);
+    let name = KeyName::new("NEW_KEY").unwrap();
+    assert!(host.keynook.value(&name).unwrap().is_some());
+    assert!(host.keynook.shared_keys().load().contains(&name));
+    assert_eq!(host.asked.get(), 1, "sharing asks the person");
+}
