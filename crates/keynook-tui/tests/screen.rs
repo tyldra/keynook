@@ -4,7 +4,7 @@ use std::cell::Cell;
 use std::path::Path;
 use std::sync::Arc;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use keynook_core::approval::{Approval, FixedApprover};
 use keynook_core::paths::KeynookEnvironment;
 use keynook_core::project::Project;
@@ -549,4 +549,106 @@ fn a_new_key_can_be_shared_as_it_is_saved() {
     assert!(host.keynook.value(&name).unwrap().is_some());
     assert!(host.keynook.shared_keys().load().contains(&name));
     assert_eq!(host.asked.get(), 1, "sharing asks the person");
+}
+
+fn click(screen: &mut Screen, host: &dyn Host, x: usize, y: usize) {
+    screen.mouse(
+        MouseEvent {
+            kind: MouseEventKind::Down(MouseButton::Left),
+            column: x as u16,
+            row: y as u16,
+            modifiers: KeyModifiers::NONE,
+        },
+        host,
+    );
+}
+
+/// Where `needle` first appears on the screen as drawn, as column and line.
+fn find(screen: &mut Screen, needle: &str) -> (usize, usize) {
+    let shown = drawn(screen);
+    for (y, line) in shown.lines().enumerate() {
+        if let Some(at) = line.find(needle) {
+            return (line[..at].chars().count(), y);
+        }
+    }
+    panic!("{needle} isn't on screen:\n{shown}");
+}
+
+#[test]
+fn a_click_selects_a_key_and_a_second_click_acts_on_it() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    let (x, y) = find(&mut screen, "STRIPE_KEY");
+    click(&mut screen, &host, x, y);
+    assert_eq!(
+        screen.selected_key().map(|k| k.as_str()),
+        Some("STRIPE_KEY")
+    );
+    assert_eq!(host.asked.get(), 0, "selecting asks nothing");
+    let (x, y) = find(&mut screen, "STRIPE_KEY");
+    click(&mut screen, &host, x, y);
+    assert!(
+        drawn(&mut screen).contains("Copied"),
+        "a click on the selected key copies it, as enter does"
+    );
+}
+
+#[test]
+fn the_wheel_moves_and_hints_are_buttons() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    drawn(&mut screen);
+    let before = screen.selected_key().cloned();
+    screen.mouse(
+        MouseEvent {
+            kind: MouseEventKind::ScrollDown,
+            column: 0,
+            row: 0,
+            modifiers: KeyModifiers::NONE,
+        },
+        &host,
+    );
+    assert_ne!(screen.selected_key().cloned(), before);
+    let (x, y) = find(&mut screen, "a add");
+    click(&mut screen, &host, x + 2, y);
+    assert!(drawn(&mut screen).contains("New key"));
+    let (x, y) = find(&mut screen, "esc cancel");
+    click(&mut screen, &host, x, y);
+    assert!(!drawn(&mut screen).contains("New key"));
+}
+
+#[test]
+fn panels_answer_clicks_and_close_on_a_click_outside() {
+    let home = tempfile::tempdir().unwrap();
+    let host = new_host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    let (x, y) = find(&mut screen, "Go to my keys");
+    click(&mut screen, &host, x, y);
+    assert!(!drawn(&mut screen).contains("Welcome to Keynook"));
+    press(&mut screen, &host, KeyCode::Char('s'));
+    let (x, y) = find(&mut screen, "Settings");
+    click(&mut screen, &host, x, y);
+    assert!(
+        drawn(&mut screen).contains("Settings"),
+        "a click inside keeps it open"
+    );
+    click(&mut screen, &host, 0, 0);
+    assert!(
+        !drawn(&mut screen).contains("One approval lasts"),
+        "outside closes it"
+    );
+}
+
+#[test]
+fn a_click_outside_never_loses_what_is_typed() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('a'));
+    press(&mut screen, &host, KeyCode::Char('X'));
+    drawn(&mut screen);
+    click(&mut screen, &host, 0, 0);
+    assert!(drawn(&mut screen).contains("New key"));
 }

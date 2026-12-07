@@ -1,6 +1,8 @@
 //! Turns the screen's state into lines of styled text, for any size.
 
-use crate::screen::{Mode, Prompt, Row, Screen};
+use crossterm::event::KeyCode;
+
+use crate::screen::{Hit, Mode, Prompt, Row, SETTINGS_ROWS, Screen, Target, WELCOME_ROWS};
 
 /// How a piece of text looks. The terminal's own colours carry these, so the view follows
 /// its theme; without colour, symbols and weight still tell states apart.
@@ -96,18 +98,47 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     let footer = footer(screen, width);
     let body_height = height.saturating_sub(lines.len() + footer.len() + 1);
     let body = list(screen, body_height);
-    for line in body.into_iter().take(body_height) {
+    let mut hits = Vec::new();
+    let list_top = lines.len();
+    for (offset, line) in body.into_iter().take(body_height).enumerate() {
+        let index = screen.top + offset;
+        if screen
+            .rows
+            .get(index)
+            .is_some_and(|row| row.key().is_some())
+        {
+            hits.push(Hit {
+                y: list_top + offset,
+                x: 0..width,
+                target: Target::Row(index),
+            });
+        }
         lines.push(fit(line, width));
     }
     while lines.len() < height - footer.len() {
         lines.push(Vec::new());
     }
     for line in footer {
-        lines.push(fit(line, width));
+        let line = fit(line, width);
+        hits.extend(key_hits(&line, lines.len(), 0));
+        lines.push(line);
     }
+    let choices = match screen.mode {
+        Mode::Settings { .. } => SETTINGS_ROWS,
+        Mode::Welcome { .. } => WELCOME_ROWS,
+        _ => 0,
+    };
     match panel(screen) {
-        Some(panel) => with_panel(lines, panel, width),
-        None => lines,
+        Some(panel) => {
+            // With a panel open only the panel answers clicks.
+            let (lines, panel_hits) = with_panel(lines, panel, width, choices);
+            screen.hits = panel_hits;
+            lines
+        }
+        None => {
+            screen.hits = hits;
+            lines
+        }
     }
 }
 
@@ -485,6 +516,63 @@ fn panel(screen: &Screen) -> Option<Panel> {
     }
 }
 
+/// A panel's keys line: `y share   esc cancel`.
+fn panel_keys(keys: &[(&str, &str)]) -> Line {
+    let mut line = Vec::new();
+    for (index, (key, label)) in keys.iter().enumerate() {
+        if index > 0 {
+            line.push(span("   ", Tone::Plain));
+        }
+        let tone = if *key == "y" {
+            Tone::Error
+        } else {
+            Tone::Plain
+        };
+        line.push(span(*key, tone));
+        line.push(span(format!(" {label}"), Tone::Dim));
+    }
+    line
+}
+
+/// The key a hint names, for clicks on it.
+fn key_code(key: &str) -> Option<KeyCode> {
+    match key {
+        "tab" => Some(KeyCode::Tab),
+        "enter" => Some(KeyCode::Enter),
+        "esc" => Some(KeyCode::Esc),
+        _ => {
+            let mut chars = key.chars();
+            match (chars.next(), chars.next()) {
+                (Some(c), None) => Some(KeyCode::Char(c)),
+                _ => None,
+            }
+        }
+    }
+}
+
+/// Where each `key label` hint in `line` sits, `left` columns in on screen line `y`.
+fn key_hits(line: &Line, y: usize, left: usize) -> Vec<Hit> {
+    let mut hits = Vec::new();
+    let mut x = left;
+    let mut pieces = line.iter().peekable();
+    while let Some(piece) = pieces.next() {
+        let width = piece.text.chars().count();
+        if let Some(code) = key_code(piece.text.trim())
+            && piece.tone != Tone::Dim
+            && let Some(label) = pieces.peek().filter(|l| l.text.starts_with(' '))
+        {
+            let label_width = label.text.trim_end().chars().count();
+            hits.push(Hit {
+                y,
+                x: x..x + width + label_width,
+                target: Target::Key(code),
+            });
+        }
+        x += width;
+    }
+    hits
+}
+
 /// The panel's lines, framed, `inner` columns wide inside.
 fn framed(panel: Panel, inner: usize) -> Vec<Line> {
     let edge = |text: String| span(text, Tone::Dim);
@@ -505,20 +593,7 @@ fn framed(panel: Panel, inner: usize) -> Vec<Line> {
         lines.push(row(line));
     }
     lines.push(row(Vec::new()));
-    let mut keys = Vec::new();
-    for (index, (key, label)) in panel.keys.iter().enumerate() {
-        if index > 0 {
-            keys.push(span("   ", Tone::Plain));
-        }
-        let tone = if *key == "y" {
-            Tone::Error
-        } else {
-            Tone::Plain
-        };
-        keys.push(span(*key, tone));
-        keys.push(span(format!(" {label}"), Tone::Dim));
-    }
-    lines.push(row(keys));
+    lines.push(row(panel_keys(&panel.keys)));
     lines.push(row(Vec::new()));
     lines.push(vec![edge(format!("╰{}╯", "─".repeat(inner + 4)))]);
     lines
@@ -548,7 +623,12 @@ fn splice(line: &Line, left: usize, insert: &Line) -> Line {
 }
 
 /// Dims everything behind a panel, then draws the panel in the middle.
-fn with_panel(mut lines: Vec<Line>, panel: Panel, width: usize) -> Vec<Line> {
+fn with_panel(
+    mut lines: Vec<Line>,
+    panel: Panel,
+    width: usize,
+    choices: usize,
+) -> (Vec<Line>, Vec<Hit>) {
     for line in &mut lines {
         for piece in line.iter_mut() {
             piece.tone = Tone::Dim;
@@ -561,6 +641,8 @@ fn with_panel(mut lines: Vec<Line>, panel: Panel, width: usize) -> Vec<Line> {
     let margin = 2;
     let outer = inner + 6 + margin * 2;
     let blank = vec![span(" ".repeat(outer), Tone::Plain)];
+    let body_lines = panel.body.len();
+    let keys_line = panel_keys(&panel.keys);
     let mut boxed = vec![blank.clone()];
     for row in framed(panel, inner) {
         let mut padded = vec![span(" ".repeat(margin), Tone::Plain)];
@@ -576,7 +658,30 @@ fn with_panel(mut lines: Vec<Line>, panel: Panel, width: usize) -> Vec<Line> {
             *line = fit(splice(line, left, row), width);
         }
     }
-    lines
+    // Rows inside: a blank, the top edge, a blank, the title, a blank, then the body.
+    let content_left = left + margin + 3;
+    let body_top = top + 5;
+    let mut hits = Vec::new();
+    for choice in 0..choices.min(body_lines) {
+        hits.push(Hit {
+            y: body_top + body_lines - choices + choice,
+            x: content_left..content_left + inner,
+            target: Target::Choice(choice),
+        });
+    }
+    hits.extend(key_hits(
+        &keys_line,
+        body_top + body_lines + 1,
+        content_left,
+    ));
+    for y in top..top + boxed.len() {
+        hits.push(Hit {
+            y,
+            x: left..left + outer,
+            target: Target::Panel,
+        });
+    }
+    (lines, hits)
 }
 
 /// The line under the header: the search while it's open or narrowing the list, else blank.

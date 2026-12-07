@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
 use keynook_core::approval::duration_text;
 use keynook_core::project::Project;
 use keynook_core::settings::{CLIPBOARD_CHOICES, GRANT_CHOICES, Settings, UNTIL_REVOKED};
@@ -66,6 +66,27 @@ impl Row {
     }
 }
 
+/// What a click on part of the screen does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Target {
+    /// Selects this row of the list; a click on the selected row acts as enter.
+    Row(usize),
+    /// Presses this key, as a hint on the bottom line or in a panel says.
+    Key(KeyCode),
+    /// Picks this choice in the open panel.
+    Choice(usize),
+    /// Somewhere inside the open panel: nothing happens.
+    Panel,
+}
+
+/// Where a click lands: one screen line, a run of columns, and what it does there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Hit {
+    pub y: usize,
+    pub x: std::ops::Range<usize>,
+    pub target: Target,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Prompt {
     NewName,
@@ -107,6 +128,8 @@ pub struct Screen {
     pub hints: HashMap<KeyName, String>,
     /// The keys shared with every program.
     pub shared: std::collections::BTreeSet<KeyName>,
+    /// Where clicks land on the screen last drawn; `render` fills it.
+    pub hits: Vec<Hit>,
     pub selected: usize,
     pub top: usize,
     pub search: String,
@@ -138,6 +161,7 @@ impl Screen {
             rows: Vec::new(),
             hints: HashMap::new(),
             shared: Default::default(),
+            hits: Vec::new(),
             selected: 0,
             top: 0,
             search: String::new(),
@@ -270,6 +294,55 @@ impl Screen {
         };
         let next = (position as isize + by).clamp(0, selectable.len() as isize - 1) as usize;
         self.selected = selectable[next];
+    }
+
+    /// A click or the scroll wheel, on the screen last drawn.
+    pub fn mouse(&mut self, event: MouseEvent, host: &dyn Host) {
+        let lists = matches!(
+            self.mode,
+            Mode::Browse | Mode::Search | Mode::Settings { .. } | Mode::Welcome { .. }
+        );
+        match event.kind {
+            MouseEventKind::ScrollDown if lists => self.handle(KeyCode::Down.into(), host),
+            MouseEventKind::ScrollUp if lists => self.handle(KeyCode::Up.into(), host),
+            MouseEventKind::Down(MouseButton::Left) => {
+                let (x, y) = (usize::from(event.column), usize::from(event.row));
+                let target = self
+                    .hits
+                    .iter()
+                    .find(|hit| hit.y == y && hit.x.contains(&x))
+                    .map(|hit| hit.target.clone());
+                match target {
+                    Some(Target::Row(index)) if index == self.selected => {
+                        if self.mode == Mode::Browse {
+                            self.handle(KeyCode::Enter.into(), host);
+                        }
+                    }
+                    Some(Target::Row(index)) => {
+                        self.message = None;
+                        self.selected = index;
+                    }
+                    Some(Target::Key(code)) => self.handle(code.into(), host),
+                    Some(Target::Choice(choice)) => {
+                        if let Mode::Settings { selected } | Mode::Welcome { selected } =
+                            &mut self.mode
+                        {
+                            *selected = choice;
+                        }
+                        self.handle(KeyCode::Enter.into(), host);
+                    }
+                    Some(Target::Panel) => {}
+                    // Outside a panel closes it, except one being typed in, so a stray click
+                    // never loses what was typed.
+                    None => {
+                        if !matches!(self.mode, Mode::Browse | Mode::Search | Mode::Prompt { .. }) {
+                            self.handle(KeyCode::Esc.into(), host);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
     }
 
     pub fn handle(&mut self, key: KeyEvent, host: &dyn Host) {
