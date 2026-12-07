@@ -150,9 +150,8 @@ impl Doctor {
                 keynook_core::approval::duration_text(settings.grant_minutes)
             ));
         } else {
-            bad(
-                "Approval is off: any command started with keynook run gets keys without asking.",
-                "Turn it on: keynook settings approval on",
+            good(
+                "Approval is off: commands started with keynook run get their keys without asking. To be asked first: keynook settings approval on",
             );
         }
         let project = context.project_here()?;

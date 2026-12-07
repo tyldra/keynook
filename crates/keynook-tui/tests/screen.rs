@@ -64,6 +64,13 @@ fn host(home: &Path, yes: bool) -> TestHost {
     host
 }
 
+/// Approval starts off; these tests turn it on, as a person who wants asking does.
+fn approval_on(host: &TestHost) {
+    let mut settings = host.keynook.settings();
+    settings.approval = true;
+    host.keynook.settings_file().save(&settings).unwrap();
+}
+
 fn new_host(home: &Path, yes: bool) -> TestHost {
     let root = home.join("app");
     std::fs::create_dir_all(&root).unwrap();
@@ -72,7 +79,7 @@ fn new_host(home: &Path, yes: bool) -> TestHost {
         "OPENAI_API_KEY=\nGH_TOKEN=\nPORT=\n",
     )
     .unwrap();
-    TestHost {
+    let host = TestHost {
         keynook: Keynook {
             environment: KeynookEnvironment::new(|_| None, home.to_owned()),
             store: Arc::new(MemoryStore::with(&[
@@ -86,7 +93,9 @@ fn new_host(home: &Path, yes: bool) -> TestHost {
         person_says_yes: yes,
         asked: Cell::new(0),
         copied: Cell::new(0),
-    }
+    };
+    approval_on(&host);
+    host
 }
 
 fn press(screen: &mut Screen, host: &TestHost, code: KeyCode) {

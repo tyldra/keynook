@@ -40,6 +40,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Changed
 
+- **Approval starts off.** A new install doesn't ask with Touch ID, Windows Hello or your password before `keynook run` hands a project its keys, or before showing, copying or sharing a value. Turn it on with `keynook settings approval on` or in Settings. If you used 1.0 and never changed a setting, it stays on after you update. ([#115](https://github.com/tyldra/keynook/pull/115))
 - **Getting started says what to do.** With no keys yet, the full-screen view says to press `a` or run `keynook scan`, also in a project that already lists the keys it needs, and `keynook setup` ends with the same next step. ([#110](https://github.com/tyldra/keynook/pull/110))
 
 ## [1.0.0] - 2026-12-06

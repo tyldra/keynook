@@ -325,13 +325,30 @@ mod tests {
     use crate::store::MemoryStore;
     use time::Duration;
 
+    /// A Keynook with approval turned on, as the tests of asking need.
     fn keynook(home: &std::path::Path, store: MemoryStore, approval: Approval) -> Keynook {
-        Keynook {
+        let keynook = Keynook {
             environment: KeynookEnvironment::new(|_| None, home.to_owned()),
             store: Arc::new(store),
             approver: Arc::new(FixedApprover(approval)),
             store_name: "test store",
-        }
+        };
+        let mut settings = keynook.settings();
+        settings.approval = true;
+        keynook.settings_file().save(&settings).unwrap();
+        keynook
+    }
+
+    #[test]
+    fn approval_starts_off() {
+        let home = tempfile::tempdir().unwrap();
+        let keynook = Keynook {
+            environment: KeynookEnvironment::new(|_| None, home.path().to_owned()),
+            store: Arc::new(MemoryStore::default()),
+            approver: Arc::new(FixedApprover(Approval::Denied)),
+            store_name: "test store",
+        };
+        assert!(!keynook.settings().approval);
     }
 
     fn name(raw: &str) -> KeyName {

@@ -31,20 +31,20 @@
 
 ---
 
-Keynook keeps your API keys in your system's own secret store (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and hands them to one command at a time, after you approve.
+Keynook keeps your API keys in your system's own secret store (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and hands them to one command at a time. Turn on approval and Touch ID, Windows Hello or your password asks first.
 
 There is nothing to set up per project. Keynook reads the names a project needs from the files it already has, such as `.env.example`, and finds the project from its git remote, so every clone and worktree is the same project. Nothing is written into the project.
 
 ```sh
 keynook add OPENAI_API_KEY          # asks for the value, typing hidden
 cd ~/code/shop
-keynook run -- npm run dev          # asks once with Touch ID, then runs with the keys
+keynook run -- npm run dev          # runs with the keys the project needs
 ```
 
 ```text
 $ keynook status
 shop  ~/code/shop
-approved for 14 more min
+approval off
 
 ● OPENAI_API_KEY
 ● STRIPE_SECRET_KEY  from STRIPE_SECRET_KEY_TEST
@@ -200,7 +200,7 @@ If the project already has a `.env` with the real values, `keynook scan` moves t
 - **A project is a folder with a `.git`.** Its identity is its `origin` remote, so clones and worktrees of one repository share their settings. A folder without a remote is known by its path.
 - **The names come from the project's files:** `.env.example` (and `.sample`, `.template`, `.dist`), `.env`, `.env.local`, `.env.development`, `.env.test` and a 0.x `.keynook` file. Only the names are read. A name that looks like a setting, such as `PORT`, is left alone.
 - **You adjust it from outside the project.** `keynook need NAME` adds a name, `keynook need NAME --remove` takes one out, and `keynook use STRIPE_SECRET_KEY STRIPE_SECRET_KEY_TEST` fills a name from a key named another way. These live in `~/.config/keynook/projects/`, never in the repository.
-- **Each project asks once.** The first `keynook run` in a project asks with Touch ID, Windows Hello or your device password (on Linux, a desktop dialog), and the approval lasts 15 minutes. `keynook allow --for 2h` approves for longer, `keynook revoke` ends it, and `keynook settings grant 1h` changes the length. `keynook settings grant never` makes each project ask only once, until you revoke it; turning that on asks you first. You can turn the question off with `keynook settings approval off`, which itself asks you first.
+- **Asking is up to you.** Approval starts off: `keynook run` hands a project its keys without asking. Turn it on in Settings or with `keynook settings approval on`, and the first `keynook run` in a project asks with Touch ID, Windows Hello or your device password (on Linux, a desktop dialog). An approval lasts 15 minutes: `keynook allow --for 2h` approves for longer, `keynook revoke` ends it, `keynook settings grant 1h` changes the length, and `keynook settings grant never` makes each project ask only once, until you revoke it. If you used 1.0 without changing settings, approval stays on after you update.
 - **Output is masked.** A value of eight characters or more that the command prints shows as `<NAME>`, so keys don't end up in logs or an agent's transcript. `--no-mask` shows them, after asking.
 - **A command that can't get approval doesn't run.** `keynook run` exits with status 77, so scripts and agents can tell it apart from the command's own failure.
 
@@ -238,7 +238,7 @@ Agents use the same commands you do, with no server to configure. `keynook setup
 
 Setup writes the skill only for agents you have: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, OpenCode, Windsurf, Amp, Goose, Cline and Kiro. Where `~/.agents/skills` exists it writes the skill there once, and links it into the agents that don't read that folder. It never creates a folder for an agent you don't have, and leaves alone a keynook skill you wrote yourself.
 
-An agent can't approve itself: approving, turning approval off, showing values and copying them all go through the system prompt.
+With approval on, an agent can't approve itself: approving, turning approval off, showing values, copying them and sharing all go through the system prompt. With it off, any program that can run `keynook` can do all of these.
 
 ## Commands
 
