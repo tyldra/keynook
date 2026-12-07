@@ -33,8 +33,8 @@
 #   scoop     the same for the manifest in tyldra/scoop-bucket
 #   packages  asks tyldra/packages to rebuild its APT, DNF, APK and pacman
 #             repositories, which take the new packages from this release
-#   feed      in the release environment, after the maintainer approves the
-#             run: signs the release into app.json on the feed branch
+#   feed      in the feed environment, after the maintainer approves it:
+#             signs the release into app.json on the feed branch
 #             (scripts/sign-release.sh), the moment copies start updating to it
 # Each of the last four can be rerun on its own; the release stays published.
 #
@@ -635,11 +635,13 @@ jobs:
   feed:
     name: Sign the update feed
     needs: publish
+    # Prereleases never install unasked, and sign-release.sh refuses them.
+    if: github.event_name == 'push' && !contains(github.ref_name, '-')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    # The feed's signing key lives only in this environment, which only v* tags
-    # may use, and the maintainer approves each run of this job before it starts.
-    environment: release
+    # The feed's signing key lives only in the feed environment, which only v*
+    # tags may use and which waits for the maintainer to approve each run.
+    environment: feed
     permissions:
       contents: write # push the signed feed to the feed branch
       attestations: read # sign-release.sh checks each file's provenance
