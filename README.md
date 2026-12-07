@@ -12,6 +12,7 @@
 
 <p align="center">
   <a href="#install">Install</a> ·
+  <a href="#example-a-project-with-a-database">Example</a> ·
   <a href="#commands">Commands</a> ·
   <a href="#coding-agents">Coding agents</a> ·
   <a href="docs/how-it-works.md">How it works</a> ·
@@ -129,18 +130,6 @@ On Linux, Keynook needs a Secret Service, which GNOME and KDE desktops run: GNOM
 
 Each [release](https://github.com/tyldra/keynook/releases/latest) has an archive with the program for each system: one for every Mac, a static binary for any Linux distribution (x86_64 or aarch64), and one for Windows (x86_64 or Arm). Put `keynook` in a folder on your `PATH`.
 
-### After installing
-
-Add your keys, or move the ones already sitting in `.env` files and shell startup files:
-
-```sh
-keynook add OPENAI_API_KEY
-keynook scan                        # finds plain-text keys here and in your shell files, and moves them
-keynook setup                       # teaches the coding agents you have to use Keynook
-```
-
-To remove Keynook and everything it added, your keys included, run `keynook uninstall` rather than your package manager's uninstall: it removes the program with the package manager that installed it.
-
 Each release is built by GitHub Actions from its tag, never on a laptop, each archive on its own system, where it is also run before it is published. Each comes with a SHA-256 checksum and a build provenance attestation; the release notes show how to check both. The install scripts, the Homebrew formula and the Scoop manifest pin the checksums; the Linux repositories are signed. Homebrew and the Linux packages install shell completions for zsh, bash and fish.
 
 To build it yourself instead, you need [rustup](https://rustup.rs), which installs the Rust version the repository names:
@@ -150,6 +139,61 @@ git clone https://github.com/tyldra/keynook.git
 cd keynook
 ./scripts/install.sh              # builds keynook and copies it to ~/.local/bin
 ```
+
+### After installing
+
+Add your keys, or move the ones already sitting in `.env` files and shell startup files, then let your coding agents know about Keynook:
+
+```sh
+keynook add OPENAI_API_KEY          # asks for the value, typing hidden
+keynook scan                        # finds plain-text keys here and in your shell files, and moves them
+keynook setup                       # teaches the coding agents you have to use Keynook
+```
+
+### Uninstalling
+
+To remove Keynook and everything it added, your keys included, run `keynook uninstall` rather than your package manager's uninstall: it removes the program with the package manager that installed it.
+
+## Example: a project with a database
+
+Say a project at `~/code/shop` talks to a database. Its `.env.example` lists the names, with no values:
+
+```sh
+DATABASE_URL=
+DB_USER=
+DB_PASSWORD=
+```
+
+Add each value once. Keys belong to you, not to one project, so any project that reads `DATABASE_URL` gets the same one:
+
+```sh
+cd ~/code/shop
+keynook add DATABASE_URL            # asks for the value, typing hidden
+keynook add DB_PASSWORD
+keynook status                      # ● present, ○ missing
+```
+
+`status` leaves `DB_USER` out: a user name looks like a setting, not a secret. To keep it in Keynook anyway, add the name to the project and store it:
+
+```sh
+keynook need DB_USER
+keynook add DB_USER
+```
+
+Then start the app through Keynook. The first run asks with Touch ID, and later ones don't for 15 minutes:
+
+```sh
+keynook run -- npm run dev
+```
+
+When another project needs a different database under the same name, store this one under its own name and point the name at it. The same command switches between a test and a live database:
+
+```sh
+keynook add DATABASE_URL_SHOP
+keynook use DATABASE_URL DATABASE_URL_SHOP
+```
+
+If the project already has a `.env` with the real values, `keynook scan` moves them into your secret store instead of `keynook add`. For a tool that reads `.env` itself, such as Docker Compose, `keynook env-file` serves it without writing it to disk (macOS and Linux). Before handing the project to a coding agent, `keynook allow --for 1h` lets its commands run for an hour without asking; the agent still never sees the values.
 
 ## How it works
 
@@ -186,7 +230,7 @@ An agent can't approve itself: approving, turning approval off, showing values a
 | `keynook set NAME` | Replace a key's value |
 | `keynook rename OLD NEW` | Rename a key, keeping its value and every project that uses it |
 | `keynook remove NAME` | Delete a key. Asks first; `--yes` doesn't |
-| `keynook list` | Your keys' names. `--json` for scripts |
+| `keynook list` | Your keys. In a terminal each has a hint, its last four characters and length; in a pipe, names only. `--json` for scripts |
 | `keynook copy NAME` | Copy a value to the clipboard, which clears after 45 seconds. Only in a terminal, after approval |
 | `keynook get NAME` | Print a value. Only in a terminal, after approval |
 | `keynook need NAME` | Add a name the project here reads; `--remove` takes it out |
