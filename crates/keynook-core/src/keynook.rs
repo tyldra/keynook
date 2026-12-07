@@ -11,6 +11,7 @@ use crate::error::{KeynookError, Result};
 use crate::grants::Grants;
 use crate::needs::{self, Need};
 use crate::paths::KeynookEnvironment;
+use crate::private_files::write_private;
 use crate::project::{Project, ProjectBook, ProjectEntry};
 use crate::settings::{Settings, SettingsFile};
 use crate::store::SecretStore;
@@ -75,6 +76,21 @@ impl Keynook {
 
     pub fn settings_file(&self) -> SettingsFile {
         SettingsFile::new(&self.environment.config_directory)
+    }
+
+    /// Whether the full-screen view has greeted this person. The mark lives in Keynook's
+    /// folder, which `uninstall` removes, so a fresh install greets again.
+    pub fn welcomed(&self) -> bool {
+        self.welcome_mark().exists()
+    }
+
+    pub fn mark_welcomed(&self) -> Result<()> {
+        write_private(&self.welcome_mark(), b"")
+            .map_err(|error| KeynookError::new(format!("Couldn't save the welcome mark: {error}")))
+    }
+
+    fn welcome_mark(&self) -> std::path::PathBuf {
+        self.environment.config_directory.join("welcomed")
     }
 
     pub fn settings(&self) -> Settings {

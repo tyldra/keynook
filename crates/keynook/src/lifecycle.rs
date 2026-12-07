@@ -99,6 +99,28 @@ impl Setup {
     }
 }
 
+/// Writes the agent skill from the full-screen view, and says in a few words for whom.
+pub fn set_up_agents(context: &Context) -> Result<String, KeynookError> {
+    let installer = Installer::new(
+        &context.environment.home,
+        &context.environment.config_directory,
+    );
+    let mut agents: Vec<&str> = Vec::new();
+    for outcome in installer.install()? {
+        match outcome {
+            SkillOutcome::Wrote { agents: wrote, .. } => agents.extend(wrote),
+            SkillOutcome::Linked { agent, .. } => agents.push(agent),
+            SkillOutcome::Skipped { .. } => {}
+            SkillOutcome::NoAgents => return Ok("no coding agents found".into()),
+        }
+    }
+    Ok(if agents.is_empty() {
+        "done".into()
+    } else {
+        format!("done for {}", agents.join(", "))
+    })
+}
+
 /// Check the secret store, approval, plain-text keys, the agent skill and leftovers.
 #[derive(clap::Args, Debug)]
 pub struct Doctor {}

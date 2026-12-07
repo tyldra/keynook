@@ -215,6 +215,56 @@ fn settings(screen: &Screen, selected: usize) -> Vec<Line> {
         .collect()
 }
 
+fn welcome(screen: &Screen, selected: usize) -> Vec<Line> {
+    let agents = match &screen.agents_set_up {
+        Some(done) => vec![span(format!("● {done}"), Tone::Good)],
+        None => Vec::new(),
+    };
+    let choices = [
+        ("Add your first key", Vec::new()),
+        ("Set up coding agents", agents),
+        ("Go to my keys", Vec::new()),
+    ];
+    let width = choices
+        .iter()
+        .map(|(label, _)| label.len())
+        .max()
+        .unwrap_or(0);
+    let mut lines = vec![
+        vec![span(
+            format!(
+                "Your keys stay in your {}. A project gets them",
+                screen.store_name
+            ),
+            Tone::Dim,
+        )],
+        vec![span(
+            "only when you start a command through Keynook:",
+            Tone::Dim,
+        )],
+        Vec::new(),
+        vec![span("  keynook run -- npm run dev", Tone::Plain)],
+        Vec::new(),
+    ];
+    for (index, (label, after)) in choices.into_iter().enumerate() {
+        let chosen = index == selected;
+        let mut line = vec![
+            if chosen {
+                span("› ", Tone::Accent)
+            } else {
+                span("  ", Tone::Plain)
+            },
+            span(
+                format!("{label:<width$}   "),
+                if chosen { Tone::Strong } else { Tone::Plain },
+            ),
+        ];
+        line.extend(after);
+        lines.push(line);
+    }
+    lines
+}
+
 fn hints(pairs: &[(&str, &str)], width: usize) -> Line {
     let mut line: Line = vec![span(" ", Tone::Plain)];
     for (key, label) in pairs {
@@ -246,7 +296,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             width,
         )],
         Mode::Prompt { .. } | Mode::ConfirmDelete(_) => vec![main_hints(tab, width)],
-        Mode::Settings { .. } => vec![main_hints(tab, width)],
+        Mode::Settings { .. } | Mode::Welcome { .. } => vec![main_hints(tab, width)],
         Mode::Browse if screen.help => vec![
             hints(
                 &[
@@ -346,6 +396,11 @@ fn panel(screen: &Screen) -> Option<Panel> {
             title: "Settings".into(),
             body: settings(screen, *selected),
             keys: vec![("↑↓", "move"), ("enter", "change"), ("esc", "close")],
+        }),
+        Mode::Welcome { selected } => Some(Panel {
+            title: "Welcome to Keynook".into(),
+            body: welcome(screen, *selected),
+            keys: vec![("↑↓", "move"), ("enter", "choose"), ("esc", "close")],
         }),
         Mode::ConfirmDelete(name) => Some(Panel {
             title: format!("Delete {name}"),

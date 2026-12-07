@@ -41,9 +41,18 @@ impl Host for TestHost {
         self.copied.set(self.copied.get() + 1);
         Ok(())
     }
+    fn set_up_agents(&self) -> Result<String, KeynookError> {
+        Ok("done for Claude Code".into())
+    }
 }
 
 fn host(home: &Path, yes: bool) -> TestHost {
+    let host = new_host(home, yes);
+    host.keynook.mark_welcomed().unwrap();
+    host
+}
+
+fn new_host(home: &Path, yes: bool) -> TestHost {
     let root = home.join("app");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
@@ -338,7 +347,7 @@ fn empty_host(home: &Path, project: bool) -> TestHost {
     let root = home.join("app");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(root.join(".env.example"), "OPENAI_API_KEY=\n").unwrap();
-    TestHost {
+    let host = TestHost {
         keynook: Keynook {
             environment: KeynookEnvironment::new(|_| None, home.to_owned()),
             store: Arc::new(MemoryStore::with(&[])),
@@ -349,7 +358,9 @@ fn empty_host(home: &Path, project: bool) -> TestHost {
         person_says_yes: true,
         asked: Cell::new(0),
         copied: Cell::new(0),
-    }
+    };
+    host.keynook.mark_welcomed().unwrap();
+    host
 }
 
 #[test]
@@ -370,4 +381,41 @@ fn with_no_keys_it_says_how_to_add_the_first() {
         let searched = drawn(&mut screen);
         assert!(!searched.contains("No keys yet"), "{searched}");
     }
+}
+
+#[test]
+fn the_first_open_greets_in_the_centred_panel_once() {
+    let home = tempfile::tempdir().unwrap();
+    let host = new_host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    assert!(matches!(screen.mode, Mode::Welcome { selected: 0 }));
+    let lines = render(&mut screen, 100, 24);
+    let shown = lines.iter().map(text).collect::<Vec<_>>().join("\n");
+    assert!(shown.contains("Welcome to Keynook"), "{shown}");
+    assert!(shown.contains("keynook run"), "{shown}");
+    let top: Vec<char> = lines
+        .iter()
+        .map(text)
+        .find(|l| l.contains('╭'))
+        .unwrap()
+        .chars()
+        .collect();
+    let left = top.iter().position(|&c| c == '╭').unwrap();
+    let right = 100 - 1 - top.iter().position(|&c| c == '╮').unwrap();
+    assert!(left.abs_diff(right) <= 1, "centred: {left} and {right}");
+
+    // Setting up agents stays in the welcome and says it's done.
+    press(&mut screen, &host, KeyCode::Down);
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(matches!(screen.mode, Mode::Welcome { selected: 1 }));
+    assert!(drawn(&mut screen).contains("done for Claude Code"));
+
+    // Adding a key goes to the same panel as a.
+    press(&mut screen, &host, KeyCode::Up);
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(drawn(&mut screen).contains("New key"));
+
+    // Opening again goes straight to the list.
+    let again = Screen::new(&host);
+    assert_eq!(again.mode, Mode::Browse);
 }
