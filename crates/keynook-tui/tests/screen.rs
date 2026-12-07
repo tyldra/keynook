@@ -280,8 +280,10 @@ fn search_narrows_the_list() {
     press(&mut screen, &host, KeyCode::Char('/'));
     type_text(&mut screen, &host, "stripe");
     let lines: Vec<String> = render(&mut screen, 100, 24).iter().map(text).collect();
+    let header = lines.iter().position(|l| l.contains("keynook")).unwrap();
+    let search = lines.iter().position(|l| l.contains("/ stripe")).unwrap();
     assert!(
-        lines[1].contains("/ stripe"),
+        search > header && search <= header + 2,
         "the search sits under the header: {lines:?}"
     );
     let shown = lines.join("\n");
@@ -290,8 +292,9 @@ fn search_narrows_the_list() {
     press(&mut screen, &host, KeyCode::Down);
     assert_eq!(screen.mode, Mode::Search, "moving keeps the search open");
     press(&mut screen, &host, KeyCode::Enter);
+    let lines: Vec<String> = render(&mut screen, 100, 24).iter().map(text).collect();
     assert!(
-        text(&render(&mut screen, 100, 24)[1]).contains("stripe"),
+        lines.iter().any(|l| l.contains("/ stripe")),
         "the filter stays after enter"
     );
     press(&mut screen, &host, KeyCode::Esc);
@@ -502,9 +505,15 @@ fn the_footer_keeps_more_and_quit_on_a_narrow_terminal() {
     let mut screen = Screen::new(&host);
     for width in [60, 80, 100] {
         let lines = render(&mut screen, width, 20);
-        let footer = text(lines.last().unwrap());
+        let footer = lines
+            .iter()
+            .map(text)
+            .rfind(|l| l.contains("q quit"))
+            .unwrap();
         assert!(
-            footer.trim_end().ends_with("? more  q quit"),
+            footer
+                .trim_end_matches(['│', ' '])
+                .ends_with("? more  q quit"),
             "{width}: {footer}"
         );
         if width >= 80 {
@@ -660,4 +669,38 @@ fn a_click_outside_never_loses_what_is_typed() {
     drawn(&mut screen);
     click(&mut screen, &host, 0, 0);
     assert!(drawn(&mut screen).contains("New key"));
+}
+
+#[test]
+fn a_wide_terminal_shows_the_view_in_a_centred_card() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    let lines: Vec<String> = render(&mut screen, 160, 30).iter().map(text).collect();
+    let top = lines.iter().find(|l| l.contains('╭')).unwrap();
+    let bottom = lines.iter().find(|l| l.contains('╰')).unwrap();
+    let left = top.chars().position(|c| c == '╭').unwrap();
+    assert_eq!(
+        left, 32,
+        "centred: (160 - 96) / 2 columns on the left: {top}"
+    );
+    assert_eq!(bottom.chars().position(|c| c == '╰'), Some(left));
+    assert!(
+        lines
+            .iter()
+            .any(|l| l.contains("│  ") && l.contains("OPENAI_API_KEY"))
+    );
+    // A click still lands where the key is drawn inside the card.
+    let (y, line) = lines
+        .iter()
+        .enumerate()
+        .rfind(|(_, l)| l.contains("STRIPE_KEY"))
+        .unwrap();
+    let x = line[..line.find("STRIPE_KEY").unwrap()].chars().count();
+    assert!(x > left);
+    click(&mut screen, &host, x, y);
+    assert_eq!(
+        screen.selected_key().map(|k| k.as_str()),
+        Some("STRIPE_KEY")
+    );
 }

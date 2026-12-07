@@ -33,6 +33,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Added
 
+- **A centred card on wide terminals.** On a terminal 100 columns or wider, the full-screen view sits in a framed card in the middle, with rules under the header and above the hints, and the selected key has a soft bar across it. ([#116](https://github.com/tyldra/keynook/pull/116))
 - **The mouse works in the full-screen view.** Click a key to select it and again to copy it, click any hint on the bottom line or in a panel, scroll to move, and click outside a panel to close it. ([#114](https://github.com/tyldra/keynook/pull/114))
 - **Approvals that last until you revoke them.** Choose "until revoked" for how long one approval lasts, in Settings or with `keynook settings grant never`, and each project asks only once; `keynook revoke` ends it. Turning it on asks you first. ([#113](https://github.com/tyldra/keynook/pull/113))
 - **Share a key with every program.** `keynook share OPENAI_API_KEY` gives that key to every new terminal and app you open, after you approve, and `keynook unshare` takes it back; `w` does the same in the full-screen view, where shared keys show ◆ shared and the header counts them, and `tab` in the New key panel or `keynook add NAME --share` shares a key as you add it. The README says when sharing is wise and when it isn't. The first shared key adds a marked block to your shell's startup file and a login item, and unsharing the last one removes both, as does `keynook uninstall`. ([#112](https://github.com/tyldra/keynook/pull/112))

@@ -272,7 +272,7 @@ Key names are environment variable names: uppercase letters, digits and undersco
 
 ## The full-screen view
 
-`keynook` on its own opens a quiet list: the keys the project here needs at the top, with ● for present and ○ for missing, and all your keys below. Values stay hidden; tab shows them all after you approve, and tab again or escape hides them. It takes its colours from your terminal. The first time it opens, a short welcome offers to add your first key and set up your coding agents.
+`keynook` on its own opens a quiet list, in a centred card on a wide terminal: the keys the project here needs at the top, with ● for present and ○ for missing, and all your keys below. Values stay hidden; tab shows them all after you approve, and tab again or escape hides them. It takes its colours from your terminal. The first time it opens, a short welcome offers to add your first key and set up your coding agents.
 
 <p align="center">
   <picture>
