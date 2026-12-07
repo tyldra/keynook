@@ -1,5 +1,17 @@
 {
+  "serial": 1,
+  "app": "keynook",
   "items": [],
   "flags": {},
-  "values": {}
+  "values": {},
+  "release": {
+    "version": "1.0.0",
+    "sha256": {
+      "keynook-1.0.0-macos.tar.gz": "b1b4152d5614cfcec968f84476189b8705adfb641efb42762e617ded29e72ea2",
+      "keynook-1.0.0-linux-x86_64.tar.gz": "472aa5f3a01aa02ab8f4698d20cdb223cddfd464e69a885c1ba0f6e13e0061a3",
+      "keynook-1.0.0-linux-aarch64.tar.gz": "b3ffd4a7275750ade40103ecca65217177932d37ee1836ecdb64e2d4ed3bf42c",
+      "keynook-1.0.0-windows-x86_64.zip": "c3d8543f516b911106a34bb80fb3fd0f7116482185663321f64df4a59246bf55",
+      "keynook-1.0.0-windows-aarch64.zip": "53a2da8f0cb804f5f9a00955e8880a9ec257dea6a43ee0c0ca7901ec4162570c"
+    }
+  }
 }
