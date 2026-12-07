@@ -33,6 +33,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Added
 
+- **Share a key with every program.** `keynook share OPENAI_API_KEY` gives that key to every new terminal and app you open, after you approve, and `keynook unshare` takes it back; `w` does the same in the full-screen view, where shared keys show ◆ everywhere. The first shared key adds a marked block to your shell's startup file and a login item, and unsharing the last one removes both, as does `keynook uninstall`. ([#PR](https://github.com/tyldra/keynook/pull/PR))
 - **A welcome the first time the full-screen view opens.** It says in two lines what Keynook does and offers the first steps, adding a key and setting up your coding agents, in the same centred panel as adding a key or settings. It shows once, and again after `keynook uninstall` and a new install. ([#111](https://github.com/tyldra/keynook/pull/111))
 
 ### Changed

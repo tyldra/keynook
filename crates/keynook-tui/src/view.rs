@@ -168,13 +168,19 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
                 }
                 line
             }
-            Row::Key(key) => vec![
-                marker,
-                span("  ", Tone::Plain),
-                span(format!("{:<name_width$}", key.as_str()), name_tone),
-                span("  ", Tone::Plain),
-                detail(screen, key),
-            ],
+            Row::Key(key) => {
+                let mut line = vec![
+                    marker,
+                    span("  ", Tone::Plain),
+                    span(format!("{:<name_width$}", key.as_str()), name_tone),
+                    span("  ", Tone::Plain),
+                    detail(screen, key),
+                ];
+                if screen.shared.contains(key) {
+                    line.push(span("  ◆ everywhere", Tone::Accent));
+                }
+                line
+            }
         };
         lines.push(line);
     }
@@ -295,7 +301,9 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             &[("↑↓", "move"), ("enter", "done"), ("esc", "clear")],
             width,
         )],
-        Mode::Prompt { .. } | Mode::ConfirmDelete(_) => vec![main_hints(tab, width)],
+        Mode::Prompt { .. } | Mode::ConfirmDelete(_) | Mode::ConfirmShare { .. } => {
+            vec![main_hints(tab, width)]
+        }
         Mode::Settings { .. } | Mode::Welcome { .. } => vec![main_hints(tab, width)],
         Mode::Browse if screen.help => vec![
             hints(
@@ -305,6 +313,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
                     ("e", "edit"),
                     ("r", "rename"),
                     ("d", "delete"),
+                    ("w", "share"),
                 ],
                 width,
             ),
@@ -401,6 +410,28 @@ fn panel(screen: &Screen) -> Option<Panel> {
             title: "Welcome to Keynook".into(),
             body: welcome(screen, *selected),
             keys: vec![("↑↓", "move"), ("enter", "choose"), ("esc", "close")],
+        }),
+        Mode::ConfirmShare { name, share: true } => Some(Panel {
+            title: format!("Share {name} everywhere"),
+            body: vec![
+                vec![span(
+                    "Every new terminal and app you open gets it,",
+                    Tone::Dim,
+                )],
+                vec![span(
+                    "coding agents included. You approve first.",
+                    Tone::Dim,
+                )],
+            ],
+            keys: vec![("y", "share"), ("esc", "cancel")],
+        }),
+        Mode::ConfirmShare { name, share: false } => Some(Panel {
+            title: format!("Stop sharing {name}"),
+            body: vec![vec![span(
+                "New terminals and apps won't get it.",
+                Tone::Dim,
+            )]],
+            keys: vec![("y", "stop sharing"), ("esc", "keep")],
         }),
         Mode::ConfirmDelete(name) => Some(Panel {
             title: format!("Delete {name}"),

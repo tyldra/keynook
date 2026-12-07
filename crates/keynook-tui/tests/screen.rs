@@ -44,6 +44,18 @@ impl Host for TestHost {
     fn set_up_agents(&self) -> Result<String, KeynookError> {
         Ok("done for Claude Code".into())
     }
+    fn share(&self, name: &KeyName, on: bool) -> Result<String, KeynookError> {
+        self.confirm_person("share")?;
+        let file = self.keynook.shared_keys();
+        let mut keys = file.load();
+        if on {
+            keys.insert(name.clone());
+        } else {
+            keys.remove(name);
+        }
+        file.save(&keys)?;
+        Ok(format!("shared: {on}"))
+    }
 }
 
 fn host(home: &Path, yes: bool) -> TestHost {
@@ -418,4 +430,43 @@ fn the_first_open_greets_in_the_centred_panel_once() {
     // Opening again goes straight to the list.
     let again = Screen::new(&host);
     assert_eq!(again.mode, Mode::Browse);
+}
+
+#[test]
+fn w_shares_the_selected_key_after_a_panel_and_again_stops() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "STRIPE_KEY");
+    press(&mut screen, &host, KeyCode::Char('w'));
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("Share STRIPE_KEY everywhere"), "{shown}");
+    assert!(shown.contains("coding agents included"), "{shown}");
+    press(&mut screen, &host, KeyCode::Esc);
+    assert!(
+        host.keynook.shared_keys().load().is_empty(),
+        "escape shares nothing"
+    );
+    press(&mut screen, &host, KeyCode::Char('w'));
+    press(&mut screen, &host, KeyCode::Char('y'));
+    assert_eq!(host.asked.get(), 1, "sharing asks the person");
+    assert!(drawn(&mut screen).contains("◆ everywhere"));
+    press(&mut screen, &host, KeyCode::Char('w'));
+    assert!(drawn(&mut screen).contains("Stop sharing STRIPE_KEY"));
+    press(&mut screen, &host, KeyCode::Char('y'));
+    assert!(!drawn(&mut screen).contains("◆ everywhere"));
+}
+
+#[test]
+fn deleting_or_renaming_a_shared_key_keeps_the_list_true() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let shared = host.keynook.shared_keys();
+    let stripe = KeyName::new("STRIPE_KEY").unwrap();
+    shared.save(&[stripe.clone()].into()).unwrap();
+    let renamed = KeyName::new("STRIPE_TEST_KEY").unwrap();
+    host.keynook.rename(&stripe, &renamed).unwrap();
+    assert_eq!(shared.load(), [renamed.clone()].into());
+    host.keynook.remove(&renamed).unwrap();
+    assert!(shared.load().is_empty());
 }

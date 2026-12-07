@@ -49,6 +49,15 @@ impl KeynookEnvironment {
         self.service_prefix != DEFAULT_SERVICE_PREFIX
     }
 
+    /// Whether `home` is a stand-in, not the account's own home folder: a preview may
+    /// change files there, as a test or a demo does. Never on Windows.
+    pub fn home_is_stand_in(&self) -> bool {
+        crate::platform::account_home().is_some_and(|account| {
+            let canonical = |path: &Path| std::fs::canonicalize(path).unwrap_or(path.to_owned());
+            canonical(&account) != canonical(&self.home)
+        })
+    }
+
     /// `$XDG_CONFIG_HOME`, else `~/.config`: where Linux keeps autostart entries.
     pub fn config_home(&self) -> PathBuf {
         std::env::var("XDG_CONFIG_HOME")

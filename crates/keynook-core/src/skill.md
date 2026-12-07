@@ -23,3 +23,5 @@ Keys live in the system's secret store. You never see their values.
 - Keys in plain text (a `.env` with values, an `export` in a startup file): tell the person;
   `keynook scan` moves them into the store.
 - Never try to read a value: `get` and `copy` work only for a person at a terminal.
+- A key every program should have (the person asks for it): `keynook share NAME`, which
+  asks them to approve; `keynook unshare NAME` stops it; `keynook share --json` lists them.

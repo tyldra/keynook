@@ -1,7 +1,7 @@
 //! The full-screen view, wired to this program.
 
 use keynook_core::project::Project;
-use keynook_core::{Keynook, KeynookError, SecretValue};
+use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
 
 use crate::context::Context;
 use crate::{Failure, Outcome, clipboard, terminal};
@@ -30,6 +30,26 @@ impl keynook_tui::Host for Host {
 
     fn announcement(&self) -> Option<String> {
         crate::updates::announcement()
+    }
+
+    fn share(&self, name: &KeyName, on: bool) -> Result<String, KeynookError> {
+        let applied = if on {
+            crate::share::share(&self.context, name)?
+        } else {
+            crate::share::unshare(&self.context, name)?
+        };
+        if let Some(problem) = applied.problems.first() {
+            return Err(KeynookError::new(problem.clone()));
+        }
+        Ok(if on {
+            format!("Shared {name}; new terminals and apps get it")
+        } else {
+            format!("{name} is no longer shared")
+        })
+    }
+
+    fn shared_changed(&self, gone: &KeyName) {
+        crate::share::sync(&self.context, std::slice::from_ref(gone));
     }
 
     fn set_up_agents(&self) -> Result<String, KeynookError> {

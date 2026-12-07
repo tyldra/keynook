@@ -14,6 +14,7 @@ use crate::paths::KeynookEnvironment;
 use crate::private_files::write_private;
 use crate::project::{Project, ProjectBook, ProjectEntry};
 use crate::settings::{Settings, SettingsFile};
+use crate::shared::SharedKeys;
 use crate::store::SecretStore;
 use crate::{KeyName, SecretValue};
 
@@ -76,6 +77,22 @@ impl Keynook {
 
     pub fn settings_file(&self) -> SettingsFile {
         SettingsFile::new(&self.environment.config_directory)
+    }
+
+    /// Which keys are shared with every program.
+    pub fn shared_keys(&self) -> SharedKeys {
+        SharedKeys::new(&self.environment.config_directory)
+    }
+
+    /// The shared keys that are still stored, with their values.
+    pub fn shared_values(&self) -> Result<Vec<(KeyName, SecretValue)>> {
+        let mut values = Vec::new();
+        for name in self.shared_keys().load() {
+            if let Some(value) = self.value(&name)? {
+                values.push((name, value));
+            }
+        }
+        Ok(values)
     }
 
     /// Whether the full-screen view has greeted this person. The mark lives in Keynook's
@@ -154,12 +171,25 @@ impl Keynook {
                 book.rewrite(&file, &entry)?;
             }
         }
+        let shared = self.shared_keys();
+        let mut keys = shared.load();
+        if keys.remove(old) {
+            keys.insert(new.clone());
+            shared.save(&keys)?;
+        }
         Ok(())
     }
 
     /// Deletes a key. Returns false when there was none.
+    /// Deletes a key; a shared one stops being shared.
     pub fn remove(&self, name: &KeyName) -> Result<bool> {
-        self.store.remove_value(name)
+        let removed = self.store.remove_value(name)?;
+        let shared = self.shared_keys();
+        let mut keys = shared.load();
+        if keys.remove(name) {
+            shared.save(&keys)?;
+        }
+        Ok(removed)
     }
 
     /// What `project` needs, and which keys are there.

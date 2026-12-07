@@ -53,8 +53,25 @@ pub fn account_name() -> String {
 
 /// This process's user's login name from the user database.
 #[cfg(unix)]
-#[allow(unsafe_code)]
 fn login_name() -> Option<String> {
+    user_entry()?.0.filter(|name| !name.is_empty())
+}
+
+/// The home folder the user database has for this process's user, whatever `HOME` says.
+#[cfg(unix)]
+pub fn account_home() -> Option<std::path::PathBuf> {
+    user_entry()?.1.map(std::path::PathBuf::from)
+}
+
+#[cfg(not(unix))]
+pub fn account_home() -> Option<std::path::PathBuf> {
+    None
+}
+
+/// This process's user's login name and home folder from the user database.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn user_entry() -> Option<(Option<String>, Option<String>)> {
     let mut buffer = vec![0 as libc::c_char; 4096];
     // SAFETY: passwd is plain data; getpwuid_r fills it in or leaves it unused.
     let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
@@ -70,15 +87,19 @@ fn login_name() -> Option<String> {
             &mut found,
         )
     };
-    if status != 0 || found.is_null() || entry.pw_name.is_null() {
+    if status != 0 || found.is_null() {
         return None;
     }
-    // SAFETY: pw_name points into `buffer`, which is still alive, at a NUL-terminated string.
-    let name = unsafe { std::ffi::CStr::from_ptr(entry.pw_name) };
-    name.to_str()
-        .ok()
-        .filter(|name| !name.is_empty())
-        .map(str::to_owned)
+    let text = |field: *const libc::c_char| {
+        if field.is_null() {
+            return None;
+        }
+        // SAFETY: a non-null field points into `buffer`, which is still alive, at a
+        // NUL-terminated string.
+        let text = unsafe { std::ffi::CStr::from_ptr(field) };
+        text.to_str().ok().map(str::to_owned)
+    };
+    Some((text(entry.pw_name), text(entry.pw_dir)))
 }
 
 #[cfg(all(test, unix))]

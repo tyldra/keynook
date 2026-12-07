@@ -206,6 +206,20 @@ If the project already has a `.env` with the real values, `keynook scan` moves t
 
 [How Keynook works](docs/how-it-works.md) has the details for each system, everything Keynook adds (which `keynook uninstall` removes) and what it protects against and what it doesn't.
 
+## Keys for every program
+
+Some keys you want everywhere, like `OPENAI_API_KEY` for every terminal tool. Share them:
+
+```sh
+keynook share OPENAI_API_KEY        # asks with Touch ID first
+keynook share                       # lists the shared keys
+keynook unshare OPENAI_API_KEY
+```
+
+A shared key goes to every new terminal and every app you open, without `keynook run`. The first shared key adds a marked block to your shell's startup file, which asks Keynook for the shared keys when a terminal starts, and a login item that gives them to apps; unsharing the last one removes both. Terminals and apps already open keep what they had.
+
+Any program can read a shared key, coding agents included, and its value isn't masked in their output. Share only what you'd put in your shell's startup file anyway, and keep the rest per project.
+
 ## Coding agents
 
 Agents use the same commands you do, with no server to configure. `keynook setup` writes a short skill that tells them how:
@@ -233,6 +247,8 @@ An agent can't approve itself: approving, turning approval off, showing values a
 | `keynook list` | Your keys. In a terminal each has a hint, its last four characters and length; in a pipe, names only. `--json` for scripts |
 | `keynook copy NAME` | Copy a value to the clipboard, which clears after 45 seconds. Only in a terminal, after approval |
 | `keynook get NAME` | Print a value. Only in a terminal, after approval |
+| `keynook share NAME` | Give a key to every new terminal and app, after you approve. Alone, lists the shared keys; `--json` for scripts |
+| `keynook unshare NAME` | Stop giving a key to every terminal and app |
 | `keynook need NAME` | Add a name the project here reads; `--remove` takes it out |
 | `keynook use NAME KEY` | Fill a name in the project here from another key |
 | `keynook allow` | Approve the project here for a while. `--for 2h` |
@@ -271,6 +287,7 @@ Key names are environment variable names: uppercase letters, digits and undersco
 | enter, or `c` | Copy the selected value; the clipboard clears itself. On a missing key, add its value |
 | tab | Show or hide every value |
 | `a`, `e`, `r`, `d` | Add a key, give it a new value, rename it, delete it (asks first) |
+| `w` | Share the selected key with every terminal and app, or stop sharing it |
 | `/` | Search |
 | `s` | Settings |
 | `?` | Every key it takes |

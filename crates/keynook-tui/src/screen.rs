@@ -19,6 +19,16 @@ pub trait Host {
     fn announcement(&self) -> Option<String> {
         None
     }
+    /// Shares a key with every program, after the person agrees, or stops sharing it. Says
+    /// what changed.
+    fn share(&self, name: &KeyName, on: bool) -> Result<String, KeynookError> {
+        let _ = (name, on);
+        Err(KeynookError::new("Run keynook share in a terminal."))
+    }
+    /// A shared key was renamed or deleted: the old name leaves terminals and apps.
+    fn shared_changed(&self, gone: &KeyName) {
+        let _ = gone;
+    }
     /// Writes the agent skill, as `keynook setup` does, and says for which agents.
     fn set_up_agents(&self) -> Result<String, KeynookError> {
         Err(KeynookError::new(
@@ -72,6 +82,11 @@ pub enum Mode {
         text: String,
     },
     ConfirmDelete(KeyName),
+    /// Share a key with every program (`share` true), or stop sharing it.
+    ConfirmShare {
+        name: KeyName,
+        share: bool,
+    },
     Settings {
         selected: usize,
     },
@@ -85,6 +100,8 @@ pub struct Screen {
     pub project: Option<Project>,
     pub rows: Vec<Row>,
     pub hints: HashMap<KeyName, String>,
+    /// The keys shared with every program.
+    pub shared: std::collections::BTreeSet<KeyName>,
     pub selected: usize,
     pub top: usize,
     pub search: String,
@@ -115,6 +132,7 @@ impl Screen {
             project: host.project(),
             rows: Vec::new(),
             hints: HashMap::new(),
+            shared: Default::default(),
             selected: 0,
             top: 0,
             search: String::new(),
@@ -166,6 +184,7 @@ impl Screen {
                 (key.clone(), hint)
             })
             .collect();
+        self.shared = keynook.shared_keys().load();
         let filter = self.search.to_uppercase();
         let matches = |name: &KeyName| filter.is_empty() || name.as_str().contains(&filter);
         let mut rows = Vec::new();
@@ -265,8 +284,24 @@ impl Screen {
             Mode::ConfirmDelete(name) => {
                 self.mode = Mode::Browse;
                 if matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y')) {
+                    let was_shared = self.shared.contains(&name);
                     match host.keynook().remove(&name) {
-                        Ok(_) => self.say(format!("Deleted {name}")),
+                        Ok(_) => {
+                            self.say(format!("Deleted {name}"));
+                            if was_shared {
+                                host.shared_changed(&name);
+                            }
+                        }
+                        Err(error) => self.fail(error),
+                    }
+                    self.reload(host);
+                }
+            }
+            Mode::ConfirmShare { name, share } => {
+                self.mode = Mode::Browse;
+                if matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y')) {
+                    match host.share(&name, share) {
+                        Ok(text) => self.say(text),
                         Err(error) => self.fail(error),
                     }
                     self.reload(host);
@@ -381,6 +416,16 @@ impl Screen {
                 }
             }
             KeyCode::Char('c') => self.copy(host),
+            KeyCode::Char('w') => {
+                if let Some(name) = self
+                    .selected_key()
+                    .cloned()
+                    .filter(|n| self.hints.contains_key(n))
+                {
+                    let share = !self.shared.contains(&name);
+                    self.mode = Mode::ConfirmShare { name, share };
+                }
+            }
             KeyCode::Tab => self.reveal(host),
             _ => {}
         }
@@ -532,6 +577,9 @@ impl Screen {
                 Ok(new) if new == old => {}
                 Ok(new) => match keynook.rename(&old, &new) {
                     Ok(()) => {
+                        if self.shared.contains(&old) {
+                            host.shared_changed(&old);
+                        }
                         self.say(format!("Renamed {old} to {new}"));
                         self.reload(host);
                         self.select(&new);

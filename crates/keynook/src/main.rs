@@ -13,6 +13,7 @@ mod projects;
 mod run;
 mod scan;
 mod settings;
+mod share;
 mod terminal;
 mod ui;
 mod updates;
@@ -62,6 +63,8 @@ macro_rules! groups {
   list       Show your keys
   copy       Copy a value to the clipboard (terminal only)
   get        Print a value (terminal only)
+  share      Give a key to every terminal and app
+  unshare    Stop giving a key to every terminal and app
 
 \x1b[1mProjects\x1b[0m
   need       Add or take out a name the project here reads
@@ -122,6 +125,8 @@ enum Command {
     Use(projects::Use),
     Allow(projects::Allow),
     Revoke(projects::Revoke),
+    Share(share::Share),
+    Unshare(share::Unshare),
     Scan(scan::Scan),
     Settings(settings::SettingsCommand),
     Setup(lifecycle::Setup),
@@ -138,6 +143,9 @@ enum Command {
     },
     #[command(name = "__clipboard", hide = true)]
     Clipboard(keys::ClipboardHelper),
+    /// What the shell block and the login item run.
+    #[command(name = "__shared", hide = true)]
+    Shared(share::SharedHelper),
     #[command(name = "__check-updates", hide = true)]
     CheckUpdates,
     /// Removes what older versions left; the update runs it with the new program.
@@ -162,6 +170,8 @@ impl Command {
             Self::Use(c) => c.run(),
             Self::Allow(c) => c.run(),
             Self::Revoke(c) => c.run(),
+            Self::Share(c) => c.run(),
+            Self::Unshare(c) => c.run(),
             Self::Scan(c) => c.run(),
             Self::Settings(c) => c.run(),
             Self::Setup(c) => c.run(),
@@ -180,6 +190,7 @@ impl Command {
                 Ok(())
             }
             Self::Clipboard(c) => c.run(),
+            Self::Shared(c) => c.run(),
             Self::CheckUpdates => updates::check_now().map_err(Failure::from),
             // upgrade_if_due already ran before this command.
             Self::Upgrade => Ok(()),
@@ -200,8 +211,10 @@ impl Command {
                 | Self::News(_)
                 | Self::Uninstall(_)
                 | Self::Clipboard(_)
+                | Self::Shared(_)
                 | Self::Completions { .. }
         ) || matches!(self, Self::Status(s) if s.is_json())
+            || matches!(self, Self::Share(s) if s.is_json())
             || matches!(self, Self::List(l) if l.is_json())
     }
 }
@@ -218,7 +231,12 @@ fn main() {
     #[cfg(windows)]
     updates::remove_replaced_program();
     let uninstalling = matches!(command, Command::Uninstall(_));
-    if !uninstalling && !matches!(command, Command::Clipboard(_) | Command::Completions { .. }) {
+    if !uninstalling
+        && !matches!(
+            command,
+            Command::Clipboard(_) | Command::Shared(_) | Command::Completions { .. }
+        )
+    {
         lifecycle::upgrade_if_due(&Context::current());
     }
     let result = command.run();
