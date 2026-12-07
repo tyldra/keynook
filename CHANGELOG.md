@@ -29,7 +29,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Changed
 
-- **Getting started says what to do.** With no keys yet, the full-screen view says to press `a` or run `keynook scan`, also in a project that already lists the keys it needs, and `keynook setup` ends with the same next step. ([#PR](https://github.com/tyldra/keynook/pull/PR))
+- **Getting started says what to do.** With no keys yet, the full-screen view says to press `a` or run `keynook scan`, also in a project that already lists the keys it needs, and `keynook setup` ends with the same next step. ([#110](https://github.com/tyldra/keynook/pull/110))
 
 ## [1.0.0] - 2026-12-06
 
