@@ -13,7 +13,7 @@ use crate::updates::{Installation, is_newer, parse_rfc3339};
 
 /// What the maintainers can change in Keynook without a release: messages shown after commands
 /// and in the full-screen view, feature flags and tunable values. It is read from a signed file
-/// in the repository (`feed/app.json`), and only text and commands to show travel in it;
+/// on the repository's `feed` branch (`app.json`), and only text and commands to show travel in it;
 /// nothing in it runs. A file whose signature doesn't check out is ignored.
 #[derive(Debug, Clone, PartialEq, Default, Deserialize)]
 pub struct RemoteConfig {
@@ -253,11 +253,11 @@ impl RemoteConfig {
     }
 }
 
-pub const FEED_URL: &str = "https://raw.githubusercontent.com/tyldra/keynook/main/feed/app.json";
+pub const FEED_URL: &str = "https://raw.githubusercontent.com/tyldra/keynook/feed/app.json";
 pub const SIGNATURE_URL: &str =
-    "https://raw.githubusercontent.com/tyldra/keynook/main/feed/app.json.sig";
+    "https://raw.githubusercontent.com/tyldra/keynook/feed/app.json.sig";
 /// The Ed25519 key the file is signed with, raw and base64. Its private half stays with the
-/// maintainer (scripts/remote-config.swift).
+/// maintainer (scripts/remote-config.swift) and in the release environment.
 pub const PUBLIC_KEY: &str = "jusA1wLM8uN1Z3bAOo5xEKMrNEuS3vtEXqr9LCXBih0=";
 
 /// The key to check with. A debug build takes another from KEYNOOK_TEST_FEED_KEY, for the tests of

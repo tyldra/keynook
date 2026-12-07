@@ -33,9 +33,10 @@
 #   scoop     the same for the manifest in tyldra/scoop-bucket
 #   packages  asks tyldra/packages to rebuild its APT, DNF, APK and pacman
 #             repositories, which take the new packages from this release
-# Each of the last three can be rerun on its own; the release stays published.
-# Copies update to it once a maintainer has signed it on their own computer:
-#   scripts/sign-release.sh 0.1.0
+#   feed      in the release environment, after the maintainer approves the
+#             run: signs the release into app.json on the feed branch
+#             (scripts/sign-release.sh), the moment copies start updating to it
+# Each of the last four can be rerun on its own; the release stays published.
 #
 # Run it by hand (Actions > Release > Run workflow) for a dry run: the same
 # checks, builds and end-to-end tests for the version in the source, without
@@ -630,3 +631,44 @@ jobs:
         run: |
           gh api repos/tyldra/packages/dispatches -f event_type=release \
             -f "client_payload[repository]=$GITHUB_REPOSITORY" -f "client_payload[tag]=$TAG"
+
+  feed:
+    name: Sign the update feed
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # The feed's signing key lives only in this environment, which only v* tags
+    # may use, and the maintainer approves each run of this job before it starts.
+    environment: release
+    permissions:
+      contents: write # push the signed feed to the feed branch
+      attestations: read # sign-release.sh checks each file's provenance
+    steps:
+      - name: Check out the tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: src
+          persist-credentials: false
+      - name: Check out the feed branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: feed
+          path: feed
+          persist-credentials: true # the last step pushes the signed feed
+      - name: Sign the release into the feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FEED_SIGNING_KEY: ${{ secrets.FEED_SIGNING_KEY }}
+          TAG: ${{ github.ref_name }}
+        run: src/scripts/sign-release.sh "${TAG#v}" "$GITHUB_WORKSPACE/feed/app.json"
+      - name: Publish the feed
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd feed
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app.json app.json.sig
+          git commit -q -m "feed: offer $TAG as an update"
+          # A push from another release first rejects this one; rerun the job.
+          git push origin HEAD:feed

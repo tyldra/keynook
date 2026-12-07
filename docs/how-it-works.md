@@ -43,7 +43,7 @@ Keynook asks GitHub for its newest release at most once an hour, in the backgrou
 | pacman, paru or yay | Keynook tells you; `sudo pacman -Syu` (or `paru`, `yay`) installs it |
 | Nix, `cargo install`, someone else's package | Keynook tells you which tool to use, and never touches the file |
 
-A copy from the install script or by hand installs only an archive whose SHA-256 is in `feed/app.json`, a file the maintainers sign on their own computer after checking where the archive was built, and only when it runs as that version (and, on macOS, has Keynook's code signature). An automatic Homebrew update checks the formula against the same file. `KEYNOOK_NO_UPDATE_CHECK=1` turns all of it off; it never runs when `CI` is set.
+A copy from the install script or by hand installs only an archive whose SHA-256 is in `app.json` on the repository's `feed` branch, a file the release workflow signs after a maintainer approves the run and it has checked where the archive was built, and only when it runs as that version (and, on macOS, has Keynook's code signature). An automatic Homebrew update checks the formula against the same file. `KEYNOOK_NO_UPDATE_CHECK=1` turns all of it off; it never runs when `CI` is set.
 
 A new version cleans up after older ones by itself. Keynook keeps the version that last did this in `version`; when the program is newer, it removes what older versions made and no longer use (the list is `RETIRED` in `crates/keynook-core/src/legacy.rs`), then records its own version. It says nothing unless a step failed, and a failed step runs again next time.
 

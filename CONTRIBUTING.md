@@ -141,7 +141,8 @@ issue describing the change instead.
   `install-scripts.sh`, `formula.sh`, `scoop-manifest.sh`,
   `check-formula.sh`, `version.sh`, `release-notes.sh`, `credits.sh`,
   `sign-release.sh` and `remote-config.swift`.
-- `feed/`, which says what the apps show and which release they install.
+- `feed/`, which says what versions up to 1.0.0 show and install. Newer
+  versions read the `feed` branch, which only maintainers can push to.
 
 ## Pull requests
 
