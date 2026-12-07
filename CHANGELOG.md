@@ -33,6 +33,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Added
 
+- **Hints are buttons, for the mouse and the keyboard.** A hint under the mouse lights up as a pressed button and a key under it shows a marker; in a panel, ← → light its buttons one by one and enter presses the lit one, as a click does. Settings, `? more` and `q quit` always stay on the bottom line; on a narrow terminal the least used hints make way first. ([#PR](https://github.com/tyldra/keynook/pull/PR))
 - **A centred card on wide terminals.** On a terminal 100 columns or wider, the full-screen view sits in a framed card in the middle, with rules under the header and above the hints, and the selected key has a soft bar across it. ([#116](https://github.com/tyldra/keynook/pull/116))
 - **The mouse works in the full-screen view.** Click a key to select it and again to copy it, click any hint on the bottom line or in a panel, scroll to move, and click outside a panel to close it. ([#114](https://github.com/tyldra/keynook/pull/114))
 - **Approvals that last until you revoke them.** Choose "until revoked" for how long one approval lasts, in Settings or with `keynook settings grant never`, and each project asks only once; `keynook revoke` ends it. Turning it on asks you first. ([#113](https://github.com/tyldra/keynook/pull/113))

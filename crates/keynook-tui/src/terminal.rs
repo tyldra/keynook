@@ -76,6 +76,8 @@ fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::
         .find(|hit| hit.target == Target::Row(screen.selected))
         .map(|hit| (hit.y, hit.x.clone()))
         .filter(|_| colour);
+    // Hints under the mouse, or lit by the arrows, show as pressed buttons.
+    let lit = screen.lit();
     for (row, line) in lines.iter().enumerate() {
         let across = bar
             .as_ref()
@@ -92,6 +94,9 @@ fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::
             used += piece.text.chars().count();
             if across.as_ref().is_some_and(|x| x.contains(&start)) {
                 queue!(out, SetBackgroundColor(Color::DarkGrey))?;
+            }
+            if lit.iter().any(|(y, x)| *y == row && x.contains(&start)) {
+                queue!(out, SetAttribute(Attribute::Reverse))?;
             }
             if colour {
                 match piece.tone {

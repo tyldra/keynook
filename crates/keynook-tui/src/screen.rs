@@ -130,6 +130,11 @@ pub struct Screen {
     pub shared: std::collections::BTreeSet<KeyName>,
     /// Where clicks land on the screen last drawn; `render` fills it.
     pub hits: Vec<Hit>,
+    /// Where the mouse is, and the list row under it, for hover feedback.
+    pub hover: Option<(usize, usize)>,
+    pub hover_row: Option<usize>,
+    /// The panel button the arrows lit, which enter presses.
+    pub focus: Option<usize>,
     pub selected: usize,
     pub top: usize,
     pub search: String,
@@ -162,6 +167,9 @@ impl Screen {
             hints: HashMap::new(),
             shared: Default::default(),
             hits: Vec::new(),
+            hover: None,
+            hover_row: None,
+            focus: None,
             selected: 0,
             top: 0,
             search: String::new(),
@@ -302,17 +310,20 @@ impl Screen {
             self.mode,
             Mode::Browse | Mode::Search | Mode::Settings { .. } | Mode::Welcome { .. }
         );
+        let at = (usize::from(event.column), usize::from(event.row));
+        if matches!(event.kind, MouseEventKind::Moved | MouseEventKind::Down(_)) {
+            self.hover = Some(at);
+            self.hover_row = self.hit_at(at).and_then(|target| match target {
+                Target::Row(index) => Some(index),
+                _ => None,
+            });
+        }
         match event.kind {
             MouseEventKind::ScrollDown if lists => self.handle(KeyCode::Down.into(), host),
             MouseEventKind::ScrollUp if lists => self.handle(KeyCode::Up.into(), host),
             MouseEventKind::Down(MouseButton::Left) => {
-                let (x, y) = (usize::from(event.column), usize::from(event.row));
-                let target = self
-                    .hits
-                    .iter()
-                    .find(|hit| hit.y == y && hit.x.contains(&x))
-                    .map(|hit| hit.target.clone());
-                match target {
+                self.focus = None;
+                match self.hit_at(at) {
                     Some(Target::Row(index)) if index == self.selected => {
                         if self.mode == Mode::Browse {
                             self.handle(KeyCode::Enter.into(), host);
@@ -345,7 +356,77 @@ impl Screen {
         }
     }
 
+    fn hit_at(&self, (x, y): (usize, usize)) -> Option<Target> {
+        self.hits
+            .iter()
+            .find(|hit| hit.y == y && hit.x.contains(&x))
+            .map(|hit| hit.target.clone())
+    }
+
+    /// Where to draw a hint as pressed: the one under the mouse, and the panel button the
+    /// arrows lit. Each is a screen line and a run of columns.
+    pub fn lit(&self) -> Vec<(usize, std::ops::Range<usize>)> {
+        let keys = self
+            .hits
+            .iter()
+            .filter(|hit| matches!(hit.target, Target::Key(_)));
+        let mut lit: Vec<_> = keys
+            .clone()
+            .filter(|hit| {
+                self.hover
+                    .is_some_and(|(x, y)| hit.y == y && hit.x.contains(&x))
+            })
+            .map(|hit| (hit.y, hit.x.clone()))
+            .collect();
+        if let Some(hit) = self.focus.and_then(|focus| keys.clone().nth(focus)) {
+            lit.push((hit.y, hit.x.clone()));
+        }
+        lit
+    }
+
+    /// In a panel with buttons, the arrows light one and enter presses it, as a click does.
+    fn buttons(&mut self, key: KeyEvent, host: &dyn Host) -> bool {
+        if !matches!(
+            self.mode,
+            Mode::Prompt { .. } | Mode::ConfirmDelete(_) | Mode::ConfirmShare { .. }
+        ) {
+            return false;
+        }
+        let codes = crate::view::panel_key_codes(self);
+        if codes.is_empty() {
+            return false;
+        }
+        match key.code {
+            KeyCode::Right | KeyCode::Down => {
+                self.focus = Some(self.focus.map_or(0, |f| (f + 1) % codes.len()));
+                true
+            }
+            KeyCode::Left | KeyCode::Up => {
+                self.focus = Some(
+                    self.focus
+                        .map_or(codes.len() - 1, |f| (f + codes.len() - 1) % codes.len()),
+                );
+                true
+            }
+            KeyCode::Enter => match self.focus.take().and_then(|f| codes.get(f).copied()) {
+                Some(code) => {
+                    self.handle(code.into(), host);
+                    true
+                }
+                None => false,
+            },
+            _ => false,
+        }
+    }
+
     pub fn handle(&mut self, key: KeyEvent, host: &dyn Host) {
+        if self.buttons(key, host) {
+            return;
+        }
+        // Any other key ends the arrows' choice; the panel may change under it.
+        if key.code != KeyCode::Tab {
+            self.focus = None;
+        }
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             if self.mode == Mode::Browse {
                 self.quit = true;

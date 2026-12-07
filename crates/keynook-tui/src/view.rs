@@ -64,7 +64,7 @@ fn fit(mut line: Line, width: usize) -> Line {
 }
 
 /// The widest the card grows, frame included, so lines stay easy to read on a wide screen.
-const CARD: usize = 96;
+const CARD: usize = 112;
 /// The tallest it grows; on a taller screen it sits in the middle.
 const CARD_HEIGHT: usize = 34;
 
@@ -73,7 +73,7 @@ const CARD_HEIGHT: usize = 34;
 /// when it is too small for one.
 pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     // Below this the card would only take room from the list and its hints.
-    if width < 100 || height < 16 {
+    if width < 110 || height < 16 {
         return canvas(screen, width, height);
     }
     let outer = width.saturating_sub(4).min(CARD);
@@ -214,12 +214,19 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
     for (index, row) in screen.rows.iter().enumerate().skip(screen.top).take(height) {
         let selected =
             index == screen.selected && matches!(screen.mode, Mode::Browse | Mode::Search);
+        let hovered = screen.hover_row == Some(index) && screen.mode == Mode::Browse;
         let marker = if selected {
             span(" › ", Tone::Accent)
+        } else if hovered {
+            span(" › ", Tone::Dim)
         } else {
             span("   ", Tone::Plain)
         };
-        let name_tone = if selected { Tone::Strong } else { Tone::Plain };
+        let name_tone = if selected || hovered {
+            Tone::Strong
+        } else {
+            Tone::Plain
+        };
         let line = match row {
             Row::Heading(title) => vec![span(format!("   {title}"), Tone::Dim)],
             Row::Blank => Vec::new(),
@@ -435,23 +442,34 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
 }
 
 fn main_hints(tab: &str, share: &str, width: usize) -> Line {
-    let first = [
-        ("tab", tab),
-        ("a", "add"),
-        ("enter", "copy"),
-        ("e", "edit"),
-        ("d", "delete"),
-        ("w", share),
-        ("/", "search"),
-        ("s", "settings"),
+    // In the order shown, each with how much it matters: on a narrow terminal the least
+    // important go first, and `?` lists everything.
+    let all = [
+        (("tab", tab), 6),
+        (("a", "add"), 3),
+        (("enter", "copy"), 4),
+        (("e", "edit"), 8),
+        (("d", "delete"), 7),
+        (("w", share), 5),
+        (("/", "search"), 9),
+        (("s", "settings"), 2),
+        (("?", "more"), 1),
+        (("q", "quit"), 0),
     ];
-    // `? more` and `q quit` always show; on a narrow terminal the ones before them go,
-    // and `?` lists them.
-    let last = [("?", "more"), ("q", "quit")];
-    let room = width.saturating_sub(width_of(&hints(&last, usize::MAX)) - 1);
-    let mut line = hints(&first, room);
-    line.extend(hints(&last, usize::MAX).into_iter().skip(1));
-    line
+    let mut keep: Vec<usize> = Vec::new();
+    let mut by_rank: Vec<usize> = (0..all.len()).collect();
+    by_rank.sort_by_key(|&i| all[i].1);
+    for i in by_rank {
+        let mut trial = keep.clone();
+        trial.push(i);
+        trial.sort_unstable();
+        let pairs: Vec<_> = trial.iter().map(|&j| all[j].0).collect();
+        if width_of(&hints(&pairs, usize::MAX)) <= width {
+            keep = trial;
+        }
+    }
+    let pairs: Vec<_> = keep.iter().map(|&j| all[j].0).collect();
+    hints(&pairs, usize::MAX)
 }
 
 /// What a panel says: its title, its lines, and the keys at its foot.
@@ -583,6 +601,19 @@ fn panel_keys(keys: &[(&str, &str)]) -> Line {
         line.push(span(format!(" {label}"), Tone::Dim));
     }
     line
+}
+
+/// The keys an open panel's hints name, in order, for moving among them with the arrows.
+pub(crate) fn panel_key_codes(screen: &Screen) -> Vec<KeyCode> {
+    panel(screen)
+        .map(|panel| {
+            panel
+                .keys
+                .iter()
+                .filter_map(|(key, _)| key_code(key))
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 /// The key a hint names, for clicks on it.

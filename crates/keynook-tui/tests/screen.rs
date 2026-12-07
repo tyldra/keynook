@@ -681,8 +681,8 @@ fn a_wide_terminal_shows_the_view_in_a_centred_card() {
     let bottom = lines.iter().find(|l| l.contains('╰')).unwrap();
     let left = top.chars().position(|c| c == '╭').unwrap();
     assert_eq!(
-        left, 32,
-        "centred: (160 - 96) / 2 columns on the left: {top}"
+        left, 24,
+        "centred: (160 - 112) / 2 columns on the left: {top}"
     );
     assert_eq!(bottom.chars().position(|c| c == '╰'), Some(left));
     assert!(
@@ -703,4 +703,106 @@ fn a_wide_terminal_shows_the_view_in_a_centred_card() {
         screen.selected_key().map(|k| k.as_str()),
         Some("STRIPE_KEY")
     );
+}
+
+fn hover(screen: &mut Screen, host: &dyn Host, x: usize, y: usize) {
+    screen.mouse(
+        MouseEvent {
+            kind: MouseEventKind::Moved,
+            column: x as u16,
+            row: y as u16,
+            modifiers: KeyModifiers::NONE,
+        },
+        host,
+    );
+}
+
+#[test]
+fn settings_always_shows_on_the_bottom_line() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    for width in [80, 100, 120, 200] {
+        let shown: Vec<String> = render(&mut screen, width, 30).iter().map(text).collect();
+        let footer = shown.iter().rfind(|l| l.contains("q quit")).unwrap();
+        assert!(footer.contains("s settings"), "{width}: {footer}");
+    }
+}
+
+#[test]
+fn the_mouse_lights_what_it_is_over() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    let (x, y) = find(&mut screen, "a add");
+    hover(&mut screen, &host, x + 1, y);
+    assert_eq!(screen.lit().len(), 1, "the hint under the mouse is lit");
+    let (x, y) = find(&mut screen, "STRIPE_KEY");
+    hover(&mut screen, &host, x, y);
+    assert!(screen.lit().is_empty());
+    let line = drawn(&mut screen)
+        .lines()
+        .find(|l| l.contains("STRIPE_KEY"))
+        .unwrap()
+        .to_owned();
+    assert!(
+        line.contains('›'),
+        "the row under the mouse shows a marker: {line}"
+    );
+}
+
+#[test]
+fn arrows_and_enter_press_a_panels_buttons_like_a_click() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "STRIPE_KEY");
+    press(&mut screen, &host, KeyCode::Char('w'));
+    drawn(&mut screen);
+    press(&mut screen, &host, KeyCode::Right);
+    assert_eq!(screen.focus, Some(0), "the first button lights");
+    drawn(&mut screen);
+    assert_eq!(screen.lit().len(), 1);
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(
+        host.keynook
+            .shared_keys()
+            .load()
+            .contains(&KeyName::new("STRIPE_KEY").unwrap()),
+        "enter pressed y share"
+    );
+    // In a typing panel, enter with nothing lit still saves; lit, it presses that button.
+    press(&mut screen, &host, KeyCode::Char('a'));
+    type_text(&mut screen, &host, "NEW_KEY");
+    press(&mut screen, &host, KeyCode::Enter);
+    type_text(&mut screen, &host, "value-123456");
+    drawn(&mut screen);
+    press(&mut screen, &host, KeyCode::Right);
+    press(&mut screen, &host, KeyCode::Right);
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(
+        drawn(&mut screen).contains("Share  ◆ yes"),
+        "enter pressed tab share"
+    );
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(
+        host.keynook
+            .value(&KeyName::new("NEW_KEY").unwrap())
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn hints_answer_clicks_inside_the_card() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    let lines: Vec<String> = render(&mut screen, 150, 39).iter().map(text).collect();
+    let y = lines.iter().position(|l| l.contains("s settings")).unwrap();
+    let x = lines[y][..lines[y].find("s settings").unwrap()].chars().count();
+    let footer_hits: Vec<_> = screen.hits.iter().filter(|h| h.y == y).collect();
+    assert!(!footer_hits.is_empty(), "hits on the footer line {y}: {:?}", screen.hits);
+    click(&mut screen, &host, x + 1, y);
+    assert!(matches!(screen.mode, Mode::Settings { .. }), "{:?}", screen.hits);
 }
