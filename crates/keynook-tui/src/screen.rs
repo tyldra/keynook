@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use crossterm::event::{KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind};
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use keynook_core::approval::duration_text;
 use keynook_core::project::Project;
 use keynook_core::settings::{CLIPBOARD_CHOICES, GRANT_CHOICES, Settings, UNTIL_REVOKED};
@@ -66,27 +66,6 @@ impl Row {
     }
 }
 
-/// What a click on part of the screen does.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Target {
-    /// Selects this row of the list; a click on the selected row acts as enter.
-    Row(usize),
-    /// Presses this key, as a hint on the bottom line or in a panel says.
-    Key(KeyCode),
-    /// Picks this choice in the open panel.
-    Choice(usize),
-    /// Somewhere inside the open panel: nothing happens.
-    Panel,
-}
-
-/// Where a click lands: one screen line, a run of columns, and what it does there.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Hit {
-    pub y: usize,
-    pub x: std::ops::Range<usize>,
-    pub target: Target,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Prompt {
     NewName,
@@ -122,19 +101,20 @@ pub enum Mode {
     },
 }
 
+/// How many frames a shake lasts; the terminal draws one about every 35 ms.
+pub const SHAKE_FRAMES: u8 = 6;
+
 pub struct Screen {
     pub project: Option<Project>,
     pub rows: Vec<Row>,
     pub hints: HashMap<KeyName, String>,
     /// The keys shared with every program.
     pub shared: std::collections::BTreeSet<KeyName>,
-    /// Where clicks land on the screen last drawn; `render` fills it.
-    pub hits: Vec<Hit>,
-    /// Where the mouse is, and the list row under it, for hover feedback.
-    pub hover: Option<(usize, usize)>,
-    pub hover_row: Option<usize>,
-    /// The panel button the arrows lit, which enter presses.
-    pub focus: Option<usize>,
+    /// Where the selected row sits on the screen last drawn, a line and its columns, for
+    /// the soft bar under it; `render` sets it.
+    pub bar: Option<(usize, std::ops::Range<usize>)>,
+    /// Frames left of the open panel's shake, after a key it doesn't take.
+    pub shake: u8,
     pub selected: usize,
     pub top: usize,
     pub search: String,
@@ -166,10 +146,8 @@ impl Screen {
             rows: Vec::new(),
             hints: HashMap::new(),
             shared: Default::default(),
-            hits: Vec::new(),
-            hover: None,
-            hover_row: None,
-            focus: None,
+            bar: None,
+            shake: 0,
             selected: 0,
             top: 0,
             search: String::new(),
@@ -304,129 +282,8 @@ impl Screen {
         self.selected = selectable[next];
     }
 
-    /// A click or the scroll wheel, on the screen last drawn.
-    pub fn mouse(&mut self, event: MouseEvent, host: &dyn Host) {
-        let lists = matches!(
-            self.mode,
-            Mode::Browse | Mode::Search | Mode::Settings { .. } | Mode::Welcome { .. }
-        );
-        let at = (usize::from(event.column), usize::from(event.row));
-        if matches!(event.kind, MouseEventKind::Moved | MouseEventKind::Down(_)) {
-            self.hover = Some(at);
-            self.hover_row = self.hit_at(at).and_then(|target| match target {
-                Target::Row(index) => Some(index),
-                _ => None,
-            });
-        }
-        match event.kind {
-            MouseEventKind::ScrollDown if lists => self.handle(KeyCode::Down.into(), host),
-            MouseEventKind::ScrollUp if lists => self.handle(KeyCode::Up.into(), host),
-            MouseEventKind::Down(MouseButton::Left) => {
-                self.focus = None;
-                match self.hit_at(at) {
-                    Some(Target::Row(index)) if index == self.selected => {
-                        if self.mode == Mode::Browse {
-                            self.handle(KeyCode::Enter.into(), host);
-                        }
-                    }
-                    Some(Target::Row(index)) => {
-                        self.message = None;
-                        self.selected = index;
-                    }
-                    Some(Target::Key(code)) => self.handle(code.into(), host),
-                    Some(Target::Choice(choice)) => {
-                        if let Mode::Settings { selected } | Mode::Welcome { selected } =
-                            &mut self.mode
-                        {
-                            *selected = choice;
-                        }
-                        self.handle(KeyCode::Enter.into(), host);
-                    }
-                    Some(Target::Panel) => {}
-                    // Outside a panel closes it, except one being typed in, so a stray click
-                    // never loses what was typed.
-                    None => {
-                        if !matches!(self.mode, Mode::Browse | Mode::Search | Mode::Prompt { .. }) {
-                            self.handle(KeyCode::Esc.into(), host);
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn hit_at(&self, (x, y): (usize, usize)) -> Option<Target> {
-        self.hits
-            .iter()
-            .find(|hit| hit.y == y && hit.x.contains(&x))
-            .map(|hit| hit.target.clone())
-    }
-
-    /// Where to draw a hint as pressed: the one under the mouse, and the panel button the
-    /// arrows lit. Each is a screen line and a run of columns.
-    pub fn lit(&self) -> Vec<(usize, std::ops::Range<usize>)> {
-        let keys = self
-            .hits
-            .iter()
-            .filter(|hit| matches!(hit.target, Target::Key(_)));
-        let mut lit: Vec<_> = keys
-            .clone()
-            .filter(|hit| {
-                self.hover
-                    .is_some_and(|(x, y)| hit.y == y && hit.x.contains(&x))
-            })
-            .map(|hit| (hit.y, hit.x.clone()))
-            .collect();
-        if let Some(hit) = self.focus.and_then(|focus| keys.clone().nth(focus)) {
-            lit.push((hit.y, hit.x.clone()));
-        }
-        lit
-    }
-
-    /// In a panel with buttons, the arrows light one and enter presses it, as a click does.
-    fn buttons(&mut self, key: KeyEvent, host: &dyn Host) -> bool {
-        if !matches!(
-            self.mode,
-            Mode::Prompt { .. } | Mode::ConfirmDelete(_) | Mode::ConfirmShare { .. }
-        ) {
-            return false;
-        }
-        let codes = crate::view::panel_key_codes(self);
-        if codes.is_empty() {
-            return false;
-        }
-        match key.code {
-            KeyCode::Right | KeyCode::Down => {
-                self.focus = Some(self.focus.map_or(0, |f| (f + 1) % codes.len()));
-                true
-            }
-            KeyCode::Left | KeyCode::Up => {
-                self.focus = Some(
-                    self.focus
-                        .map_or(codes.len() - 1, |f| (f + codes.len() - 1) % codes.len()),
-                );
-                true
-            }
-            KeyCode::Enter => match self.focus.take().and_then(|f| codes.get(f).copied()) {
-                Some(code) => {
-                    self.handle(code.into(), host);
-                    true
-                }
-                None => false,
-            },
-            _ => false,
-        }
-    }
-
     pub fn handle(&mut self, key: KeyEvent, host: &dyn Host) {
-        if self.buttons(key, host) {
-            return;
-        }
-        // Any other key ends the arrows' choice; the panel may change under it.
-        if key.code != KeyCode::Tab {
-            self.focus = None;
-        }
+        self.shake = 0;
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
             if self.mode == Mode::Browse {
                 self.quit = true;
@@ -441,8 +298,7 @@ impl Screen {
             Mode::Search => self.searching(key, host),
             Mode::Prompt { prompt, text } => self.prompting(key, prompt, text, host),
             Mode::ConfirmDelete(name) => {
-                self.mode = Mode::Browse;
-                if matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y')) {
+                if self.answer(key) {
                     let was_shared = self.shared.contains(&name);
                     match host.keynook().remove(&name) {
                         Ok(_) => {
@@ -457,8 +313,7 @@ impl Screen {
                 }
             }
             Mode::ConfirmShare { name, share } => {
-                self.mode = Mode::Browse;
-                if matches!(key.code, KeyCode::Char('y') | KeyCode::Char('Y')) {
+                if self.answer(key) {
                     match host.share(&name, share) {
                         Ok(text) => self.say(text),
                         Err(error) => self.fail(error),
@@ -468,6 +323,25 @@ impl Screen {
             }
             Mode::Settings { selected } => self.settings_key(key, selected, host),
             Mode::Welcome { selected } => self.welcome_key(key, selected, host),
+        }
+    }
+
+    /// A yes-or-no panel takes only `y` and esc, which close it; any other key, enter
+    /// included, shakes it and leaves it open. True for yes.
+    fn answer(&mut self, key: KeyEvent) -> bool {
+        match key.code {
+            KeyCode::Char('y' | 'Y') => {
+                self.mode = Mode::Browse;
+                true
+            }
+            KeyCode::Esc => {
+                self.mode = Mode::Browse;
+                false
+            }
+            _ => {
+                self.shake = SHAKE_FRAMES;
+                false
+            }
         }
     }
 

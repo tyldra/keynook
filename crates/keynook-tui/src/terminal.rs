@@ -4,13 +4,13 @@
 use std::io::{Write, stdout};
 use std::time::Duration;
 
-use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind};
+use crossterm::event::{self, Event, KeyEventKind};
 use crossterm::style::{
     Attribute, Color, Print, SetAttribute, SetBackgroundColor, SetForegroundColor,
 };
 use crossterm::{cursor, execute, queue, terminal};
 
-use crate::screen::{Host, Screen, Target};
+use crate::screen::{Host, Screen};
 use crate::view::{Tone, render};
 
 /// Restores the terminal when dropped, panics included.
@@ -19,12 +19,7 @@ struct Restore;
 impl Drop for Restore {
     fn drop(&mut self) {
         let _ = terminal::disable_raw_mode();
-        let _ = execute!(
-            stdout(),
-            DisableMouseCapture,
-            terminal::LeaveAlternateScreen,
-            cursor::Show
-        );
+        let _ = execute!(stdout(), terminal::LeaveAlternateScreen, cursor::Show);
     }
 }
 
@@ -38,12 +33,7 @@ pub fn run(host: &dyn Host) -> std::io::Result<()> {
     let mut screen = Screen::new(host);
     terminal::enable_raw_mode()?;
     let _restore = Restore;
-    execute!(
-        stdout(),
-        terminal::EnterAlternateScreen,
-        EnableMouseCapture,
-        cursor::Hide
-    )?;
+    execute!(stdout(), terminal::EnterAlternateScreen, cursor::Hide)?;
     let colour = colours();
     loop {
         let (width, height) = terminal::size()?;
@@ -51,15 +41,25 @@ pub fn run(host: &dyn Host) -> std::io::Result<()> {
         if screen.quit {
             return Ok(());
         }
-        if !event::poll(Duration::from_secs(30))? {
-            // Refresh the approval's time left.
-            screen.reload(host);
+        // A shaking panel moves one step every frame; otherwise wait for a key.
+        let wait = if screen.shake > 0 {
+            Duration::from_millis(35)
+        } else {
+            Duration::from_secs(30)
+        };
+        if !event::poll(wait)? {
+            if screen.shake > 0 {
+                screen.shake -= 1;
+            } else {
+                // Refresh the approval's time left.
+                screen.reload(host);
+            }
             continue;
         }
-        match event::read()? {
-            Event::Key(key) if key.kind != KeyEventKind::Release => screen.handle(key, host),
-            Event::Mouse(mouse) => screen.mouse(mouse, host),
-            _ => {}
+        if let Event::Key(key) = event::read()?
+            && key.kind != KeyEventKind::Release
+        {
+            screen.handle(key, host);
         }
     }
 }
@@ -68,16 +68,9 @@ fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::
     let mut out = stdout();
     queue!(out, cursor::MoveTo(0, 0))?;
     let lines = render(screen, width, height);
-    // The selected row gets a soft bar across the screen, so moving with the arrows or the
-    // wheel shows at a glance; the › marker still carries it without colour.
-    let bar = screen
-        .hits
-        .iter()
-        .find(|hit| hit.target == Target::Row(screen.selected))
-        .map(|hit| (hit.y, hit.x.clone()))
-        .filter(|_| colour);
-    // Hints under the mouse, or lit by the arrows, show as pressed buttons.
-    let lit = screen.lit();
+    // The selected row gets a soft bar across the screen, so moving with the arrows shows
+    // at a glance; the › marker still carries it without colour.
+    let bar = screen.bar.clone().filter(|_| colour);
     for (row, line) in lines.iter().enumerate() {
         let across = bar
             .as_ref()
@@ -94,9 +87,6 @@ fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::
             used += piece.text.chars().count();
             if across.as_ref().is_some_and(|x| x.contains(&start)) {
                 queue!(out, SetBackgroundColor(Color::DarkGrey))?;
-            }
-            if lit.iter().any(|(y, x)| *y == row && x.contains(&start)) {
-                queue!(out, SetAttribute(Attribute::Reverse))?;
             }
             if colour {
                 match piece.tone {

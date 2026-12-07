@@ -295,8 +295,6 @@ Key names are environment variable names: uppercase letters, digits and undersco
 | tab | Show or hide every value |
 | `a`, `e`, `r`, `d` | Add a key, give it a new value, rename it, delete it (asks first) |
 | `w` | Share the selected key with every terminal and app, or stop sharing it |
-| Mouse | Click a key to select it and again to act on it, as enter does; click any hint on the bottom line or in a panel, which lights up under the mouse; scroll to move; click outside a panel to close it. Hold Option (macOS) or Shift while dragging to select text |
-| `←` `→` in a panel | Light its buttons one by one; enter presses the lit one |
 | `/` | Search |
 | `s` | Settings |
 | `?` | Every key it takes |
