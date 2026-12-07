@@ -62,7 +62,7 @@ fn fit(mut line: Line, width: usize) -> Line {
 }
 
 /// The widest the card grows, frame included, so lines stay easy to read on a wide screen.
-const CARD: usize = 112;
+const CARD: usize = 120;
 /// The tallest it grows; on a taller screen it sits in the middle.
 const CARD_HEIGHT: usize = 34;
 
@@ -419,34 +419,58 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
 }
 
 fn main_hints(tab: &str, share: &str, width: usize) -> Line {
-    // In the order shown, each with how much it matters: on a narrow terminal the least
-    // important go first, and `?` lists everything.
-    let all = [
-        (("tab", tab), 6),
-        (("a", "add"), 3),
+    // Two groups: on the left what acts on the selected key, on the right the rest, with
+    // the room between them. Each hint has a rank: on a narrow terminal the highest go
+    // first, and `?` lists everything.
+    let selected = [
         (("enter", "copy"), 4),
         (("e", "edit"), 8),
+        (("r", "rename"), 9),
         (("d", "delete"), 7),
         (("w", share), 5),
-        (("/", "search"), 9),
+    ];
+    let general = [
+        (("tab", tab), 6),
+        (("a", "add"), 3),
+        (("/", "search"), 10),
         (("s", "settings"), 2),
         (("?", "more"), 1),
         (("q", "quit"), 0),
     ];
-    let mut keep: Vec<usize> = Vec::new();
+    let all: Vec<_> = selected.iter().chain(&general).collect();
+    let line = |keep: &[usize]| {
+        let pick = |from: std::ops::Range<usize>| -> Vec<_> {
+            keep.iter()
+                .filter(|i| from.contains(i))
+                .map(|&i| all[i].0)
+                .collect()
+        };
+        // The right group ends flush with the edge, one column in, as the left starts.
+        let mut right = hints(&pick(selected.len()..all.len()), usize::MAX);
+        right.remove(0);
+        if let Some(last) = right.last_mut() {
+            last.text = format!("{} ", last.text.trim_end());
+        }
+        (hints(&pick(0..selected.len()), usize::MAX), right)
+    };
     let mut by_rank: Vec<usize> = (0..all.len()).collect();
     by_rank.sort_by_key(|&i| all[i].1);
+    let mut keep: Vec<usize> = Vec::new();
     for i in by_rank {
         let mut trial = keep.clone();
         trial.push(i);
         trial.sort_unstable();
-        let pairs: Vec<_> = trial.iter().map(|&j| all[j].0).collect();
-        if width_of(&hints(&pairs, usize::MAX)) <= width {
+        let (left, right) = line(&trial);
+        // At least three columns between the groups.
+        if width_of(&left) + 3 + width_of(&right) <= width {
             keep = trial;
         }
     }
-    let pairs: Vec<_> = keep.iter().map(|&j| all[j].0).collect();
-    hints(&pairs, usize::MAX)
+    let (mut left, right) = line(&keep);
+    let gap = width.saturating_sub(width_of(&left) + width_of(&right));
+    left.push(span(" ".repeat(gap), Tone::Plain));
+    left.extend(right);
+    left
 }
 
 /// What a panel says: its title, its lines, and the keys at its foot.

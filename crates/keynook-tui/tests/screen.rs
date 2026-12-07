@@ -579,8 +579,8 @@ fn a_wide_terminal_shows_the_view_in_a_centred_card() {
     let bottom = lines.iter().find(|l| l.contains('╰')).unwrap();
     let left = top.chars().position(|c| c == '╭').unwrap();
     assert_eq!(
-        left, 24,
-        "centred: (160 - 112) / 2 columns on the left: {top}"
+        left, 20,
+        "centred: (160 - 120) / 2 columns on the left: {top}"
     );
     assert_eq!(bottom.chars().position(|c| c == '╰'), Some(left));
     assert!(
@@ -591,7 +591,7 @@ fn a_wide_terminal_shows_the_view_in_a_centred_card() {
     // The selected row's bar lies inside the card, on the row drawn with the marker.
     let (y, x) = screen.bar.clone().expect("a bar under the selected row");
     assert!(lines[y].contains('›'), "{}", lines[y]);
-    assert!(x.start > left && x.end < left + 112);
+    assert!(x.start > left && x.end < left + 120);
 }
 
 #[test]
@@ -684,4 +684,32 @@ fn tab_keeps_the_new_key_panel_still_and_its_keys_centred() {
     let lead = inside.len() - inside.trim_start().len();
     let trail = inside.len() - inside.trim_end().len();
     assert!(lead.abs_diff(trail) <= 1, "centred: {inside:?}");
+}
+
+#[test]
+fn the_bottom_line_groups_the_selected_keys_actions_apart_from_the_rest() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    let shown: Vec<String> = render(&mut screen, 160, 30).iter().map(text).collect();
+    let footer = shown.iter().rfind(|l| l.contains("q quit")).unwrap();
+    for hint in [
+        "enter copy",
+        "e edit",
+        "r rename",
+        "d delete",
+        "w share",
+        "tab show values",
+        "a add",
+        "/ search",
+        "s settings",
+        "? more",
+        "q quit",
+    ] {
+        assert!(footer.contains(hint), "{hint} in {footer}");
+    }
+    // The key's actions first, then a gap, then the rest ending at the card's right edge.
+    let gap = footer.find("w share").unwrap() + "w share".len();
+    assert!(footer[gap..].starts_with("     "), "{footer}");
+    assert!(footer.trim_end().ends_with("q quit   │"), "{footer:?}");
 }
