@@ -17,7 +17,7 @@ Keys live in the system's secret store. You never see their values.
   Never ask for a key in chat, and never write one to a file, a command line or a commit.
 - A name the files don't list: `keynook need NAME`. A key under another name:
   `keynook use NAME KEY`.
-- Access not granted (exit status 77): the person approves with Touch ID, Windows Hello or
+- Access not granted (exit status 77, only when the person turned approval on): the person approves with Touch ID, Windows Hello or
   the device password when the prompt shows. If it can't show, ask them to run
   `keynook allow` in a terminal. Don't retry in a loop.
 - Keys in plain text (a `.env` with values, an `export` in a startup file): tell the person;

@@ -19,7 +19,7 @@ Where Keynook keeps things on each system, everything it adds to your computer, 
 
 ## Approval
 
-The first `keynook run` in a project, and the first after its approval ends, asks you:
+Approval starts off: `keynook run` hands a project its keys without asking, and nothing below asks. Turn it on with `keynook settings approval on` or in Settings. (Someone who used 1.0, where it started on, and never changed a setting keeps it on after updating.) With it on, the first `keynook run` in a project, and the first after its approval ends, asks you:
 
 | System | How |
 | --- | --- |
@@ -29,7 +29,7 @@ The first `keynook run` in a project, and the first after its approval ends, ask
 
 The prompt names the project, the command and the number of keys. When no prompt can be shown and Keynook runs in a terminal, it asks there instead; with neither, the command doesn't run and `keynook run` exits with status 77. A project with no keys to hand out never asks.
 
-These go through the same prompt, so a program asking for keys can't do them for itself: approving a project for longer (`allow`), turning approval or masking off, `--no-mask`, `get`, `copy`, and showing or copying a value in the full-screen view.
+With approval on, these go through the same prompt, so a program asking for keys can't do them for itself: approving a project for longer (`allow`), turning approval or masking off, approvals until revoked, `--no-mask`, `get`, `copy`, sharing, and showing or copying a value in the full-screen view. With it off, none of them ask.
 
 ## Updates
 
@@ -73,7 +73,7 @@ Your projects' files stay as they are.
 Keynook keeps keys out of your projects, dotfiles, shell history, logs and agent transcripts:
 
 - Projects need no file of their own, so a key can't be committed through Keynook. `keynook scan` moves keys already in plain text into the store.
-- A program gets keys only through `keynook run` (or `env-file`), only the ones its project needs, and only while the project is approved. The exception is a key you share with `keynook share`: every new terminal and app gets it, coding agents included, and nothing masks it.
+- A program gets keys only through `keynook run` (or `env-file`), only the ones its project needs, and, with approval on, only while the project is approved. The exception is a key you share with `keynook share`: every new terminal and app gets it, coding agents included, and nothing masks it.
 - What that program prints is masked: a value of eight characters or more shows as `<NAME>`.
 - Values never appear in Keynook's own output or errors, and `status --json` and `list --json` hold names only.
 - A copied value is marked to stay out of clipboard history: by the [nspasteboard.org](http://nspasteboard.org) markers on macOS, which clipboard managers that honour them skip, the password-manager hint on Linux, and on Windows out of clipboard history and cloud sync. It is cleared after 45 seconds, or the time chosen in settings.

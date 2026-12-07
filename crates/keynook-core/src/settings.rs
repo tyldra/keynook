@@ -11,7 +11,8 @@ use crate::private_files::write_private;
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     /// Ask the system (Touch ID, Windows Hello, the device password) before a project reads
-    /// its keys. Off hands keys to any command started through Keynook without asking.
+    /// its keys, and before anything shows a value or widens access. Off, the default, hands
+    /// keys to any command started through Keynook without asking.
     pub approval: bool,
     /// How long one approval lasts.
     pub grant_minutes: u32,
@@ -24,7 +25,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Self {
-            approval: true,
+            approval: false,
             grant_minutes: 15,
             clipboard_seconds: 45,
             mask: true,
