@@ -47,8 +47,8 @@ come from this repository; report it.
 The release workflow then signs the release's checksums for updates into
 `app.json` on the `feed` branch, only after a maintainer approves the run and
 after checking those attestations (`scripts/sign-release.sh`). The private key
-is stored only in the `release` environment, which only `v*` tags reach and
-whose jobs wait for that approval, and in the maintainer's Keychain, so a pull
+is stored only in the `feed` environment, which only `v*` tags reach and
+which waits for that approval, and in the maintainer's Keychain, so a pull
 request, a release page or another workflow can't give a copy a new program. Each signed file has a higher
 number than the last, and a copy keeps the highest it has seen, so an older file
 served again can't bring back a release that was withdrawn.
