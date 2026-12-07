@@ -31,6 +31,10 @@ impl keynook_tui::Host for Host {
     fn announcement(&self) -> Option<String> {
         crate::updates::announcement()
     }
+
+    fn set_up_agents(&self) -> Result<String, KeynookError> {
+        crate::lifecycle::set_up_agents(&self.context)
+    }
 }
 
 pub fn run() -> Outcome {

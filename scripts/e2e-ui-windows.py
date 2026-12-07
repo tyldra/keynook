@@ -62,6 +62,11 @@ def fail(message):
 
 
 start = mark()
+if not wait_for("Welcome to Keynook", start):
+    fail("the first open didn't greet")
+print("ok: the first open greets in a panel")
+start = mark()
+process.write("\x1b")
 if not wait_for("keynook", start):
     fail("the full-screen view didn't draw")
 if not wait_for(name, start):

@@ -31,6 +31,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 - Updates are now signed by the release workflow, only after a maintainer approves each release, and Keynook reads them from the repository's `feed` branch. ([#109](https://github.com/tyldra/keynook/pull/109))
 
+### Added
+
+- **A welcome the first time the full-screen view opens.** It says in two lines what Keynook does and offers the first steps, adding a key and setting up your coding agents, in the same centred panel as adding a key or settings. It shows once, and again after `keynook uninstall` and a new install. ([#111](https://github.com/tyldra/keynook/pull/111))
+
 ### Changed
 
 - **Getting started says what to do.** With no keys yet, the full-screen view says to press `a` or run `keynook scan`, also in a project that already lists the keys it needs, and `keynook setup` ends with the same next step. ([#110](https://github.com/tyldra/keynook/pull/110))

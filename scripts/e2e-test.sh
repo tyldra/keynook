@@ -241,6 +241,10 @@ if command -v tmux >/dev/null && [ "$system" != windows ]; then
     KEYNOOK_NO_UPDATE_CHECK=1 TERM=xterm-256color "$program" ui
   screen() { sleep 1.5; tmux -L "$tmux_socket" capture-pane -p -t e2e; }
   shown=$(screen)
+  expect_has "the first open greets in a panel" "$shown" "Welcome to Keynook"
+  tmux -L "$tmux_socket" send-keys -t e2e Escape
+  shown=$(screen)
+  expect_lacks "escape closes the welcome" "$shown" "Welcome to Keynook"
   expect_has "the full-screen view lists the keys" "$shown" "E2E_RENAMED"
   expect_lacks "it opens with values hidden" "$shown" "second value"
   tmux -L "$tmux_socket" send-keys -t e2e '?'

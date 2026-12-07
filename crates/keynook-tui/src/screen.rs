@@ -19,6 +19,12 @@ pub trait Host {
     fn announcement(&self) -> Option<String> {
         None
     }
+    /// Writes the agent skill, as `keynook setup` does, and says for which agents.
+    fn set_up_agents(&self) -> Result<String, KeynookError> {
+        Err(KeynookError::new(
+            "Run keynook setup to set up coding agents.",
+        ))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,9 +67,18 @@ pub enum Prompt {
 pub enum Mode {
     Browse,
     Search,
-    Prompt { prompt: Prompt, text: String },
+    Prompt {
+        prompt: Prompt,
+        text: String,
+    },
     ConfirmDelete(KeyName),
-    Settings { selected: usize },
+    Settings {
+        selected: usize,
+    },
+    /// The first time the view opens: what Keynook does and the first steps.
+    Welcome {
+        selected: usize,
+    },
 }
 
 pub struct Screen {
@@ -84,9 +99,15 @@ pub struct Screen {
     unlocked: bool,
     pub quit: bool,
     pub help: bool,
+    /// What setting up coding agents from the welcome said, once done.
+    pub agents_set_up: Option<String>,
+    /// What the secret store is called here, such as "Keychain".
+    pub store_name: &'static str,
 }
 
 pub const SETTINGS_ROWS: usize = 4;
+/// The welcome's choices: add a key, set up coding agents, go to the keys.
+pub const WELCOME_ROWS: usize = 3;
 
 impl Screen {
     pub fn new(host: &dyn Host) -> Self {
@@ -105,8 +126,17 @@ impl Screen {
             unlocked: false,
             quit: false,
             help: false,
+            agents_set_up: None,
+            store_name: host.keynook().store_name,
         };
         screen.reload(host);
+        if !host.keynook().welcomed() {
+            screen.mode = Mode::Welcome { selected: 0 };
+            // Greet once, however the person leaves the welcome.
+            if let Err(error) = host.keynook().mark_welcomed() {
+                screen.fail(error);
+            }
+        }
         if screen.message.is_none() {
             screen.message = host.announcement().map(|text| (text, false));
         }
@@ -243,6 +273,37 @@ impl Screen {
                 }
             }
             Mode::Settings { selected } => self.settings_key(key, selected, host),
+            Mode::Welcome { selected } => self.welcome_key(key, selected, host),
+        }
+    }
+
+    fn welcome_key(&mut self, key: KeyEvent, selected: usize, host: &dyn Host) {
+        match key.code {
+            KeyCode::Esc | KeyCode::Char('q') => self.mode = Mode::Browse,
+            KeyCode::Down | KeyCode::Char('j') => {
+                self.mode = Mode::Welcome {
+                    selected: (selected + 1).min(WELCOME_ROWS - 1),
+                }
+            }
+            KeyCode::Up | KeyCode::Char('k') => {
+                self.mode = Mode::Welcome {
+                    selected: selected.saturating_sub(1),
+                }
+            }
+            KeyCode::Enter | KeyCode::Char(' ') => match selected {
+                0 => {
+                    self.mode = Mode::Prompt {
+                        prompt: Prompt::NewName,
+                        text: String::new(),
+                    }
+                }
+                1 => match host.set_up_agents() {
+                    Ok(text) => self.agents_set_up = Some(text),
+                    Err(error) => self.fail(error),
+                },
+                _ => self.mode = Mode::Browse,
+            },
+            _ => {}
         }
     }
 
