@@ -63,8 +63,59 @@ fn fit(mut line: Line, width: usize) -> Line {
     out
 }
 
-/// Every line of the screen at `width` by `height`.
+/// The widest the card grows, frame included, so lines stay easy to read on a wide screen.
+const CARD: usize = 96;
+/// The tallest it grows; on a taller screen it sits in the middle.
+const CARD_HEIGHT: usize = 34;
+
+/// Every line of the screen at `width` by `height`: the view in a centred card with a
+/// thin frame, the header and the hints set apart by rules, or across the whole terminal
+/// when it is too small for one.
 pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
+    // Below this the card would only take room from the list and its hints.
+    if width < 100 || height < 16 {
+        return canvas(screen, width, height);
+    }
+    let outer = width.saturating_sub(4).min(CARD);
+    let inner = outer - 6;
+    let left = (width - outer) / 2;
+    // A blank line above and below, the two edges and the two rules.
+    let card_height = height.saturating_sub(2).min(CARD_HEIGHT);
+    let top = (height - card_height) / 2;
+    let content = canvas(screen, inner, card_height - 4);
+    let last = content.len().saturating_sub(1);
+    // Where canvas line `i` lands: past the top edge, and past each rule above it.
+    let place = |i: usize| top + 1 + i + usize::from(i >= 1) + usize::from(i >= last);
+    let x0 = left + 3;
+    for hit in &mut screen.hits {
+        hit.y = place(hit.y);
+        hit.x = hit.x.start + x0..hit.x.end + x0;
+    }
+    let pad = |n: usize| span(" ".repeat(n), Tone::Plain);
+    let edge = |text: String| span(text, Tone::Dim);
+    let rule = |l: char, r: char| vec![pad(left), edge(format!("{l}{}{r}", "─".repeat(outer - 2)))];
+    let mut lines = vec![Vec::new(); top];
+    lines.push(rule('╭', '╮'));
+    for (index, line) in content.into_iter().enumerate() {
+        if index == 1 || index == last {
+            lines.push(rule('├', '┤'));
+        }
+        let used = width_of(&line);
+        let mut row = vec![pad(left), edge("│  ".into())];
+        row.extend(line);
+        row.push(pad(inner.saturating_sub(used)));
+        row.push(edge("  │".into()));
+        lines.push(row);
+    }
+    lines.push(rule('╰', '╯'));
+    while lines.len() < height {
+        lines.push(Vec::new());
+    }
+    lines
+}
+
+/// The view itself, `width` by `height`, wherever it is drawn.
+fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     let height = height.max(4);
     let mut lines: Vec<Line> = Vec::with_capacity(height);
 

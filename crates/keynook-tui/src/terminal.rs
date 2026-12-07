@@ -74,10 +74,13 @@ fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::
         .hits
         .iter()
         .find(|hit| hit.target == Target::Row(screen.selected))
-        .map(|hit| hit.y)
+        .map(|hit| (hit.y, hit.x.clone()))
         .filter(|_| colour);
     for (row, line) in lines.iter().enumerate() {
-        let selected = bar == Some(row);
+        let across = bar
+            .as_ref()
+            .filter(|(y, _)| *y == row)
+            .map(|(_, x)| x.clone());
         queue!(
             out,
             cursor::MoveTo(0, row as u16),
@@ -85,8 +88,9 @@ fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::
         )?;
         let mut used = 0;
         for piece in line {
+            let start = used;
             used += piece.text.chars().count();
-            if selected {
+            if across.as_ref().is_some_and(|x| x.contains(&start)) {
                 queue!(out, SetBackgroundColor(Color::DarkGrey))?;
             }
             if colour {
@@ -104,11 +108,11 @@ fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::
             }
             queue!(out, Print(&piece.text), SetAttribute(Attribute::Reset))?;
         }
-        if selected {
+        if let Some(x) = across.filter(|x| x.end > used) {
             queue!(
                 out,
                 SetBackgroundColor(Color::DarkGrey),
-                Print(" ".repeat(width.saturating_sub(used))),
+                Print(" ".repeat(x.end - used)),
                 SetAttribute(Attribute::Reset)
             )?;
         }
