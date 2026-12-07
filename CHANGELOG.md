@@ -27,6 +27,14 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-07
+
+**Share a key with every program, and new installs start with approval off.**
+
+### Action needed
+
+None. This release needs no changes from you.
+
 ### Security
 
 - Updates are now signed by the release workflow, only after a maintainer approves each release, and Keynook reads them from the repository's `feed` branch. ([#109](https://github.com/tyldra/keynook/pull/109))
@@ -321,7 +329,8 @@ None. This release needs no changes from you.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/tyldra/keynook/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/tyldra/keynook/compare/v0.10.0...v1.0.0
 [0.10.0]: https://github.com/tyldra/keynook/compare/v0.9.1...v0.10.0
 [0.9.1]: https://github.com/tyldra/keynook/compare/v0.9.0...v0.9.1
