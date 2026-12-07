@@ -264,7 +264,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             hints(
                 &[
                     ("tab", tab),
-                    ("c", "copy"),
+                    ("enter", "copy"),
                     ("e", "edit"),
                     ("r", "rename"),
                     ("d", "delete"),
@@ -286,7 +286,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             &[
                 ("tab", tab),
                 ("a", "add"),
-                ("c", "copy"),
+                ("enter", "copy"),
                 ("e", "edit"),
                 ("/", "search"),
                 ("s", "settings"),

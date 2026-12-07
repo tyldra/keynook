@@ -284,7 +284,7 @@ impl Screen {
                         text: String::new(),
                     };
                 }
-                Some(_) => self.reveal(host),
+                Some(_) => self.copy(host),
                 None => {}
             },
             KeyCode::Char('e') => {

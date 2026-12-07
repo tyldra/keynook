@@ -203,9 +203,8 @@ Key names are environment variable names: uppercase letters, digits and undersco
 | Press | To |
 | --- | --- |
 | `↑` `↓`, or `j` `k` | Move |
-| enter | Add the value of a missing key, or show the values |
+| enter, or `c` | Copy the selected value; the clipboard clears itself. On a missing key, add its value |
 | tab | Show or hide every value |
-| `c` | Copy the selected value; the clipboard clears itself |
 | `a`, `e`, `r`, `d` | Add a key, give it a new value, rename it, delete it (asks first) |
 | `/` | Search |
 | `s` | Settings |

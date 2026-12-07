@@ -182,6 +182,19 @@ fn enter_on_a_missing_key_asks_for_its_value_without_echoing_it() {
 }
 
 #[test]
+fn enter_copies_the_selected_value() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "OPENAI_API_KEY");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert_eq!(host.copied.get(), 1);
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("Copied OPENAI_API_KEY"), "{shown}");
+    assert!(!shown.contains(VALUE), "copying shows nothing");
+}
+
+#[test]
 fn search_narrows_the_list() {
     let home = tempfile::tempdir().unwrap();
     let host = host(home.path(), true);
