@@ -27,9 +27,40 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+**Keynook is rebuilt around projects and coding agents: it hands a project's keys to one command at a time, after you approve with Touch ID, Windows Hello or your password, and keeps nothing in the project.**
+
 ### Action needed
 
-None. This release needs no changes from you.
+- **Start programs with `keynook run -- <command>`.** Terminals and apps no longer get your keys by themselves. The first command after the update removes what 0.x set up: the block in your shell's startup file, the login item, the keys it put in the login session and its old files. Your keys stay in your secret store. Open terminals keep the keys they loaded until you close them.
+- **Projects need nothing from you.** Keynook now reads the names a project uses from its `.env.example` and similar files. A 0.x `.keynook` file still works, and the profile a project had becomes the same choices made with `keynook use`, so you can delete the file.
+- **Run `keynook setup`** if you use coding agents, so they start programs through Keynook too.
+- **Commands that are gone:** `env`, `import`, `export`, `scope`, `profile`, `profiles`, `project`, `deny`, `publish`, `init` and `agent`. Move plain-text keys in with `keynook scan`.
+
+### Security
+
+- **A project asks before it gets keys.** The first `keynook run` in a project asks with Touch ID, Windows Hello or your device password (a desktop dialog on Linux), and the approval lasts 15 minutes. Without approval the command doesn't run and exits with status 77. You can change the length, or turn the question off, in `keynook settings`. ([#103](https://github.com/tyldra/keynook/pull/103))
+- **Values are masked in output.** A key's value that the command prints shows as `<NAME>`, so it stays out of logs and agent transcripts. ([#103](https://github.com/tyldra/keynook/pull/103))
+- **A program can't approve itself.** Turning approval or masking off, approving for longer, and showing or copying a value all ask you through the same system prompt. ([#103](https://github.com/tyldra/keynook/pull/103))
+
+### Added
+
+- **Projects found by their git remote.** Clones and worktrees of one repository are one project. `keynook status` shows what it reads and which key fills each name; `--json` for scripts. `keynook need` adds or removes a name, and `keynook use NAME KEY` fills a name from another key. ([#103](https://github.com/tyldra/keynook/pull/103))
+- **`keynook setup` teaches coding agents to use Keynook.** It writes one skill for the agents you have (Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, OpenCode, Windsurf, Amp, Goose, Cline and Kiro), in `~/.agents/skills` when it exists, and never creates a folder for an agent you don't have. ([#103](https://github.com/tyldra/keynook/pull/103))
+- **`keynook allow` and `keynook revoke`** approve the project here for a while, or end it. ([#103](https://github.com/tyldra/keynook/pull/103))
+- **`keynook scan`** finds keys written in plain text in the project, your shell's startup files and its history, and moves them into your secret store. ([#103](https://github.com/tyldra/keynook/pull/103))
+- **`keynook env-file`** serves a project's `.env` from a named pipe, so tools that read `.env` themselves work without the values on disk (macOS and Linux). ([#103](https://github.com/tyldra/keynook/pull/103))
+- **`keynook add` without a terminal** opens a system dialog for the value, so an agent can ask you to add a key without seeing it. ([#103](https://github.com/tyldra/keynook/pull/103))
+- **Updates clean up after older versions.** A new version removes what older ones made and no longer use, by itself and silently unless something fails; `keynook uninstall` removes the same. ([#103](https://github.com/tyldra/keynook/pull/103))
+
+### Changed
+
+- **A new, quieter full-screen view.** One list: the keys the project here needs, then all your keys. Values stay hidden until you approve; tab then shows them all, and the header says so. ([#103](https://github.com/tyldra/keynook/pull/103))
+- **`get` and `copy` work only in a terminal, after approval.** ([#103](https://github.com/tyldra/keynook/pull/103))
+- **`keynook list` prints names only.** ([#103](https://github.com/tyldra/keynook/pull/103))
+
+### Removed
+
+- Keys in shells and apps through the startup-file block, the shell files and the login item; key scopes; profiles; `.keynook` files as the way to name a project's keys; import and export. ([#103](https://github.com/tyldra/keynook/pull/103))
 
 ### Fixed
 

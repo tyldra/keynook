@@ -8,7 +8,8 @@ The user's instructions in the conversation override this file.
 
 A command-line tool that keeps API keys in the system's secret store (the
 login Keychain on macOS, the Secret Service on Linux, Credential Manager on
-Windows) and hands them to shells, apps and single commands.
+Windows) and hands them to one command at a time, after the person approves,
+for their projects and their coding agents.
 
 Stack: Rust, edition 2024, a Cargo workspace of three crates: `keynook-core`,
 `keynook-tui` (crossterm) and the `keynook` binary (clap). The toolchain is
@@ -29,7 +30,7 @@ your own setup, not this table. Human contributors do not need them.
 | --- | --- |
 | Any non-trivial code change: design, implementation, debugging | `engineering-judgment` |
 | Rust code, tests, Cargo | `rust-development` |
-| The full-screen manager (`crates/keynook-tui/`): layout, dialogs, colour, keys, mouse, on-screen wording | `design` plus `rust-development` |
+| The full-screen view (`crates/keynook-tui/`): layout, colour, keys, on-screen wording | `design` plus `rust-development` |
 | Reviewing a diff, branch or pull request | `code-review` plus `rust-development` |
 
 ## Commands
@@ -48,7 +49,7 @@ your own setup, not this table. Human contributors do not need them.
 | Build the Linux packages from a Linux archive, then install, update and uninstall each in its distributions' containers (needs nfpm and Docker; run on Linux) | `./scripts/linux-packages.sh <archive> <dir>`, again with another folder and `99.0.0`, then `./scripts/package-test.sh <package> <newer package>` |
 | Test install.sh with a macOS or Linux archive, in a temporary home folder | `./scripts/e2e-install-script.sh <archive>` |
 | Print the Homebrew formula or Scoop manifest, or write the install scripts, for a release | `./scripts/formula.sh`, `./scripts/scoop-manifest.sh`, `./scripts/install-scripts.sh` |
-| Test a release archive end to end, every command against the real store under a throwaway prefix | `./scripts/e2e-test.sh <archive>`; on Linux inside `scripts/with-test-keyring.sh`. Its setup-and-uninstall part runs only with `CI=true KEYNOOK_E2E_REAL=1`: never set those on a real machine |
+| Test a release archive end to end, every command against the real store under a throwaway prefix | `./scripts/e2e-test.sh <archive>`; on Linux inside `scripts/with-test-keyring.sh`. Its real-home part (0.x clean-up and uninstall) runs only with `CI=true KEYNOOK_E2E_REAL=1`: never set those on a real machine |
 | Run the tool against scratch data | `KEYNOOK_CONFIG_DIR="$(mktemp -d)" KEYNOOK_SERVICE_PREFIX=keynook-dev cargo run -q -p keynook -- <command>` |
 
 `./scripts/check.sh` skips a stage whose tool is missing locally and names it
@@ -65,15 +66,15 @@ Run `./scripts/check.sh` once before saying the work is done.
 ## Never run
 
 - `keynook` commands against the user's real keys (no `KEYNOOK_CONFIG_DIR` and
-  `KEYNOOK_SERVICE_PREFIX` set), `keynook setup`, `keynook uninstall`,
-  `keynook agent install` or `uninstall`, `keynook import`, `keynook update`
-  on an installed copy, or `./scripts/install.sh` into `~/.local/bin`, unless
-  the user asks: they change the user's `~/.zshrc`, login item, keys or
-  program. A copy with its own `KEYNOOK_SERVICE_PREFIX` is a preview and safe. To try an
+  `KEYNOOK_SERVICE_PREFIX` set), `keynook setup` with the real `HOME`,
+  `keynook uninstall`, `keynook update` on an installed copy, or
+  `./scripts/install.sh` into `~/.local/bin`, unless the user asks: they
+  change the user's keys, agent skills or program, and the first real command
+  of a new version removes a 0.x setup. A copy with its own `KEYNOOK_SERVICE_PREFIX` is a preview and safe. To try an
   update, copy a build into a temporary folder with a temporary
   `KEYNOOK_CONFIG_DIR` and update that copy.
-- Anything that prints a key's value to the conversation: `get --reveal`,
-  `env --reveal`, `security find-generic-password -w`, `launchctl getenv` on a
+- Anything that prints a key's value to the conversation: `get`, `run --no-mask`
+  on a real key, `security find-generic-password -w`, `launchctl getenv` on a
   real key, or `launchctl print` on a service, whose output includes the
   session environment.
 - A push straight to `main`: it is protected and rejects it. Commits, pushes
@@ -91,49 +92,44 @@ Run `./scripts/check.sh` once before saying the work is done.
 
 | Path | Contents |
 | --- | --- |
-| `crates/keynook-core/` | The rules: `Vault` (one owner for add, set, scope, rename, remove, import, publish), registry, doctor, the `.env` reader, `key_file` (.env, .json and .csv), `shell` (integration scripts and the marked block), `preferences`, `remote_config`. `src/platform/` holds each system's secret store, session environment and login item; `memory.rs` the in-memory store and session tests use |
-| `crates/keynook-tui/` | The full-screen manager plain `keynook` opens: screen state (`screen.rs`), drawing (`drawing.rs`), boxes and dialogs (`panel.rs`), text fields, raw terminal mode; tests in `tests/screen.rs` |
-| `crates/keynook/` | The command-line interface: argument parsing, terminal input and output. `lifecycle.rs` holds setup, export and uninstall; `ui.rs` wires the full-screen manager |
+| `crates/keynook-core/` | The rules: `Keynook` (`keynook.rs`, one owner for keys, plans, access and approval), `project` (finding a project and its `ProjectBook` entry), `needs` (names from a project's files), `grants`, `settings`, `approval` (the `Approver` trait), `mask`, `scan`, `skills` (the agent skill, `skill.md`), `legacy` (`RETIRED`: what older versions made) and `upgrade`, `remote_config`. `src/platform/` holds each system's secret store and approval prompt; `store.rs` the trait and the in-memory store tests use |
+| `crates/keynook-tui/` | The full-screen view plain `keynook` opens: state and keys (`screen.rs`), lines to draw (`view.rs`), the terminal (`terminal.rs`); tests in `tests/screen.rs` |
+| `crates/keynook/` | The command-line interface: argument parsing, terminal input and output. `run.rs` runs commands with keys, `projects.rs` the project commands, `lifecycle.rs` setup, doctor, update, the clean-up after older versions and uninstall; `ui.rs` wires the full-screen view |
 | `scripts/` | `check.sh`, `ci-scope.sh`, `lint-platforms.sh`, `with-test-keyring.sh`, `install.sh`, and the release scripts: `package.sh` (this system's release archive), `e2e-test.sh` (uses an archive end to end), `formula.sh` and `check-formula.sh` (Homebrew formula), `version.sh`, `release-notes.sh`, `credits.sh` (checks a version's changelog credits), `remote-config.swift` (signs `feed/app.json`: `swift scripts/remote-config.swift sign feed/app.json`, key in the maintainer's login Keychain), `sign-release.sh` (signs a published release for updates) |
 | `feed/` | `app.json` and its signature: messages, flags, values and the release copies may install, read without a release. See `feed/README.md` |
 | `.github/` | Workflows, issue forms and the pull request template |
 
 ## Conventions
 
-- Rules belong in `Vault` and the other `keynook-core` types; commands only
+- Rules belong in `Keynook` and the other `keynook-core` types; commands only
   parse, call and print. Code for one system goes in `platform/macos.rs`,
-  `linux.rs` or `windows.rs` behind the traits in `vault.rs` and
-  `platform/mod.rs`; keep the three behaving alike.
+  `linux.rs` or `windows.rs` behind `SecretStore` and `Approver`; keep the
+  three behaving alike.
 - A key's value is a `SecretValue`, which prints as `<secret>`. Read
   `exposed` only where the value must leave the process; never put it in an
   error, a log or test output.
 - Values reach `/usr/bin/security` on stdin, never in its arguments.
-- The full-screen manager draws values only while tab has them shown, and
-  always opens with them hidden; `tests/screen.rs` checks both. A header line
-  names the profile; the keys panel (search at its top, a sentence about the
-  selected key at its bottom) sits under it, with the hints on the last line. Settings
-  replace the panels; anything that asks for input or confirmation opens as a
-  centred `Panel` dialog (`Style::RAISED`, with a shadow) over the dimmed screen
-  and closes with escape. Never let colour alone carry state: the
-  selection (`Style::SELECTED`) is a bar with an accent marker, drawn in reverse
-  video when the terminal doesn't report its colours, and every status pairs
-  a symbol with words. Take quiet tones from the `Style` roles (`QUIET`,
-  `LINE`, `FAINT`), which `Palette` mixes from the terminal's colours;
-  never hard-code a colour.
-- A key is in a profile only when `ProfileBook` (`profile_book.rs`, saved as
-  `profiles.json`) says so. Never infer membership from a `_DEV`-style ending:
-  the person puts keys in with `add --profile`, `profiles put` or the Profiles
-  page, and `ProfileBook::starting` reads endings once, for existing users.
-- A key goes only where its scope (`KeyScope`) allows. A command that passes
-  keys on without `--only` uses `Vault::shell_names`; only `everywhere` keys
-  reach the login session.
-- Anything Keynook adds outside `~/.config/keynook` (a file, a line in a
-  startup file, a login item, a Keychain item) is removed by
-  `lifecycle::uninstall` and listed under "Everything Keynook adds" in `docs/how-it-works.md`.
-  Add all three together.
+- Nothing is written into a project except while `env-file` runs. What a
+  person changes for a project lives in its `ProjectBook` entry.
+- Keys leave Keynook only through `Keynook::access`, which asks the
+  `Approver`. Anything that widens access or shows a value (approval off,
+  `allow`, masking off, `get`, `copy`, showing in the full-screen view) goes
+  through `Context::confirm_person`, so a program can't approve itself.
+- The full-screen view draws values only while tab shows them (every value at
+  once, after the person approves, with the header saying so), and always
+  opens with them hidden; `tests/screen.rs` checks both.
+  It is one quiet list: a header line, the keys the project needs, all keys,
+  and the hints on the last line. Never let colour alone carry state: pair
+  every status with a symbol (● ○) or words, and take colours from the
+  terminal's own palette through `Tone`.
+- Anything Keynook adds outside `~/.config/keynook` is removed by
+  `lifecycle::uninstall` and listed under "Everything Keynook adds" in
+  `docs/how-it-works.md`. Add all three together. When a version stops using
+  something an older one made, add it to `legacy::RETIRED` with that version,
+  so updates and uninstall remove it.
 - A copy with its own `KEYNOOK_SERVICE_PREFIX` is a preview: it changes only
-  its own keys and folder. Guard any change to the startup file, login item or
-  program with `lifecycle::require_real`.
+  its own keys and folder. Guard any change outside them with
+  `KeynookEnvironment::is_preview`.
 - Every `unsafe` expression has a `// SAFETY:` comment saying why it is safe.
 - Conventional commits: `type(scope?): description`. Pull requests are squash
   merged with the PR title as the commit subject.

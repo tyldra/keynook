@@ -1,0 +1,463 @@
+//! Turns the screen's state into lines of styled text, for any size.
+
+use crate::screen::{Mode, Prompt, Row, Screen};
+
+/// How a piece of text looks. The terminal's own colours carry these, so the view follows
+/// its theme; without colour, symbols and weight still tell states apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tone {
+    Plain,
+    Dim,
+    Strong,
+    Accent,
+    Good,
+    Warn,
+    Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Span {
+    pub text: String,
+    pub tone: Tone,
+}
+
+pub type Line = Vec<Span>;
+
+fn span(text: impl Into<String>, tone: Tone) -> Span {
+    Span {
+        text: text.into(),
+        tone,
+    }
+}
+
+/// The text of a line, for tests and width checks.
+pub fn text(line: &Line) -> String {
+    line.iter().map(|s| s.text.as_str()).collect()
+}
+
+fn width_of(line: &Line) -> usize {
+    line.iter().map(|s| s.text.chars().count()).sum()
+}
+
+/// Cuts a line to `width` characters, ending in … when it had to.
+fn fit(mut line: Line, width: usize) -> Line {
+    if width_of(&line) <= width {
+        return line;
+    }
+    let mut left = width.saturating_sub(1);
+    let mut out = Vec::new();
+    for mut piece in line.drain(..) {
+        let count = piece.text.chars().count();
+        if count <= left {
+            left -= count;
+            out.push(piece);
+            continue;
+        }
+        piece.text = piece.text.chars().take(left).collect();
+        out.push(piece);
+        break;
+    }
+    out.push(span("…", Tone::Dim));
+    out
+}
+
+/// Every line of the screen at `width` by `height`.
+pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
+    let height = height.max(4);
+    let mut lines: Vec<Line> = Vec::with_capacity(height);
+
+    let mut header = vec![span(" keynook", Tone::Strong)];
+    if let Some(project) = &screen.project {
+        header.push(span(format!("  {}", project.name()), Tone::Plain));
+    }
+    if !screen.access.is_empty() {
+        header.push(span(format!("  {}", screen.access), Tone::Dim));
+    }
+    if screen.revealed.is_some() {
+        header.push(span("  ◆ values shown", Tone::Warn));
+    }
+    lines.push(fit(header, width));
+    let search = search_line(screen);
+    let searching = !search.is_empty();
+    lines.push(fit(search, width));
+    if searching {
+        // Room between the search and the list it narrows.
+        lines.push(Vec::new());
+    }
+
+    let footer = footer(screen, width);
+    let body_height = height.saturating_sub(lines.len() + footer.len() + 1);
+    let body = list(screen, body_height);
+    for line in body.into_iter().take(body_height) {
+        lines.push(fit(line, width));
+    }
+    while lines.len() < height - footer.len() {
+        lines.push(Vec::new());
+    }
+    for line in footer {
+        lines.push(fit(line, width));
+    }
+    match panel(screen) {
+        Some(panel) => with_panel(lines, panel, width),
+        None => lines,
+    }
+}
+
+fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
+    if height == 0 {
+        return Vec::new();
+    }
+    if screen.selected < screen.top {
+        screen.top = screen.selected.saturating_sub(1);
+    } else if screen.selected >= screen.top + height {
+        screen.top = screen.selected + 1 - height;
+    }
+    let name_width = screen
+        .rows
+        .iter()
+        .filter_map(Row::key)
+        .map(|k| k.as_str().len())
+        .max()
+        .unwrap_or(0)
+        .min(36);
+    let mut lines = Vec::new();
+    for (index, row) in screen.rows.iter().enumerate().skip(screen.top).take(height) {
+        let selected =
+            index == screen.selected && matches!(screen.mode, Mode::Browse | Mode::Search);
+        let marker = if selected {
+            span(" › ", Tone::Accent)
+        } else {
+            span("   ", Tone::Plain)
+        };
+        let name_tone = if selected { Tone::Strong } else { Tone::Plain };
+        let line = match row {
+            Row::Heading(title) => vec![span(format!("   {title}"), Tone::Dim)],
+            Row::Blank if screen.rows.len() <= 2 && !screen.search.is_empty() => {
+                vec![span("   Nothing matches.", Tone::Dim)]
+            }
+            Row::Blank if screen.rows.len() <= 2 => {
+                vec![span("   No keys yet. Press a to add one.", Tone::Dim)]
+            }
+            Row::Blank => Vec::new(),
+            Row::Need { name, key, present } => {
+                let (symbol, tone) = if *present {
+                    ("● ", Tone::Good)
+                } else {
+                    ("○ ", Tone::Warn)
+                };
+                let mut line = vec![
+                    marker,
+                    span(symbol, tone),
+                    span(format!("{:<name_width$}", name.as_str()), name_tone),
+                    span("  ", Tone::Plain),
+                ];
+                if *present {
+                    line.push(detail(screen, key));
+                    if key != name {
+                        line.push(span(format!("  from {key}"), Tone::Dim));
+                    }
+                } else if key != name {
+                    line.push(span(format!("{key} missing · enter to add"), Tone::Warn));
+                } else {
+                    line.push(span("missing · enter to add", Tone::Warn));
+                }
+                line
+            }
+            Row::Key(key) => vec![
+                marker,
+                span("  ", Tone::Plain),
+                span(format!("{:<name_width$}", key.as_str()), name_tone),
+                span("  ", Tone::Plain),
+                detail(screen, key),
+            ],
+        };
+        lines.push(line);
+    }
+    lines
+}
+
+/// A key's hint, or its value while it is on show.
+fn detail(screen: &Screen, key: &keynook_core::KeyName) -> Span {
+    if let Some(value) = screen.revealed.as_ref().and_then(|shown| shown.get(key)) {
+        return span(value.exposed(), Tone::Accent);
+    }
+    span(
+        screen.hints.get(key).cloned().unwrap_or_default(),
+        Tone::Dim,
+    )
+}
+
+fn settings(screen: &Screen, selected: usize) -> Vec<Line> {
+    let rows = screen.settings_rows();
+    let width = rows.iter().map(|(label, _)| label.len()).max().unwrap_or(0);
+    rows.iter()
+        .enumerate()
+        .map(|(index, (label, value))| {
+            let chosen = index == selected;
+            vec![
+                if chosen {
+                    span("› ", Tone::Accent)
+                } else {
+                    span("  ", Tone::Plain)
+                },
+                span(
+                    format!("{label:<width$}   "),
+                    if chosen { Tone::Strong } else { Tone::Plain },
+                ),
+                span(value.clone(), Tone::Accent),
+            ]
+        })
+        .collect()
+}
+
+fn hints(pairs: &[(&str, &str)], width: usize) -> Line {
+    let mut line: Line = vec![span(" ", Tone::Plain)];
+    for (key, label) in pairs {
+        let piece = width_of(&line) + key.len() + label.len() + 3;
+        if piece > width {
+            break;
+        }
+        line.push(span(*key, Tone::Plain));
+        line.push(span(format!(" {label}  "), Tone::Dim));
+    }
+    line
+}
+
+fn footer(screen: &Screen, width: usize) -> Vec<Line> {
+    let tab = if screen.revealed.is_some() {
+        "hide values"
+    } else {
+        "show values"
+    };
+    if let Some((message, error)) = &screen.message {
+        return vec![vec![span(
+            format!(" {message}"),
+            if *error { Tone::Error } else { Tone::Good },
+        )]];
+    }
+    match &screen.mode {
+        Mode::Search => vec![hints(
+            &[("↑↓", "move"), ("enter", "done"), ("esc", "clear")],
+            width,
+        )],
+        Mode::Prompt { .. } | Mode::ConfirmDelete(_) => vec![main_hints(tab, width)],
+        Mode::Settings { .. } => vec![main_hints(tab, width)],
+        Mode::Browse if screen.help => vec![
+            hints(
+                &[
+                    ("tab", tab),
+                    ("enter", "copy"),
+                    ("e", "edit"),
+                    ("r", "rename"),
+                    ("d", "delete"),
+                ],
+                width,
+            ),
+            hints(
+                &[
+                    ("a", "add"),
+                    ("/", "search"),
+                    ("s", "settings"),
+                    ("?", "fewer"),
+                    ("q", "quit"),
+                ],
+                width,
+            ),
+        ],
+        Mode::Browse => vec![main_hints(tab, width)],
+    }
+}
+
+fn main_hints(tab: &str, width: usize) -> Line {
+    hints(
+        &[
+            ("tab", tab),
+            ("a", "add"),
+            ("enter", "copy"),
+            ("e", "edit"),
+            ("d", "delete"),
+            ("/", "search"),
+            ("s", "settings"),
+            ("?", "more"),
+            ("q", "quit"),
+        ],
+        width,
+    )
+}
+
+/// What a panel says: its title, its lines, and the keys at its foot.
+struct Panel {
+    title: String,
+    body: Vec<Line>,
+    keys: Vec<(&'static str, &'static str)>,
+}
+
+const LABEL: usize = 7;
+
+fn field(label: &str, value: Vec<Span>) -> Line {
+    let mut line = vec![span(format!("{label:<LABEL$}"), Tone::Dim)];
+    line.extend(value);
+    line
+}
+
+fn typing(text: String) -> Vec<Span> {
+    vec![span(text, Tone::Plain), span("▏", Tone::Accent)]
+}
+
+fn panel(screen: &Screen) -> Option<Panel> {
+    match &screen.mode {
+        Mode::Prompt { prompt, text } => Some(match prompt {
+            Prompt::NewName => Panel {
+                title: "New key".into(),
+                body: vec![
+                    field("Name", typing(text.clone())),
+                    field("Value", vec![span("next", Tone::Dim)]),
+                ],
+                keys: vec![("enter", "next"), ("esc", "cancel")],
+            },
+            Prompt::Value { name, new: true } => Panel {
+                title: "New key".into(),
+                body: vec![
+                    field("Name", vec![span(name.to_string(), Tone::Plain)]),
+                    field("Value", typing("•".repeat(text.chars().count()))),
+                ],
+                keys: vec![("enter", "save"), ("esc", "cancel")],
+            },
+            Prompt::Value { name, new: false } => Panel {
+                title: format!("Edit {name}"),
+                body: vec![
+                    field("Value", typing("•".repeat(text.chars().count()))),
+                    vec![span("Replaces the stored value.", Tone::Dim)],
+                ],
+                keys: vec![("enter", "save"), ("esc", "cancel")],
+            },
+            Prompt::Rename(old) => Panel {
+                title: format!("Rename {old}"),
+                body: vec![field("To", typing(text.clone()))],
+                keys: vec![("enter", "rename"), ("esc", "cancel")],
+            },
+        }),
+        Mode::Settings { selected } => Some(Panel {
+            title: "Settings".into(),
+            body: settings(screen, *selected),
+            keys: vec![("↑↓", "move"), ("enter", "change"), ("esc", "close")],
+        }),
+        Mode::ConfirmDelete(name) => Some(Panel {
+            title: format!("Delete {name}"),
+            body: vec![vec![span("Its value can't be recovered.", Tone::Dim)]],
+            keys: vec![("y", "delete"), ("esc", "keep")],
+        }),
+        _ => None,
+    }
+}
+
+/// The panel's lines, framed, `inner` columns wide inside.
+fn framed(panel: Panel, inner: usize) -> Vec<Line> {
+    let edge = |text: String| span(text, Tone::Dim);
+    let row = |content: Line| {
+        let mut line = vec![edge("│  ".into())];
+        let content = fit(content, inner);
+        let used = width_of(&content);
+        line.extend(content);
+        line.push(span(" ".repeat(inner.saturating_sub(used)), Tone::Plain));
+        line.push(edge("  │".into()));
+        line
+    };
+    let mut lines = vec![vec![edge(format!("╭{}╮", "─".repeat(inner + 4)))]];
+    lines.push(row(Vec::new()));
+    lines.push(row(vec![span(panel.title, Tone::Strong)]));
+    lines.push(row(Vec::new()));
+    for line in panel.body {
+        lines.push(row(line));
+    }
+    lines.push(row(Vec::new()));
+    let mut keys = Vec::new();
+    for (index, (key, label)) in panel.keys.iter().enumerate() {
+        if index > 0 {
+            keys.push(span("   ", Tone::Plain));
+        }
+        let tone = if *key == "y" {
+            Tone::Error
+        } else {
+            Tone::Plain
+        };
+        keys.push(span(*key, tone));
+        keys.push(span(format!(" {label}"), Tone::Dim));
+    }
+    lines.push(row(keys));
+    lines.push(row(Vec::new()));
+    lines.push(vec![edge(format!("╰{}╯", "─".repeat(inner + 4)))]);
+    lines
+}
+
+/// Puts `insert` over `line` from column `left`, keeping what lies to its left.
+fn splice(line: &Line, left: usize, insert: &Line) -> Line {
+    let mut cells: Vec<(char, Tone)> = line
+        .iter()
+        .flat_map(|s| s.text.chars().map(move |c| (c, s.tone)))
+        .collect();
+    let new: Vec<(char, Tone)> = insert
+        .iter()
+        .flat_map(|s| s.text.chars().map(move |c| (c, s.tone)))
+        .collect();
+    // What lay to the right goes behind the panel too: a stray tail reads as noise.
+    cells.resize(left + new.len(), (' ', Tone::Plain));
+    cells.splice(left..left + new.len(), new);
+    let mut out: Line = Vec::new();
+    for (c, tone) in cells {
+        match out.last_mut() {
+            Some(last) if last.tone == tone => last.text.push(c),
+            _ => out.push(span(c.to_string(), tone)),
+        }
+    }
+    out
+}
+
+/// Dims everything behind a panel, then draws the panel in the middle.
+fn with_panel(mut lines: Vec<Line>, panel: Panel, width: usize) -> Vec<Line> {
+    for line in &mut lines {
+        for piece in line.iter_mut() {
+            piece.tone = Tone::Dim;
+        }
+    }
+    // As wide as the widest line needs, from 42 columns up, inside the screen.
+    let widest = panel.body.iter().map(width_of).max().unwrap_or(0);
+    let inner = widest.max(42).min(width.saturating_sub(12)).max(10);
+    // A clear margin, so the dimmed list doesn't run into the frame.
+    let margin = 2;
+    let outer = inner + 6 + margin * 2;
+    let blank = vec![span(" ".repeat(outer), Tone::Plain)];
+    let mut boxed = vec![blank.clone()];
+    for row in framed(panel, inner) {
+        let mut padded = vec![span(" ".repeat(margin), Tone::Plain)];
+        padded.extend(row);
+        padded.push(span(" ".repeat(margin), Tone::Plain));
+        boxed.push(padded);
+    }
+    boxed.push(blank);
+    let top = lines.len().saturating_sub(boxed.len()) / 2;
+    let left = width.saturating_sub(outer) / 2;
+    for (offset, row) in boxed.iter().enumerate() {
+        if let Some(line) = lines.get_mut(top + offset) {
+            *line = fit(splice(line, left, row), width);
+        }
+    }
+    lines
+}
+
+/// The line under the header: the search while it's open or narrowing the list, else blank.
+fn search_line(screen: &Screen) -> Line {
+    match screen.mode {
+        Mode::Search => vec![
+            span("   / ", Tone::Accent),
+            span(screen.search.clone(), Tone::Strong),
+            span("▏", Tone::Accent),
+        ],
+        _ if !screen.search.is_empty() => vec![
+            span("   / ", Tone::Dim),
+            span(screen.search.clone(), Tone::Plain),
+            span("   esc clears", Tone::Dim),
+        ],
+        _ => Vec::new(),
+    }
+}

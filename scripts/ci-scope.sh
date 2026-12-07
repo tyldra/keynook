@@ -70,7 +70,7 @@ has_cfg() {
 # What every test depends on: the lockfile, the toolchain pin, build and test
 # configuration, shared fixtures and helpers. A change here runs every test.
 is_test_global() {
-  case $1 in Cargo.toml | Cargo.lock | rust-toolchain.toml | crates/*/Cargo.toml | crates/keynook-core/src/memory.rs) return 0 ;; esac
+  case $1 in Cargo.toml | Cargo.lock | rust-toolchain.toml | crates/*/Cargo.toml | crates/keynook-core/src/store.rs) return 0 ;; esac
   return 1
 }
 # What the Homebrew formula is made from: brew style and audit.

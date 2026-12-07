@@ -41,7 +41,7 @@ expect select tests=none .github/dependabot.yml
 # This project's lists: the crates and the workspace manifest are code; the
 # manifests, the lockfile, the toolchain pin and the shared in-memory fakes run
 # every test; the install script is shell only.
-expect classify code=true crates/keynook-core/src/vault.rs
+expect classify code=true crates/keynook-core/src/grants.rs
 expect classify code=true crates/keynook-tui/tests/screen.rs
 expect classify code=true Cargo.toml
 expect classify code=true Cargo.lock
@@ -50,7 +50,7 @@ expect classify full=false crates/keynook/src/main.rs
 expect select tests=all crates/keynook/Cargo.toml
 expect select tests=all Cargo.lock
 expect select tests=all rust-toolchain.toml
-expect select tests=all crates/keynook-core/src/memory.rs
+expect select tests=all crates/keynook-core/src/store.rs
 expect classify code=false scripts/install.sh
 expect classify shell=true scripts/install.sh
 expect select tests=none scripts/install.sh
@@ -58,15 +58,15 @@ expect select tests=none scripts/install.sh
 expect classify code=true scripts/lint-platforms.sh
 expect classify code=true scripts/with-test-keyring.sh
 # Code for one system starts that system's job: by path, or by a cfg naming it.
-expect classify macos=false crates/keynook-core/src/vault.rs
-expect classify windows=false crates/keynook-core/src/vault.rs
+expect classify macos=false crates/keynook-core/src/grants.rs
+expect classify windows=false crates/keynook-core/src/grants.rs
 expect classify macos=true crates/keynook-core/src/platform/macos.rs
 expect classify windows=false crates/keynook-core/src/platform/macos.rs
 expect classify windows=true crates/keynook-core/src/platform/windows.rs
 expect classify macos=false crates/keynook-core/src/platform/windows.rs
 expect classify windows=true crates/keynook-core/src/shell/powershell.ps1
-expect classify macos=true crates/keynook-tui/src/terminal.rs
-expect classify windows=true crates/keynook-tui/src/terminal.rs
+expect classify macos=true crates/keynook/src/envfile.rs
+expect classify windows=true crates/keynook/src/envfile.rs
 expect classify macos=true crates/keynook-core/tests/store.rs
 expect classify windows=true crates/keynook-core/tests/store.rs
 expect classify macos=true scripts/package.sh
@@ -106,7 +106,7 @@ expect classify formula=true scripts/formula.sh
 expect classify formula=true scripts/check-formula.sh
 expect classify formula=true scripts/version.sh
 expect classify formula=true Cargo.toml
-expect classify formula=false crates/keynook-core/src/vault.rs
+expect classify formula=false crates/keynook-core/src/grants.rs
 expect classify formula=false README.md
 expect classify formula=false scripts/package.sh
 expect classify shell=true scripts/package.sh

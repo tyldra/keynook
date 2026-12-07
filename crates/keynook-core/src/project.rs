@@ -1,4 +1,10 @@
-use std::collections::{BTreeMap, HashMap, HashSet};
+//! Projects: found from the folder a command runs in, with nothing written into them.
+//!
+//! A project's identity is its git remote, so a moved folder or a second clone is the same
+//! project; without a remote it is the repository's folder, and outside git the folder
+//! itself. What Keynook remembers about a project lives in its own folder, one file each.
+
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -7,430 +13,295 @@ use sha2::{Digest, Sha256};
 
 use crate::KeyName;
 use crate::error::{KeynookError, Result};
-use crate::private_files::write_private;
-use crate::profile_book::{Member, ProfileBook};
+use crate::private_files::{make_private_directory, write_private};
 
-/// A set of values for the same names, such as dev or prod. A key stored as `NAME_PROD` is the
-/// prod value of `NAME`, so a program reads `NAME` whichever profile is on.
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct Profile(String);
+/// What makes two folders the same project.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct ProjectId(String);
 
-impl Profile {
-    /// Letters and digits, starting with a letter; read in lowercase.
-    pub fn new(raw: &str) -> Result<Self> {
-        let lower = raw.to_lowercase();
-        let mut characters = lower.chars();
-        let valid = characters
-            .next()
-            .is_some_and(|first| first.is_ascii_lowercase())
-            && characters.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit());
-        if !valid {
-            return Err(KeynookError::new(format!(
-                "\"{raw}\" isn't a profile name. Use letters and digits, starting with a letter, like dev or prod."
-            )));
-        }
-        Ok(Self(lower))
+impl ProjectId {
+    pub fn of_remote(remote: &str) -> Option<Self> {
+        normalize_remote(remote).map(|r| Self(format!("git:{r}")))
     }
 
-    /// The profile a project uses when its file names none and nobody chose one.
-    pub fn dev() -> Self {
-        Self("dev".into())
+    pub fn of_folder(folder: &Path) -> Self {
+        Self(format!("path:{}", folder.display()))
     }
 
-    /// The other profile the screen offers when a project names none.
-    pub fn prod() -> Self {
-        Self("prod".into())
-    }
-
-    pub fn name(&self) -> &str {
+    pub fn as_str(&self) -> &str {
         &self.0
     }
 
-    /// What ends this profile's keys: `_PROD`.
-    pub fn suffix(&self) -> String {
-        format!("_{}", self.0.to_uppercase())
-    }
-
-    /// `NAME_PROD` for `NAME`.
-    pub fn variant(&self, name: &KeyName) -> Option<KeyName> {
-        KeyName::new(&format!("{name}{}", self.suffix())).ok()
-    }
-
-    /// `NAME` for `NAME_PROD`; none for a key that doesn't end in this profile's suffix.
-    pub fn base(&self, key: &KeyName) -> Option<KeyName> {
-        key.as_str()
-            .strip_suffix(&self.suffix())
-            .and_then(|base| KeyName::new(base).ok())
+    /// The file name its entry is saved under.
+    fn file_name(&self) -> String {
+        let digest = Sha256::digest(self.0.as_bytes());
+        let hex: String = digest.iter().take(10).map(|b| format!("{b:02x}")).collect();
+        format!("{hex}.json")
     }
 }
 
-impl fmt::Display for Profile {
+impl fmt::Display for ProjectId {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(&self.0)
     }
 }
 
-/// A name one profile reads, and the key that fills it when it isn't `NAME_PROFILE` or `NAME`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ProjectLine {
-    pub variable: KeyName,
-    pub key: Option<KeyName>,
-}
-
-/// A project's `.keynook` file: the names its programs read, never their values, so it can be
-/// committed. Names before the first `[profile]` line apply to every profile. Under a profile,
-/// `NAME = KEY` fills a name from a key that doesn't follow the `NAME_PROFILE` pattern, and a
-/// bare `NAME` is one only that profile reads. The first profile is the default.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct ProjectFile {
-    pub names: Vec<KeyName>,
-    pub profiles: Vec<Profile>,
-    pub lines: HashMap<Profile, Vec<ProjectLine>>,
-}
-
-pub const PROJECT_FILE_NAME: &str = ".keynook";
-
-impl ProjectFile {
-    pub fn default_profile(&self) -> Profile {
-        self.profiles.first().cloned().unwrap_or_else(Profile::dev)
-    }
-
-    pub fn parse(text: &str) -> Result<Self> {
-        let mut file = Self::default();
-        let mut current: Option<Profile> = None;
-        for (index, raw) in text.split('\n').enumerate() {
-            let number = index + 1;
-            let line = raw.split('#').next().unwrap_or("").trim();
-            if line.is_empty() {
-                continue;
-            }
-            let problem = |message: String| KeynookError::new(format!("Line {number}: {message}"));
-            if line.starts_with('[') {
-                if !line.ends_with(']') || line.chars().count() <= 2 {
-                    return Err(problem("a profile line looks like [dev].".into()));
-                }
-                let profile = Profile::new(line[1..line.len() - 1].trim())
-                    .map_err(|error| problem(error.message))?;
-                if file.profiles.contains(&profile) {
-                    return Err(problem(format!("[{profile}] is already a profile above.")));
-                }
-                file.profiles.push(profile.clone());
-                file.lines.insert(profile.clone(), Vec::new());
-                current = Some(profile);
-                continue;
-            }
-            let name =
-                |part: &str| KeyName::new(part.trim()).map_err(|error| problem(error.to_string()));
-            let (variable, key) = match line.split_once('=') {
-                Some((left, right)) => (name(left)?, Some(name(right)?)),
-                None => (name(line)?, None),
-            };
-            match &current {
-                Some(profile) => {
-                    let lines = file.lines.entry(profile.clone()).or_default();
-                    if lines.iter().any(|l| l.variable == variable) {
-                        return Err(problem(format!("{variable} is already in [{profile}].")));
-                    }
-                    lines.push(ProjectLine { variable, key });
-                }
-                None => {
-                    if key.is_some() {
-                        return Err(problem(
-                            "NAME = KEY goes under a profile, like [prod], since each profile fills NAME from its own key.".into(),
-                        ));
-                    }
-                    if file.names.contains(&variable) {
-                        return Err(problem(format!("{variable} is listed twice.")));
-                    }
-                    file.names.push(variable);
-                }
-            }
-        }
-        Ok(file)
-    }
-
-    /// A new file listing `names`, with a profile section for each of `profiles`.
-    pub fn starter(names: &[KeyName], profiles: &[Profile]) -> String {
-        let mut text = String::from(
-            "# Keynook project file: the key names this project reads, never their values. Commit it.\n\
-             # With a profile on, such as prod, NAME_PROD fills NAME when you have one, else NAME does.\n\
-             # Run keynook project to see what each name gets, and keynook profile prod to switch.\n",
-        );
-        for name in names {
-            text.push_str(&format!("{name}\n"));
-        }
-        if names.is_empty() {
-            text.push_str("# OPENAI_API_KEY\n");
-        }
-        text.push('\n');
-        if profiles.is_empty() {
-            text.push_str(
-                "# Profiles; the first is the default. NAME = KEY fills a name from another key:\n\
-                 # [dev]\n# [prod]\n# DATABASE_URL = NEON_PROD_URL\n",
-            );
-        } else {
-            text.push_str("# The first profile is the default. NAME = KEY under one fills a name from another key.\n");
-            let sections: Vec<String> = profiles.iter().map(|p| format!("[{p}]\n")).collect();
-            text.push_str(&sections.join("\n"));
-        }
-        text
-    }
-}
-
-/// Where a resolved name's key comes from.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source {
-    /// A key the person put in the profile for the name, usually `NAME_PROFILE`.
-    Variant,
-    /// `NAME` itself.
-    Same,
-    /// A `NAME = KEY` line in the profile's section.
-    Line,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ResolutionEntry {
-    pub variable: KeyName,
-    /// None when Keynook has no key for it.
-    pub key: Option<KeyName>,
-    pub source: Source,
-    /// What to add for it: the key the line names, or `NAME_PROFILE`.
-    pub wanted: KeyName,
-}
-
-/// Which key fills each name for one profile.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Resolution {
-    pub profile: Profile,
-    pub entries: Vec<ResolutionEntry>,
-}
-
-impl Resolution {
-    /// Every key in the profile fills its name. The project's names come next: from their line
-    /// in the profile's section, else the profile's key for the name, else `NAME`.
-    pub fn new(
-        profile: Profile,
-        project: Option<&ProjectFile>,
-        registered: &[KeyName],
-        book: &ProfileBook,
-    ) -> Self {
-        let known: HashSet<&KeyName> = registered.iter().collect();
-        let mut entries: Vec<ResolutionEntry> = Vec::new();
-        let mut put = |entry: ResolutionEntry| {
-            entries.retain(|e| e.variable != entry.variable);
-            entries.push(entry);
-        };
-        let mut members: Vec<&Member> = book
-            .members_of(&profile)
-            .filter(|m| known.contains(&m.key))
-            .collect();
-        members.sort_by(|a, b| a.key.cmp(&b.key));
-        for member in members {
-            put(ResolutionEntry {
-                variable: member.fills.clone(),
-                key: Some(member.key.clone()),
-                source: Source::Variant,
-                wanted: member.key.clone(),
-            });
-        }
-        if let Some(project) = project {
-            let empty = Vec::new();
-            let lines = project.lines.get(&profile).unwrap_or(&empty);
-            let mut variables = project.names.clone();
-            for line in lines {
-                if !variables.contains(&line.variable) {
-                    variables.push(line.variable.clone());
-                }
-            }
-            for variable in variables {
-                if let Some(key) = lines
-                    .iter()
-                    .find(|l| l.variable == variable)
-                    .and_then(|l| l.key.clone())
-                {
-                    put(ResolutionEntry {
-                        key: known.contains(&key).then(|| key.clone()),
-                        variable,
-                        source: Source::Line,
-                        wanted: key,
-                    });
-                } else if let Some(key) = book
-                    .key_for(&variable, &profile)
-                    .filter(|k| known.contains(k))
-                {
-                    put(ResolutionEntry {
-                        variable,
-                        key: Some(key.clone()),
-                        source: Source::Variant,
-                        wanted: key.clone(),
-                    });
-                } else {
-                    put(ResolutionEntry {
-                        key: known.contains(&variable).then(|| variable.clone()),
-                        wanted: profile
-                            .variant(&variable)
-                            .unwrap_or_else(|| variable.clone()),
-                        variable,
-                        source: Source::Same,
-                    });
-                }
-            }
-        }
-        Self { profile, entries }
-    }
-}
-
-/// A `.keynook` file found on disk, with the bytes it held when read.
+/// A project found from a folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Project {
-    pub file: PathBuf,
-    pub contents: Vec<u8>,
+    pub id: ProjectId,
+    /// The repository's top folder, or the folder itself outside git.
+    pub root: PathBuf,
 }
 
 impl Project {
-    pub fn directory(&self) -> &Path {
-        self.file.parent().unwrap_or(Path::new("/"))
-    }
-
-    /// SHA-256 of the contents, which an allowed project must still match.
-    pub fn digest(&self) -> String {
-        Sha256::digest(&self.contents)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect()
-    }
-
-    pub fn parsed(&self) -> Result<ProjectFile> {
-        let shown = self.file.display();
-        let text = std::str::from_utf8(&self.contents)
-            .map_err(|_| KeynookError::new(format!("{shown} isn't UTF-8 text.")))?;
-        ProjectFile::parse(text).map_err(|error| KeynookError {
-            message: format!("{shown}, {}", error.message),
-            hint: error.hint,
-        })
-    }
-
-    /// The `.keynook` in `directory` or the nearest folder above it.
-    pub fn find(directory: &Path) -> Option<Self> {
-        let start = std::path::absolute(directory).unwrap_or_else(|_| directory.to_owned());
-        for folder in start.ancestors() {
-            let candidate = folder.join(PROJECT_FILE_NAME);
-            // A folder named .keynook has no contents to read, so it doesn't count.
-            if candidate.is_file()
-                && let Ok(contents) = std::fs::read(&candidate)
-            {
-                return Some(Self {
-                    file: candidate,
-                    contents,
-                });
+    /// The project `folder` belongs to.
+    pub fn find(folder: &Path) -> Self {
+        let mut current = Some(folder);
+        while let Some(candidate) = current {
+            let git = candidate.join(".git");
+            if git.exists() {
+                let id = git_config(&git)
+                    .and_then(|config| origin_url(&config))
+                    .and_then(|url| ProjectId::of_remote(&url))
+                    .unwrap_or_else(|| ProjectId::of_folder(candidate));
+                return Self {
+                    id,
+                    root: candidate.to_owned(),
+                };
             }
+            current = candidate.parent();
         }
-        None
-    }
-
-    fn key(&self) -> String {
-        self.file.to_string_lossy().into_owned()
-    }
-}
-
-/// One allowed project file: the contents allowed and the profile chosen for it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TrustRecord {
-    pub digest: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub profile: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum TrustStatus {
-    Allowed(TrustRecord),
-    /// Allowed once, but the file changed since.
-    Changed,
-    NotAllowed,
-}
-
-/// The project files the person allowed, in `projects.json`: the contents they allowed, by
-/// path, and the profile they chose for each. A project loads only while its file still
-/// matches, so a cloned repository can't ask for keys by itself.
-#[derive(Debug, Clone)]
-pub struct ProjectTrust {
-    pub file: PathBuf,
-}
-
-impl ProjectTrust {
-    pub fn new(directory: &Path) -> Self {
         Self {
-            file: directory.join("projects.json"),
+            id: ProjectId::of_folder(folder),
+            root: folder.to_owned(),
         }
     }
 
-    pub fn load(&self) -> BTreeMap<String, TrustRecord> {
-        std::fs::read(&self.file)
-            .ok()
-            .and_then(|data| serde_json::from_slice(&data).ok())
-            .unwrap_or_default()
+    /// The name people know it by: the remote's last part, or the folder's name.
+    pub fn name(&self) -> String {
+        if let Some(remote) = self.id.as_str().strip_prefix("git:") {
+            return remote.rsplit('/').next().unwrap_or(remote).to_owned();
+        }
+        self.root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.root.display().to_string())
+    }
+}
+
+/// The text of a repository's config. `.git` is a folder, or in a worktree or submodule a
+/// file that points at one, whose `commondir` holds the shared config.
+fn git_config(git: &Path) -> Option<String> {
+    let folder = if git.is_dir() {
+        git.to_owned()
+    } else {
+        let text = std::fs::read_to_string(git).ok()?;
+        let target = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
+        let target = git.parent()?.join(target);
+        match std::fs::read_to_string(target.join("commondir")) {
+            Ok(common) => target.join(common.trim()),
+            Err(_) => target,
+        }
+    };
+    std::fs::read_to_string(folder.join("config")).ok()
+}
+
+/// The `url` under `[remote "origin"]`.
+fn origin_url(config: &str) -> Option<String> {
+    let mut in_origin = false;
+    for line in config.lines() {
+        let line = line.trim();
+        if line.starts_with('[') {
+            in_origin = line.replace(' ', "") == "[remote\"origin\"]";
+            continue;
+        }
+        if in_origin
+            && let Some((key, value)) = line.split_once('=')
+            && key.trim() == "url"
+        {
+            return Some(value.trim().to_owned());
+        }
+    }
+    None
+}
+
+/// `git@github.com:Owner/Repo.git`, `https://user@github.com/Owner/Repo` and
+/// `ssh://git@github.com/Owner/Repo.git` all become `github.com/owner/repo`.
+pub fn normalize_remote(remote: &str) -> Option<String> {
+    let mut rest = remote.trim();
+    if let Some((_, after)) = rest.split_once("://") {
+        rest = after;
+    } else if let Some((host, path)) = rest.split_once(':')
+        && !host.contains('/')
+    {
+        // scp-like: user@host:path
+        let host = host.rsplit('@').next().unwrap_or(host);
+        return join_remote(host, path);
+    } else {
+        return None;
+    }
+    let rest = rest.rsplit_once('@').map_or(rest, |(_, after)| after);
+    let (host, path) = rest.split_once('/')?;
+    let host = host.split(':').next().unwrap_or(host);
+    join_remote(host, path)
+}
+
+fn join_remote(host: &str, path: &str) -> Option<String> {
+    let path = path.trim_matches('/');
+    let path = path.strip_suffix(".git").unwrap_or(path);
+    if host.is_empty() || path.is_empty() {
+        return None;
+    }
+    Some(format!("{host}/{path}").to_lowercase())
+}
+
+/// What Keynook remembers about a project: the names a person added or removed on top of
+/// what its files list, and which key fills a name when they differ.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectEntry {
+    pub id: Option<ProjectId>,
+    /// Where it was last used, to show people.
+    #[serde(default)]
+    pub root: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub added: BTreeSet<KeyName>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub removed: BTreeSet<KeyName>,
+    /// Name the program reads -> key that fills it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bindings: BTreeMap<KeyName, KeyName>,
+}
+
+impl ProjectEntry {
+    /// The key that fills `name`.
+    pub fn key_for(&self, name: &KeyName) -> KeyName {
+        self.bindings
+            .get(name)
+            .cloned()
+            .unwrap_or_else(|| name.clone())
     }
 
-    pub fn status(&self, project: &Project) -> TrustStatus {
-        match self.load().remove(&project.key()) {
-            None => TrustStatus::NotAllowed,
-            Some(record) if record.digest == project.digest() => TrustStatus::Allowed(record),
-            Some(_) => TrustStatus::Changed,
+    fn is_empty(&self) -> bool {
+        self.added.is_empty() && self.removed.is_empty() && self.bindings.is_empty()
+    }
+}
+
+impl Serialize for KeyName {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for KeyName {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        KeyName::new(&raw).map_err(serde::de::Error::custom)
+    }
+}
+
+/// One file per project under `projects/` in Keynook's folder.
+#[derive(Debug, Clone)]
+pub struct ProjectBook {
+    pub directory: PathBuf,
+}
+
+impl ProjectBook {
+    pub fn new(config_directory: &Path) -> Self {
+        Self {
+            directory: config_directory.join("projects"),
         }
     }
 
-    /// The profile chosen for a project's folder, if any.
-    pub fn chosen(&self, project: &Project) -> Option<String> {
-        self.load()
-            .remove(&project.key())
-            .and_then(|record| record.profile)
+    fn file(&self, id: &ProjectId) -> PathBuf {
+        self.directory.join(id.file_name())
     }
 
-    /// Allows the file as it is now, keeping the profile chosen before.
-    pub fn allow(&self, project: &Project) -> Result<()> {
-        self.change(|records| {
-            let profile = records.get(&project.key()).and_then(|r| r.profile.clone());
-            records.insert(
-                project.key(),
-                TrustRecord {
-                    digest: project.digest(),
-                    profile,
-                },
-            );
-        })
-    }
-
-    pub fn deny(&self, project: &Project) -> Result<()> {
-        self.change(|records| {
-            records.remove(&project.key());
-        })
-    }
-
-    /// Chooses the profile for an allowed project; none goes back to the file's default.
-    pub fn choose(&self, profile: Option<&Profile>, project: &Project) -> Result<()> {
-        self.change(|records| {
-            let digest = records
-                .get(&project.key())
-                .map(|r| r.digest.clone())
-                .unwrap_or_default();
-            records.insert(
-                project.key(),
-                TrustRecord {
-                    digest,
-                    profile: profile.map(|p| p.name().to_owned()),
-                },
-            );
-        })
-    }
-
-    fn change(&self, edit: impl FnOnce(&mut BTreeMap<String, TrustRecord>)) -> Result<()> {
-        let mut records = self.load();
-        edit(&mut records);
-        let save_error = |error: &dyn fmt::Display| {
-            KeynookError::new(format!("Couldn't save the allowed projects: {error}"))
+    /// The entry for `project`; an empty one when there is none yet.
+    pub fn load(&self, project: &Project) -> Result<ProjectEntry> {
+        let file = self.file(&project.id);
+        let mut entry = match std::fs::read(&file) {
+            Ok(data) => serde_json::from_slice::<ProjectEntry>(&data).map_err(|error| {
+                KeynookError::with_hint(
+                    format!("Couldn't read {}: {error}", file.display()),
+                    "Fix or delete that file; it holds only names, never values.",
+                )
+            })?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => ProjectEntry::default(),
+            Err(error) => {
+                return Err(KeynookError::new(format!(
+                    "Couldn't read {}: {error}",
+                    file.display()
+                )));
+            }
         };
-        let data = serde_json::to_vec_pretty(&records).map_err(|e| save_error(&e))?;
-        write_private(&self.file, &data).map_err(|e| save_error(&e))
+        entry.id = Some(project.id.clone());
+        entry.root = Some(project.root.clone());
+        Ok(entry)
+    }
+
+    /// Saves `entry`, or deletes its file when it holds nothing.
+    pub fn save(&self, project: &Project, entry: &ProjectEntry) -> Result<()> {
+        let file = self.file(&project.id);
+        if entry.is_empty() {
+            return match std::fs::remove_file(&file) {
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(
+                    KeynookError::new(format!("Couldn't delete {}: {error}", file.display())),
+                ),
+                _ => Ok(()),
+            };
+        }
+        let mut entry = entry.clone();
+        entry.id = Some(project.id.clone());
+        entry.root = Some(project.root.clone());
+        let mut data = serde_json::to_vec_pretty(&entry)
+            .map_err(|error| KeynookError::new(format!("Couldn't save the project: {error}")))?;
+        data.push(b'\n');
+        make_private_directory(&self.directory).map_err(|error| {
+            KeynookError::new(format!(
+                "Couldn't create {}: {error}",
+                self.directory.display()
+            ))
+        })?;
+        write_private(&file, &data).map_err(|error| {
+            KeynookError::new(format!("Couldn't save {}: {error}", file.display()))
+        })
+    }
+
+    /// Every saved entry, for renames and the overview.
+    pub fn all(&self) -> Vec<(PathBuf, ProjectEntry)> {
+        let Ok(folder) = std::fs::read_dir(&self.directory) else {
+            return Vec::new();
+        };
+        let mut entries: Vec<(PathBuf, ProjectEntry)> = folder
+            .filter_map(|item| item.ok())
+            .map(|item| item.path())
+            .filter(|path| path.extension().is_some_and(|e| e == "json"))
+            .filter_map(|path| {
+                let data = std::fs::read(&path).ok()?;
+                let entry = serde_json::from_slice(&data).ok()?;
+                Some((path, entry))
+            })
+            .collect();
+        entries.sort_by(|a, b| a.0.cmp(&b.0));
+        entries
+    }
+
+    /// Writes an entry read by `all` back to its file.
+    pub fn rewrite(&self, file: &Path, entry: &ProjectEntry) -> Result<()> {
+        let mut data = serde_json::to_vec_pretty(entry)
+            .map_err(|error| KeynookError::new(format!("Couldn't save the project: {error}")))?;
+        data.push(b'\n');
+        write_private(file, &data).map_err(|error| {
+            KeynookError::new(format!("Couldn't save {}: {error}", file.display()))
+        })
     }
 }
 
@@ -438,144 +309,87 @@ impl ProjectTrust {
 mod tests {
     use super::*;
 
-    fn name(raw: &str) -> KeyName {
-        KeyName::new(raw).unwrap()
-    }
-
     #[test]
-    fn profiles_are_lowercase_letters_and_digits() {
-        assert_eq!(Profile::new("PROD").unwrap().name(), "prod");
-        assert!(
-            Profile::new("2nd").is_err()
-                && Profile::new("pr-od").is_err()
-                && Profile::new("").is_err()
-        );
-        let prod = Profile::prod();
-        assert_eq!(prod.variant(&name("DB_URL")), Some(name("DB_URL_PROD")));
-        assert_eq!(prod.base(&name("DB_URL_PROD")), Some(name("DB_URL")));
-        assert_eq!(prod.base(&name("DB_URL_DEV")), None);
-    }
-
-    #[test]
-    fn parses_names_profiles_and_lines() {
-        let file = ProjectFile::parse(
-            "# Names\nSTRIPE_KEY\nDATABASE_URL # inline\n\n[dev]\n[prod]\nDATABASE_URL = NEON_PROD_URL\nSENTRY_DSN\n",
-        )
-        .unwrap();
-        assert_eq!(file.names, vec![name("STRIPE_KEY"), name("DATABASE_URL")]);
-        assert_eq!(file.profiles, vec![Profile::dev(), Profile::prod()]);
-        assert_eq!(
-            file.lines[&Profile::prod()],
-            vec![
-                ProjectLine {
-                    variable: name("DATABASE_URL"),
-                    key: Some(name("NEON_PROD_URL"))
-                },
-                ProjectLine {
-                    variable: name("SENTRY_DSN"),
-                    key: None
-                },
-            ]
-        );
-        assert_eq!(file.default_profile(), Profile::dev());
-    }
-
-    #[test]
-    fn explains_bad_lines_by_number() {
-        for (text, message) in [
-            ("[dev\n", "Line 1: a profile line"),
-            ("[dev]\n[dev]\n", "Line 2: [dev] is already"),
-            ("A = B\n", "Line 1: NAME = KEY goes under a profile"),
-            ("A\nA\n", "Line 2: A is listed twice"),
-            ("gh-token\n", "Line 1: \"gh-token\" isn't a valid key name"),
+    fn remotes_in_every_form_name_the_same_project() {
+        for remote in [
+            "git@github.com:Tyldra/Keynook.git",
+            "https://github.com/tyldra/keynook",
+            "https://user@github.com/tyldra/keynook.git/",
+            "ssh://git@github.com:22/tyldra/keynook.git",
         ] {
-            let error = ProjectFile::parse(text).unwrap_err();
-            assert!(
-                error.message.starts_with(message),
-                "{text:?}: {}",
-                error.message
+            assert_eq!(
+                normalize_remote(remote).as_deref(),
+                Some("github.com/tyldra/keynook"),
+                "{remote}"
             );
         }
+        assert_eq!(normalize_remote("/srv/repos/thing"), None);
     }
 
     #[test]
-    fn resolves_from_the_line_then_the_variant_then_the_name() {
-        let file = ProjectFile::parse("A\nB\nC\n[prod]\nC = OTHER\nD\n").unwrap();
-        let registered = vec![
-            name("A_PROD"),
-            name("B"),
-            name("OTHER"),
-            name("E_PROD"),
-            name("B_PROD"),
-        ];
-        let mut book = ProfileBook::starting(&[], &[]);
-        book.put(&name("A_PROD"), &name("A"), &Profile::prod())
-            .unwrap();
-        book.put(&name("E_PROD"), &name("E"), &Profile::prod())
-            .unwrap();
-        // B_PROD ends like a prod key, but nobody put it in prod, so B fills B.
-        let resolution = Resolution::new(Profile::prod(), Some(&file), &registered, &book);
-        let shown: Vec<(String, Option<String>, Source)> = resolution
-            .entries
-            .iter()
-            .map(|e| {
-                (
-                    e.variable.to_string(),
-                    e.key.as_ref().map(ToString::to_string),
-                    e.source,
-                )
-            })
-            .collect();
-        assert_eq!(
-            shown,
-            vec![
-                ("E".into(), Some("E_PROD".into()), Source::Variant),
-                ("A".into(), Some("A_PROD".into()), Source::Variant),
-                ("B".into(), Some("B".into()), Source::Same),
-                ("C".into(), Some("OTHER".into()), Source::Line),
-                ("D".into(), None, Source::Same),
-            ]
-        );
-        assert_eq!(resolution.entries.last().unwrap().wanted, name("D_PROD"));
+    fn a_clone_is_named_by_its_remote_and_found_from_a_subfolder() {
+        let folder = tempfile::tempdir().unwrap();
+        let root = folder.path().join("app");
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(root.join("src/deep")).unwrap();
+        std::fs::write(
+            root.join(".git/config"),
+            "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:me/app.git\n",
+        )
+        .unwrap();
+        let project = Project::find(&root.join("src/deep"));
+        assert_eq!(project.id.as_str(), "git:github.com/me/app");
+        assert_eq!(project.root, root);
+        assert_eq!(project.name(), "app");
     }
 
     #[test]
-    fn finds_the_nearest_file_and_trusts_only_unchanged_contents() {
-        let directory = tempfile::tempdir().unwrap();
-        let project_dir = directory.path().join("app");
-        std::fs::create_dir_all(project_dir.join("src/deep")).unwrap();
-        std::fs::write(project_dir.join(".keynook"), "A\n").unwrap();
-        let project = Project::find(&project_dir.join("src/deep")).unwrap();
-        assert_eq!(project.file, project_dir.join(".keynook"));
-        assert!(Project::find(directory.path()).is_none());
+    fn a_worktree_shares_its_repository_config() {
+        let folder = tempfile::tempdir().unwrap();
+        let main = folder.path().join("main");
+        let shared = main.join(".git");
+        let worktree_git = shared.join("worktrees/wt");
+        std::fs::create_dir_all(&worktree_git).unwrap();
+        std::fs::write(
+            shared.join("config"),
+            "[remote \"origin\"]\n\turl = https://example.com/a/b\n",
+        )
+        .unwrap();
+        std::fs::write(worktree_git.join("commondir"), "../..\n").unwrap();
+        let wt = folder.path().join("wt");
+        std::fs::create_dir_all(&wt).unwrap();
+        std::fs::write(
+            wt.join(".git"),
+            format!("gitdir: {}\n", worktree_git.display()),
+        )
+        .unwrap();
+        assert_eq!(Project::find(&wt).id.as_str(), "git:example.com/a/b");
+    }
 
-        let trust = ProjectTrust::new(&directory.path().join("config"));
-        assert_eq!(trust.status(&project), TrustStatus::NotAllowed);
-        trust.allow(&project).unwrap();
-        trust.choose(Some(&Profile::prod()), &project).unwrap();
+    #[test]
+    fn outside_git_the_folder_is_the_project() {
+        let folder = tempfile::tempdir().unwrap();
+        let project = Project::find(folder.path());
+        assert_eq!(project.id, ProjectId::of_folder(folder.path()));
+    }
+
+    #[test]
+    fn an_empty_entry_leaves_no_file() {
+        let folder = tempfile::tempdir().unwrap();
+        let book = ProjectBook::new(folder.path());
+        let project = Project::find(folder.path());
+        let mut entry = book.load(&project).unwrap();
+        entry.added.insert(KeyName::new("A_KEY").unwrap());
+        book.save(&project, &entry).unwrap();
+        assert_eq!(book.all().len(), 1);
         assert!(
-            matches!(trust.status(&project), TrustStatus::Allowed(r) if r.profile.as_deref() == Some("prod"))
-        );
-        std::fs::write(project_dir.join(".keynook"), "A\nB\n").unwrap();
-        let changed = Project::find(&project_dir).unwrap();
-        assert_eq!(trust.status(&changed), TrustStatus::Changed);
-        trust.allow(&changed).unwrap();
-        assert_eq!(trust.chosen(&changed).as_deref(), Some("prod"));
-        trust.deny(&changed).unwrap();
-        assert_eq!(trust.status(&changed), TrustStatus::NotAllowed);
-    }
-
-    #[test]
-    fn the_starter_parses() {
-        let text = ProjectFile::starter(&[name("A")], &[Profile::dev(), Profile::prod()]);
-        let file = ProjectFile::parse(&text).unwrap();
-        assert_eq!(file.names, vec![name("A")]);
-        assert_eq!(file.profiles.len(), 2);
-        assert!(
-            ProjectFile::parse(&ProjectFile::starter(&[], &[]))
+            book.load(&project)
                 .unwrap()
-                .names
-                .is_empty()
+                .added
+                .contains(&KeyName::new("A_KEY").unwrap())
         );
+        entry.added.clear();
+        book.save(&project, &entry).unwrap();
+        assert!(book.all().is_empty());
     }
 }

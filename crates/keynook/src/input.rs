@@ -1,10 +1,13 @@
-use std::io::Read;
+//! Reading a new value: typed with the echo off, piped in, from the clipboard, or, with no one
+//! at a terminal (an agent asked), from a dialog the person fills in.
 
-use keynook_core::{KeyName, KeynookError, Publication, SecretValue};
+use std::io::Read;
+use std::process::{Command, Stdio};
+
+use keynook_core::{KeyName, KeynookError, SecretValue};
 
 use crate::terminal;
 
-/// Where a new value comes from: the clipboard with --paste, a pipe, or a hidden prompt.
 #[derive(clap::Args, Debug, Clone, Default)]
 pub struct ValueInput {
     /// Read the value from the clipboard instead of asking for it.
@@ -12,8 +15,8 @@ pub struct ValueInput {
     pub paste: bool,
 }
 
-/// macOS terminals hand a program at most 1,024 bytes per typed line, so a longer paste into the
-/// prompt arrives cut off.
+/// macOS terminals hand a program at most 1,024 bytes per typed line, so a longer paste into
+/// the prompt arrives cut off.
 const TERMINAL_LINE_LIMIT: usize = 1023;
 
 impl ValueInput {
@@ -22,18 +25,8 @@ impl ValueInput {
             arboard::Clipboard::new()
                 .and_then(|mut clipboard| clipboard.get_text())
                 .map_err(|_| KeynookError::new("The clipboard has no text."))?
-        } else if !terminal::stdin_is_terminal() {
-            let mut text = String::new();
-            std::io::stdin()
-                .read_to_string(&mut text)
-                .map_err(|error| {
-                    KeynookError::new(format!(
-                        "Couldn't read the value from standard input: {error}"
-                    ))
-                })?;
-            text
-        } else {
-            let text = terminal::read_hidden(&format!("Value for {name} (hidden): "))
+        } else if terminal::stdin_is_terminal() {
+            let text = terminal::read_hidden(&format!("{name} (hidden): "))
                 .ok_or_else(|| KeynookError::new("Cancelled."))?;
             if cfg!(target_os = "macos") && text.len() >= TERMINAL_LINE_LIMIT {
                 return Err(KeynookError::with_hint(
@@ -42,25 +35,75 @@ impl ValueInput {
                 ));
             }
             text
+        } else {
+            let mut text = String::new();
+            std::io::stdin()
+                .read_to_string(&mut text)
+                .map_err(|error| {
+                    KeynookError::new(format!(
+                        "Couldn't read the value from standard input: {error}"
+                    ))
+                })?;
+            if text.trim().is_empty() {
+                dialog(name)?
+            } else {
+                text
+            }
         };
         SecretValue::new(raw.trim())
             .map_err(|error| KeynookError::new(format!("Nothing saved for {name}. {error}")))
     }
 }
 
-/// Tells the person what happened to the session after a change was saved.
-pub fn report_publication(publication: &Publication) {
-    match publication {
-        Publication::Published => terminal::say(
-            "Apps you open from now on get it. Apps already running keep their old copy.",
-        ),
-        Publication::KeptOutOfApps | Publication::NoApps => {}
-        Publication::Failed(error) => {
-            terminal::warn(&format!(
-                "Saved, but apps won't see it yet: {}",
-                error.message
-            ));
-            terminal::say("Retry with: keynook publish");
-        }
+/// Asks the person for the value in a system dialog, so an agent can ask for a key it
+/// lacks without ever seeing it. The value comes back on the dialog's standard output.
+fn dialog(name: &KeyName) -> Result<String, KeynookError> {
+    let message = format!("Paste the value for {name}. It goes straight into your secret store.");
+    let (program, arguments): (&str, Vec<String>) = if cfg!(target_os = "macos") {
+        (
+            "/usr/bin/osascript",
+            vec![
+                "-e".into(),
+                format!(
+                    "text returned of (display dialog \"{}\" default answer \"\" with hidden answer with title \"Keynook\" buttons {{\"Cancel\", \"Save\"}} default button \"Save\")",
+                    message.replace('"', "'")
+                ),
+            ],
+        )
+    } else if cfg!(windows) {
+        (
+            "powershell",
+            vec![
+                "-NoProfile".into(),
+                "-Command".into(),
+                format!(
+                    "$c = Get-Credential -UserName '{name}' -Message '{}'; if ($c) {{ $c.GetNetworkCredential().Password }}",
+                    message.replace('\'', "''")
+                ),
+            ],
+        )
+    } else if std::env::var_os("WAYLAND_DISPLAY")
+        .or_else(|| std::env::var_os("DISPLAY"))
+        .is_some()
+    {
+        (
+            "zenity",
+            vec!["--password".into(), "--title=Keynook".into()],
+        )
+    } else {
+        return Err(KeynookError::with_hint(
+            "Nothing to read the value from: no terminal, no input and no desktop to ask in.",
+            format!("Pipe it in, or run in a terminal: keynook add {name}"),
+        ));
+    };
+    let output = Command::new(program)
+        .args(&arguments)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .map_err(|error| KeynookError::new(format!("Couldn't show the dialog: {error}")))?;
+    if !output.status.success() {
+        return Err(KeynookError::new("Cancelled; nothing saved."));
     }
+    String::from_utf8(output.stdout).map_err(|_| KeynookError::new("The value isn't text."))
 }

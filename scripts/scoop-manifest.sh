@@ -41,9 +41,9 @@ cat <<MANIFEST
     },
     "bin": "keynook.exe",
     "notes": [
-        "Run keynook to finish: it offers to connect your terminals.",
-        "To remove Keynook and everything it added, keys included, run keynook uninstall",
-        "rather than scoop uninstall. keynook export keys.env saves your keys first."
+        "Start a program with its project's keys: keynook run -- <command>",
+        "Teach your coding agents to do the same: keynook setup",
+        "To remove Keynook and everything it added, keys included, run keynook uninstall rather than scoop uninstall."
     ],
     "checkver": {
         "github": "https://github.com/tyldra/keynook"

@@ -5,7 +5,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use keynook_core::paths::KeynookEnvironment;
-use keynook_core::vault::SecretStore;
+use keynook_core::store::SecretStore;
 use keynook_core::{KeyName, SecretValue, platform};
 
 #[test]

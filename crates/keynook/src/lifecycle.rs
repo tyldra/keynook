@@ -1,263 +1,402 @@
-//! Setting Keynook up, writing keys out, and taking it all away again, shared by the commands
-//! and the full-screen view.
+//! Setting Keynook up for agents, checking it, updating it, cleaning up after older
+//! versions, and removing it.
 
 use std::collections::BTreeSet;
 use std::path::Path;
 
-use keynook_core::apps_profile::OverrideLog;
-use keynook_core::key_file::KeyFileFormat;
-use keynook_core::shell::{ShellSetup, StartupFiles, hand_written_lines};
-use keynook_core::updates::Installation;
-use keynook_core::{KeyName, KeynookError};
+use keynook_core::legacy;
+use keynook_core::platform::command::SystemCommandRunner;
+use keynook_core::skills::{Installer, Outcome as SkillOutcome};
+use keynook_core::updates::{Installation, UpdateStore, is_newer};
+use keynook_core::upgrade::Upgrade;
+use keynook_core::{KeyName, KeynookError, scan};
+use time::OffsetDateTime;
 
 use crate::context::{Context, VERSION};
-use crate::installers;
-use crate::keys::expand_tilde;
-use crate::terminal;
-use crate::updates;
+use crate::terminal::{self, Style};
+use crate::{Failure, Outcome, installers, updates};
 
-/// Where each shell's startup file is. Asking PowerShell for $PROFILE takes a moment, so only
-/// what changes startup files asks.
-fn startup_files(ask_powershell: bool) -> StartupFiles {
-    StartupFiles {
-        zdotdir: std::env::var("ZDOTDIR").ok(),
-        powershell_profile: if ask_powershell {
-            powershell_profile()
-        } else {
-            None
-        },
+/// Removes what older versions left, once per new version, before any command. Says nothing
+/// unless something failed; a failed step runs again next time.
+pub fn upgrade_if_due(context: &Context) {
+    let zdotdir = std::env::var("ZDOTDIR").ok();
+    let runner = SystemCommandRunner;
+    let upgrade = Upgrade {
+        environment: &context.environment,
+        version: VERSION,
+        zdotdir: zdotdir.as_deref(),
+        runner: &runner,
+    };
+    if !upgrade.due() {
+        return;
+    }
+    let moved = upgrade.run(|| stored(context));
+    for problem in &moved.problems {
+        terminal::warn(&format!("cleaning up after the last version: {problem}"));
     }
 }
 
-/// `$PROFILE` as PowerShell itself reports it, which follows a moved Documents folder.
-fn powershell_profile() -> Option<std::path::PathBuf> {
-    for program in ["pwsh", "powershell"] {
-        let Ok(output) = std::process::Command::new(program)
-            .args(["-NoProfile", "-NonInteractive", "-Command", "$PROFILE"])
-            .output()
-        else {
-            continue;
-        };
-        let text = String::from_utf8_lossy(&output.stdout).trim().to_owned();
-        if output.status.success() && !text.is_empty() {
-            return Some(text.into());
-        }
-    }
-    None
+fn stored(context: &Context) -> BTreeSet<KeyName> {
+    context
+        .keynook
+        .keys()
+        .unwrap_or_default()
+        .into_iter()
+        .collect()
 }
 
-pub fn shells(context: &Context, ask_powershell: bool) -> Vec<ShellSetup> {
-    ShellSetup::all(
-        &context.environment.home,
-        &context.environment.config_directory,
-        &startup_files(ask_powershell),
-    )
-}
+/// Teach the coding agents on this computer to use Keynook.
+///
+/// Writes one skill for the agents that are installed (Claude Code, Codex, Cursor, Gemini
+/// CLI and others). With a shared ~/.agents/skills folder it goes there once, and agents
+/// that don't read that folder get a link. Nothing is made for agents you don't have, and
+/// a keynook skill you wrote yourself is left alone.
+#[derive(clap::Args, Debug)]
+#[command(verbatim_doc_comment)]
+pub struct Setup {}
 
-/// The shell this person uses, whose startup file Keynook connects.
-pub fn shell(context: &Context) -> ShellSetup {
-    ShellSetup::preferred(
-        &context.environment.home,
-        &context.environment.config_directory,
-        &startup_files(cfg!(windows) || std::env::var("SHELL").is_ok_and(|s| s.ends_with("/pwsh"))),
-        std::env::var("SHELL").ok().as_deref(),
-    )
-}
-
-/// Stops a preview copy from changing what belongs to the real Keynook.
-pub fn require_real(context: &Context, what: &str) -> Result<(), KeynookError> {
-    if !context.environment.is_preview() {
-        return Ok(());
-    }
-    Err(KeynookError::new(format!(
-        "This copy keeps its own keys ({}), so it leaves {what} to the real Keynook.",
-        context.environment.service_prefix
-    )))
-}
-
-pub fn set_terminals(on: bool, context: &Context) -> Result<(), KeynookError> {
-    require_real(context, "your shell startup file")?;
-    if on {
-        shell(context).install(&context.executable, VERSION)
-    } else {
-        for setup in shells(context, true) {
-            setup.uninstall()?;
+impl Setup {
+    pub fn run(&self) -> Outcome {
+        let context = Context::current();
+        let installer = Installer::new(
+            &context.environment.home,
+            &context.environment.config_directory,
+        );
+        for outcome in installer.install()? {
+            match outcome {
+                SkillOutcome::Wrote { path, agents } => {
+                    let readers = if agents.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" for {}", agents.join(", "))
+                    };
+                    terminal::say(&format!(
+                        "Wrote the skill to {}{readers}.",
+                        context.display(&path)
+                    ));
+                }
+                SkillOutcome::Linked { path, agent } => {
+                    terminal::say(&format!(
+                        "Linked it for {agent}: {}",
+                        context.display(&path)
+                    ));
+                }
+                SkillOutcome::Skipped { path, agent } => terminal::warn(&format!(
+                    "Left {} alone for {agent}: Keynook didn't write it.",
+                    context.display(&path)
+                )),
+                SkillOutcome::NoAgents => {
+                    terminal::say("No coding agents found on this computer; nothing to set up.")
+                }
+            }
         }
         Ok(())
     }
 }
 
-/// Keeps Keynook's shell files current after an upgrade; quick when nothing changed.
-pub fn refresh_shell_files(context: &Context) {
-    for setup in shells(context, false) {
-        setup.refresh(&context.executable, VERSION);
+/// Check the secret store, approval, plain-text keys, the agent skill and leftovers.
+#[derive(clap::Args, Debug)]
+pub struct Doctor {}
+
+impl Doctor {
+    pub fn run(&self) -> Outcome {
+        let context = Context::current();
+        let mut problems = 0;
+        let good = |text: &str| println!("{} {text}", terminal::out("●", Style::Green));
+        let mut bad = |text: &str, fix: &str| {
+            problems += 1;
+            println!("{} {text}", terminal::out("○", Style::Yellow));
+            println!("  {}", terminal::out(fix, Style::Dim));
+        };
+        match context.keynook.keys() {
+            Ok(keys) => good(&format!(
+                "The {} answers: {} keys.",
+                context.keynook.store_name,
+                keys.len()
+            )),
+            Err(error) => bad(&error.message, error.hint.as_deref().unwrap_or("")),
+        }
+        let settings = context.keynook.settings();
+        if settings.approval {
+            good(&format!(
+                "Projects ask before reading keys; one approval lasts {}.",
+                keynook_core::approval::duration_text(settings.grant_minutes)
+            ));
+        } else {
+            bad(
+                "Approval is off: any command started with keynook run gets keys without asking.",
+                "Turn it on: keynook settings approval on",
+            );
+        }
+        let project = context.project_here()?;
+        let zdotdir = std::env::var("ZDOTDIR").ok();
+        let findings = scan::scan(
+            Some(&project.root),
+            &scan::shell_files(&context.environment.home, zdotdir.as_deref()),
+        );
+        if findings.is_empty() {
+            good("No keys in plain text in this project or your shell files.");
+        } else {
+            bad(
+                &format!("{} keys sit in plain text.", findings.len()),
+                "See and move them: keynook scan",
+            );
+        }
+        let installer = Installer::new(
+            &context.environment.home,
+            &context.environment.config_directory,
+        );
+        let agents = installer.installed();
+        if agents.is_empty() {
+            good("No coding agents installed.");
+        } else if installer
+            .record()
+            .skill
+            .is_some_and(|skill| skill.join("SKILL.md").exists())
+        {
+            good("Coding agents have the keynook skill.");
+        } else {
+            bad(
+                "Coding agents don't know about Keynook yet.",
+                "Set them up: keynook setup",
+            );
+        }
+        let leftovers = legacy::find(&context.environment, zdotdir.as_deref());
+        if leftovers.is_empty() {
+            good("Nothing left over from older versions.");
+        } else {
+            bad(
+                &format!(
+                    "Older versions left: {}.",
+                    leftovers.summary(&context.environment).join("; ")
+                ),
+                "Any keynook command removes them; run keynook doctor again.",
+            );
+        }
+        if problems > 0 {
+            return Err(Failure::Exit(1));
+        }
+        Ok(())
     }
 }
 
-/// Writes every key, or `only` these, to `path` in the format its extension names, readable
-/// only by its owner. Refuses to replace a file unless `replace`.
-pub fn export(
-    context: &Context,
-    path: &str,
-    only: Option<Vec<KeyName>>,
-    replace: bool,
-) -> Result<usize, KeynookError> {
-    let names = match only {
-        Some(names) => names,
-        None => context.vault.names()?,
-    };
-    if names.is_empty() {
-        return Err(KeynookError::new("There are no keys to export."));
-    }
-    let entries = names
-        .into_iter()
-        .map(|name| context.vault.value(&name).map(|value| (name, value)))
-        .collect::<Result<Vec<_>, _>>()?;
-    let file = expand_tilde(path);
-    if file.exists() && !replace {
-        return Err(KeynookError::with_hint(
-            format!("{path} already exists."),
-            "Choose another name, or pass --force to replace it.",
-        ));
-    }
-    let text = KeyFileFormat::of(path).render(&entries);
-    write_private_new(&file, text.as_bytes())
-        .map_err(|error| KeynookError::new(format!("Couldn't write {path}: {error}")))?;
-    Ok(entries.len())
+/// Install the newest Keynook, the way this copy was installed.
+///
+/// Homebrew, Scoop, APT, DNF and APK copies update through their manager; a copy from the
+/// install script or by hand replaces itself with a signed download. The new version then
+/// removes whatever older versions left. KEYNOOK_NO_UPDATE_CHECK=1 turns checking off.
+#[derive(clap::Args, Debug)]
+#[command(verbatim_doc_comment)]
+pub struct Update {
+    /// Only say whether a newer version is out.
+    #[arg(long)]
+    check: bool,
+    /// Install new versions by itself: on or off.
+    #[arg(long, value_parser = ["on", "off"])]
+    auto: Option<String>,
 }
 
-/// Created readable only by its owner before any value is written into it.
-fn write_private_new(file: &Path, contents: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    let _ = std::fs::remove_file(file);
-    let mut options = std::fs::OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
+impl Update {
+    pub fn run(&self) -> Outcome {
+        let context = Context::current();
+        let store = UpdateStore::new(&context.environment.config_directory);
+        let mut state = store.load();
+        if let Some(auto) = &self.auto {
+            state.automatic = auto == "on";
+            state.automatic_chosen = true;
+            store.save(&state)?;
+            if !state.automatic {
+                terminal::say(
+                    "Automatic updates off. Keynook still tells you when a new version is out.",
+                );
+            } else if let Some(reason) = updates::installation(&context).no_automatic_updates() {
+                terminal::say(&format!(
+                    "Automatic updates on, but not for this copy. {reason}"
+                ));
+            } else {
+                terminal::say("Automatic updates on: Keynook installs new versions by itself.");
+            }
+            return Ok(());
+        }
+        let release = updates::latest()?;
+        state.record(&release, OffsetDateTime::now_utc());
+        let _ = store.save(&state);
+        let installation = updates::installation(&context);
+        if !is_newer(&release.version, VERSION) {
+            terminal::say(&format!("Keynook {VERSION} is the newest version."));
+            return Ok(());
+        }
+        if self.check {
+            terminal::say(&format!(
+                "Keynook {} is out; you have {VERSION}. {}",
+                release.version,
+                installation.how_to_update()
+            ));
+            return Ok(());
+        }
+        updates::install_release(&release, &context)?;
+        Ok(())
     }
-    options.open(file)?.write_all(contents)
 }
 
-/// Removes everything Keynook added or changed, then the program, and says what it did. Each
-/// step goes on when one before it fails, and the failures are reported.
-/// One uninstall step: given the problems so far, it returns the line saying what it did, if any.
-type Step<'a> = dyn FnMut(&mut Vec<String>) -> Result<Option<String>, KeynookError> + 'a;
+/// Show news from the Keynook maintainers, such as steps after a change.
+#[derive(clap::Args, Debug)]
+pub struct News {}
 
-pub fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
+impl News {
+    pub fn run(&self) -> Outcome {
+        let (config, remote) = updates::remote();
+        let items = config.items_for(&remote, None);
+        if items.is_empty() {
+            println!("No news.");
+            return Ok(());
+        }
+        for (index, item) in items.iter().enumerate() {
+            if index > 0 {
+                println!();
+            }
+            for line in item.lines() {
+                println!("{line}");
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Remove everything Keynook added, your keys included, then Keynook itself.
+///
+/// That is: every key in the secret store, the agent skill and its links, Keynook's folder
+/// (projects, approvals, settings), whatever older versions left, and the program, through
+/// the package manager that installed it. Your projects' files stay.
+#[derive(clap::Args, Debug)]
+#[command(verbatim_doc_comment)]
+pub struct Uninstall {
+    /// Don't ask first.
+    #[arg(long, short)]
+    yes: bool,
+}
+
+impl Uninstall {
+    pub fn run(&self) -> Outcome {
+        let context = Context::current();
+        if !self.yes {
+            if !terminal::stdin_is_terminal() {
+                return Err(Failure::usage("Add --yes to uninstall without asking."));
+            }
+            let keys = context.keynook.keys().map(|k| k.len()).unwrap_or(0);
+            terminal::say(&format!(
+                "This deletes your {keys} keys from the {}, the agent skill, Keynook's settings and Keynook itself.",
+                context.keynook.store_name
+            ));
+            if !terminal::confirm("Uninstall Keynook?") {
+                return Err(Failure::Exit(1));
+            }
+        }
+        let (done, problems) = uninstall(&context);
+        for line in &done {
+            println!("{line}");
+        }
+        for problem in &problems {
+            terminal::warn(problem);
+        }
+        if problems.is_empty() {
+            println!("Keynook is uninstalled.");
+            return Ok(());
+        }
+        Err(Failure::Exit(1))
+    }
+}
+
+/// Every step goes on when one before it fails; the failures are reported.
+fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
     let mut done = Vec::new();
     let mut problems = Vec::new();
     let preview = context.environment.is_preview();
-    let mut step = |what: &str, body: &mut Step| match body(&mut problems) {
-        Ok(Some(line)) => done.push(line),
-        Ok(None) => {}
-        Err(error) => problems.push(format!("{what}: {}", error.message)),
-    };
-    step("Login item", &mut |_| {
-        if preview {
-            return Ok(None);
-        }
-        Ok(context
-            .platform
-            .login_item
-            .uninstall()?
-            .then(|| "Removed the login item.".to_owned()))
-    });
-    if !preview {
-        for setup in shells(context, true) {
-            let shown = setup.display(&setup.file);
-            step(&shown.clone(), &mut |problems| {
-                let changed = setup.uninstall()?;
-                let text = std::fs::read_to_string(
-                    std::fs::canonicalize(&setup.file).unwrap_or(setup.file.clone()),
-                )
-                .unwrap_or_default();
-                if let Some(line) = hand_written_lines(&text).first() {
-                    problems.push(format!(
-                        "{shown} still runs keynook on a line you wrote; delete it: {line}"
-                    ));
+
+    // What older versions left, the same list updates remove.
+    let zdotdir = std::env::var("ZDOTDIR").ok();
+    let leftovers = legacy::find(&context.environment, zdotdir.as_deref());
+    if !leftovers.is_empty() {
+        let moved = legacy::migrate(
+            &context.environment,
+            &leftovers,
+            &BTreeSet::new(),
+            &SystemCommandRunner,
+        );
+        done.extend(
+            moved
+                .done
+                .into_iter()
+                .filter(|line| !line.starts_with("Kept the project")),
+        );
+        problems.extend(moved.problems);
+    }
+    let installer = Installer::new(
+        &context.environment.home,
+        &context.environment.config_directory,
+    );
+    match installer.uninstall() {
+        Ok(removed) if !removed.is_empty() => done.push("Removed the agent skill.".into()),
+        Ok(_) => {}
+        Err(error) => problems.push(error.message),
+    }
+    match context.keynook.store.stored_names() {
+        Ok(names) => {
+            let mut removed = 0;
+            for name in names.iter().filter_map(|n| KeyName::new(n).ok()) {
+                match context.keynook.remove(&name) {
+                    Ok(true) => removed += 1,
+                    Ok(false) => {}
+                    Err(error) => problems.push(error.message),
                 }
-                Ok(changed.then(|| format!("Removed Keynook's line from {shown}.")))
-            });
+            }
+            if removed > 0 {
+                done.push(format!(
+                    "Deleted {removed} keys from the {}.",
+                    context.keynook.store_name
+                ));
+            }
+        }
+        // Without a store (a container, a server) Keynook couldn't have stored a key there,
+        // as 0.x also assumed. Said, so a locked keyring isn't passed over in silence.
+        Err(error) => terminal::warn(&format!(
+            "{} Any keys left in it stay; delete items named {}.NAME there.",
+            error.message, context.environment.service_prefix
+        )),
+    }
+    let folder = &context.environment.config_directory;
+    let installation = updates::installation(context);
+    if folder.exists() {
+        match std::fs::remove_dir_all(folder) {
+            Ok(()) => done.push(format!("Removed {}.", context.display(folder))),
+            Err(error) => problems.push(format!(
+                "Couldn't remove {}: {error}",
+                context.display(folder)
+            )),
         }
     }
-    step("Keys", &mut |_| {
-        let mut names: BTreeSet<String> = context
-            .vault
-            .names()
-            .unwrap_or_default()
-            .iter()
-            .map(|n| n.to_string())
-            .collect();
-        // Items left in the store without a registry entry go too, and names a profile gave apps.
-        names.extend(context.vault.store.stored_names().unwrap_or_default());
-        names.extend(
-            OverrideLog::new(&context.environment.config_directory)
-                .load()
-                .iter()
-                .map(|n| n.to_string()),
-        );
-        let mut removed = 0;
-        for raw in names {
-            let Ok(name) = KeyName::new(&raw) else {
-                continue;
-            };
-            if let Some(session) = &context.vault.session {
-                let _ = session.unset(&name);
-            }
-            if context.vault.store.remove_value(&name).unwrap_or(false) {
-                removed += 1;
-            }
+    if preview {
+        done.push(format!(
+            "Left the program: this copy ({}) is a preview.",
+            context.environment.service_prefix
+        ));
+        return (done, problems);
+    }
+    let program = match installation {
+        Installation::Script(binary) | Installation::Manual(binary) => {
+            remove_program(&binary).map(|()| format!("Deleted {}.", binary.display()))
         }
-        let place = context.platform.store_name;
-        Ok((removed > 0).then(|| {
-            let keys = if removed == 1 {
-                "1 key".into()
-            } else {
-                format!("{removed} keys")
-            };
-            if context.vault.gives_apps_keys() {
-                format!("Deleted {keys} from the {place} and from apps.")
-            } else {
-                format!("Deleted {keys} from the {place}.")
-            }
-        }))
-    });
-    step("Settings", &mut |_| {
-        let directory = &context.environment.config_directory;
-        if !directory.exists() {
-            return Ok(None);
-        }
-        std::fs::remove_dir_all(directory).map_err(|e| KeynookError::new(e.to_string()))?;
-        if cfg!(target_os = "macos") {
-            let _ = std::fs::remove_file(context.environment.home.join("Library/Logs/keynook.log"));
-        }
-        Ok(Some(
-            "Removed Keynook's settings, log and shell files.".into(),
-        ))
-    });
-    step("Program", &mut |_| {
-        if preview {
-            return Ok(Some(format!(
-                "Left the program, your shell and the login item: this copy ({}) is a preview.",
-                context.environment.service_prefix
-            )));
-        }
-        // The settings step removed the install script's receipt; its copy goes like one by hand.
-        match updates::installation(context) {
-            Installation::Script(binary) | Installation::Manual(binary) => {
-                remove_program(&binary)?;
-                Ok(Some(format!("Deleted {}.", binary.display())))
-            }
-            installation => installers::uninstall(&installation).map(Some),
-        }
-    });
+        installation => installers::uninstall(&installation),
+    };
+    match program {
+        Ok(line) => done.push(line),
+        Err(error) => problems.push(error.message),
+    }
     (done, problems)
 }
 
-/// Windows can't delete a running program, so it moves aside and goes, with its folder when
-/// nothing else is in it, once this keynook has ended.
+/// Windows can't delete a running program, so it moves aside and goes once this keynook has
+/// ended.
 fn remove_program(binary: &Path) -> Result<(), KeynookError> {
     if cfg!(windows) {
         let aside = binary.with_extension("old");
@@ -265,18 +404,4 @@ fn remove_program(binary: &Path) -> Result<(), KeynookError> {
         return installers::remove_by_hand_after_exit(&aside);
     }
     std::fs::remove_file(binary).map_err(|e| KeynookError::new(e.to_string()))
-}
-
-pub fn report((done, problems): (Vec<String>, Vec<String>)) {
-    for line in &done {
-        println!("{line}");
-    }
-    for problem in &problems {
-        terminal::warn(problem);
-    }
-    if problems.is_empty() {
-        println!(
-            "Keynook is uninstalled. Open terminals and running apps keep keys they already had until they restart."
-        );
-    }
 }

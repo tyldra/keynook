@@ -87,5 +87,5 @@
     }
     if (($env:Path -split ';') -notcontains $folder) { $env:Path = "$env:Path;$folder" }
   }
-  Write-Host 'Run keynook to finish: it offers to connect your terminals.'
+  Write-Host 'Add a key with keynook add NAME, then start programs with keynook run -- <command>.'
 }

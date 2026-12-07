@@ -65,12 +65,11 @@ class Keynook < Formula
 
   def caveats
     <<~EOS
-      Run keynook to finish: it offers to connect your terminals and apps.
-      (keynook setup does the same without the full-screen view.)
+      Start a program with its project's keys: keynook run -- <command>
+      Teach your coding agents to do the same: keynook setup
 
       To remove Keynook and everything it added, keys included, run
-      keynook uninstall rather than brew uninstall. keynook export keys.env
-      saves your keys first.
+      keynook uninstall rather than brew uninstall.
     EOS
   end
 

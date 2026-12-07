@@ -199,7 +199,8 @@ jobs:
           archive=$(./scripts/package.sh "$RUNNER_TEMP/dist" "$TARGET")
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
       # The release test: the archive unpacked and used end to end on its own
-      # system, against the real secret store, setup and uninstall included.
+      # system, against the real secret store, the clean-up after 0.x and
+      # uninstall included.
       - name: Test the archive end to end
         env:
           ARCHIVE: ${{ steps.package.outputs.archive }}

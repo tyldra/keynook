@@ -57,12 +57,13 @@ ok "refuses a download that doesn't match its checksum"
 
 said=$(run right "$system") || fail "$said"
 [[ $("$program" --version) == "$version" ]] || fail "it installed $("$program" --version), not $version"
-[[ $said == *"Run $program to finish"* ]] || fail "it doesn't say where keynook is: $said"
+[[ $said == *"Installed $program."* ]] || fail "it doesn't say where keynook is: $said"
+[[ $said == *"Add $(dirname "$program") to your PATH"* ]] || fail "it doesn't say to add the folder to PATH: $said"
 real=$(cd "$work/home/.local/bin" && pwd -P)/keynook
 [[ $(cat "$receipt") == "$real" ]] || fail "the receipt says $(cat "$receipt"), not $real"
 ok "installs keynook $version and its receipt"
 said=$(run right "$work/home/.local/bin:$system") || fail "again: $said"
-[[ $said == *"Run keynook to finish"* ]] || fail "with the folder on PATH it says: $said"
+[[ $said == *"keynook run -- <command>"* && $said != *"to your PATH"* ]] || fail "with the folder on PATH it says: $said"
 [[ $(ls -A "$work/home/.local/bin") == keynook ]] || fail "it left other files: $(ls -A "$work/home/.local/bin")"
 ok "replaces its own copy"
 
