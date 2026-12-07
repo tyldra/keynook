@@ -333,3 +333,41 @@ fn fits_a_narrow_terminal() {
     }
     assert_eq!(render(&mut screen, 30, 8).len(), 8);
 }
+
+fn empty_host(home: &Path, project: bool) -> TestHost {
+    let root = home.join("app");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join(".env.example"), "OPENAI_API_KEY=\n").unwrap();
+    TestHost {
+        keynook: Keynook {
+            environment: KeynookEnvironment::new(|_| None, home.to_owned()),
+            store: Arc::new(MemoryStore::with(&[])),
+            approver: Arc::new(FixedApprover(Approval::Approved)),
+            store_name: "test store",
+        },
+        project: project.then(|| Project::find(&root)),
+        person_says_yes: true,
+        asked: Cell::new(0),
+        copied: Cell::new(0),
+    }
+}
+
+#[test]
+fn with_no_keys_it_says_how_to_add_the_first() {
+    for in_project in [true, false] {
+        let home = tempfile::tempdir().unwrap();
+        let host = empty_host(home.path(), in_project);
+        let mut screen = Screen::new(&host);
+        let shown = drawn(&mut screen);
+        assert!(shown.contains("No keys yet. Press a to add one"), "{shown}");
+        assert!(shown.contains("keynook scan"), "{shown}");
+        assert_eq!(
+            shown.contains("OPENAI_API_KEY"),
+            in_project,
+            "a project's missing key is listed above it: {shown}"
+        );
+        type_text(&mut screen, &host, "/zzz");
+        let searched = drawn(&mut screen);
+        assert!(!searched.contains("No keys yet"), "{searched}");
+    }
+}
