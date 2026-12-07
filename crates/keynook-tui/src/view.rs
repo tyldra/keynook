@@ -77,10 +77,16 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
         header.push(span("  ◆ values shown", Tone::Warn));
     }
     lines.push(fit(header, width));
-    lines.push(Vec::new());
+    let search = search_line(screen);
+    let searching = !search.is_empty();
+    lines.push(fit(search, width));
+    if searching {
+        // Room between the search and the list it narrows.
+        lines.push(Vec::new());
+    }
 
     let footer = footer(screen, width);
-    let body_height = height.saturating_sub(2 + footer.len() + 1);
+    let body_height = height.saturating_sub(lines.len() + footer.len() + 1);
     let body = list(screen, body_height);
     for line in body.into_iter().take(body_height) {
         lines.push(fit(line, width));
@@ -126,6 +132,9 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
         let name_tone = if selected { Tone::Strong } else { Tone::Plain };
         let line = match row {
             Row::Heading(title) => vec![span(format!("   {title}"), Tone::Dim)],
+            Row::Blank if screen.rows.len() <= 2 && !screen.search.is_empty() => {
+                vec![span("   Nothing matches.", Tone::Dim)]
+            }
             Row::Blank if screen.rows.len() <= 2 => {
                 vec![span("   No keys yet. Press a to add one.", Tone::Dim)]
             }
@@ -227,11 +236,10 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
         )]];
     }
     match &screen.mode {
-        Mode::Search => vec![vec![
-            span(" / ", Tone::Accent),
-            span(screen.search.clone(), Tone::Plain),
-            span("▏", Tone::Accent),
-        ]],
+        Mode::Search => vec![hints(
+            &[("↑↓", "move"), ("enter", "done"), ("esc", "clear")],
+            width,
+        )],
         Mode::Prompt { .. } | Mode::ConfirmDelete(_) => vec![main_hints(tab, width)],
         Mode::Settings { .. } => vec![main_hints(tab, width)],
         Mode::Browse if screen.help => vec![
@@ -435,4 +443,21 @@ fn with_panel(mut lines: Vec<Line>, panel: Panel, width: usize) -> Vec<Line> {
         }
     }
     lines
+}
+
+/// The line under the header: the search while it's open or narrowing the list, else blank.
+fn search_line(screen: &Screen) -> Line {
+    match screen.mode {
+        Mode::Search => vec![
+            span("   / ", Tone::Accent),
+            span(screen.search.clone(), Tone::Strong),
+            span("▏", Tone::Accent),
+        ],
+        _ if !screen.search.is_empty() => vec![
+            span("   / ", Tone::Dim),
+            span(screen.search.clone(), Tone::Plain),
+            span("   esc clears", Tone::Dim),
+        ],
+        _ => Vec::new(),
+    }
 }

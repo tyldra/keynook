@@ -249,9 +249,27 @@ fn search_narrows_the_list() {
     let mut screen = Screen::new(&host);
     press(&mut screen, &host, KeyCode::Char('/'));
     type_text(&mut screen, &host, "stripe");
-    let shown = drawn(&mut screen);
+    let lines: Vec<String> = render(&mut screen, 100, 24).iter().map(text).collect();
+    assert!(
+        lines[1].contains("/ stripe"),
+        "the search sits under the header: {lines:?}"
+    );
+    let shown = lines.join("\n");
     assert!(shown.contains("STRIPE_KEY"));
     assert!(!shown.contains("OPENAI_API_KEY"));
+    press(&mut screen, &host, KeyCode::Down);
+    assert_eq!(screen.mode, Mode::Search, "moving keeps the search open");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(
+        text(&render(&mut screen, 100, 24)[1]).contains("stripe"),
+        "the filter stays after enter"
+    );
+    press(&mut screen, &host, KeyCode::Esc);
+    let cleared = drawn(&mut screen);
+    assert!(
+        cleared.contains("OPENAI_API_KEY") && !cleared.contains("/ stripe"),
+        "esc clears it"
+    );
 }
 
 #[test]

@@ -395,7 +395,10 @@ impl Screen {
                 self.search.clear();
                 self.mode = Mode::Browse;
             }
-            KeyCode::Enter | KeyCode::Down | KeyCode::Up => self.mode = Mode::Browse,
+            KeyCode::Enter => self.mode = Mode::Browse,
+            // Moving picks among what's left, and keeps the search open.
+            KeyCode::Down => return self.step(1),
+            KeyCode::Up => return self.step(-1),
             KeyCode::Backspace => {
                 self.search.pop();
             }
