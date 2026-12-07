@@ -21,6 +21,13 @@
   <a href="SECURITY.md">Security</a>
 </p>
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/list-dark.png">
+    <img alt="Keynook's full-screen view for a project called shop: the keys it needs (DATABASE_URL, OPENAI_API_KEY and STRIPE_SECRET_KEY present, filled from STRIPE_SECRET_KEY_TEST, and RESEND_API_KEY missing), then all seven keys with only the last four characters of each value. Sample data" src="docs/assets/screenshots/list-light.png" width="860">
+  </picture>
+</p>
+
 ---
 
 Keynook keeps your API keys in your system's own secret store (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and hands them to one command at a time, after you approve.
@@ -199,6 +206,20 @@ Key names are environment variable names: uppercase letters, digits and undersco
 ## The full-screen view
 
 `keynook` on its own opens a quiet list: the keys the project here needs at the top, with ● for present and ○ for missing, and all your keys below. Values stay hidden; tab shows them all after you approve, and tab again or escape hides them. It takes its colours from your terminal.
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/values-dark.png">
+    <img alt="The same view after tab: every value shown and the header saying values shown. Sample values" src="docs/assets/screenshots/values-light.png" width="860">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/add-dark.png">
+    <img alt="Adding a key: a New key panel with Name and Value fields in the middle, over the dimmed list. Sample data" src="docs/assets/screenshots/add-light.png" width="860">
+  </picture>
+</p>
 
 | Press | To |
 | --- | --- |
