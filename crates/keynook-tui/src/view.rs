@@ -81,10 +81,7 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
 
     let footer = footer(screen, width);
     let body_height = height.saturating_sub(2 + footer.len() + 1);
-    let body = match screen.mode {
-        Mode::Settings { selected } => settings(screen, selected),
-        _ => list(screen, body_height),
-    };
+    let body = list(screen, body_height);
     for line in body.into_iter().take(body_height) {
         lines.push(fit(line, width));
     }
@@ -182,25 +179,26 @@ fn detail(screen: &Screen, key: &keynook_core::KeyName) -> Span {
 }
 
 fn settings(screen: &Screen, selected: usize) -> Vec<Line> {
-    let mut lines = vec![vec![span("   Settings", Tone::Dim)]];
     let rows = screen.settings_rows();
     let width = rows.iter().map(|(label, _)| label.len()).max().unwrap_or(0);
-    for (index, (label, value)) in rows.iter().enumerate() {
-        let chosen = index == selected;
-        lines.push(vec![
-            if chosen {
-                span(" › ", Tone::Accent)
-            } else {
-                span("   ", Tone::Plain)
-            },
-            span(
-                format!("{label:<width$}  "),
-                if chosen { Tone::Strong } else { Tone::Plain },
-            ),
-            span(value.clone(), Tone::Accent),
-        ]);
-    }
-    lines
+    rows.iter()
+        .enumerate()
+        .map(|(index, (label, value))| {
+            let chosen = index == selected;
+            vec![
+                if chosen {
+                    span("› ", Tone::Accent)
+                } else {
+                    span("  ", Tone::Plain)
+                },
+                span(
+                    format!("{label:<width$}   "),
+                    if chosen { Tone::Strong } else { Tone::Plain },
+                ),
+                span(value.clone(), Tone::Accent),
+            ]
+        })
+        .collect()
 }
 
 fn hints(pairs: &[(&str, &str)], width: usize) -> Line {
@@ -235,10 +233,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             span("▏", Tone::Accent),
         ]],
         Mode::Prompt { .. } | Mode::ConfirmDelete(_) => vec![main_hints(tab, width)],
-        Mode::Settings { .. } => vec![hints(
-            &[("↑↓", "move"), ("enter", "change"), ("esc", "back")],
-            width,
-        )],
+        Mode::Settings { .. } => vec![main_hints(tab, width)],
         Mode::Browse if screen.help => vec![
             hints(
                 &[
@@ -334,6 +329,11 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 keys: vec![("enter", "rename"), ("esc", "cancel")],
             },
         }),
+        Mode::Settings { selected } => Some(Panel {
+            title: "Settings".into(),
+            body: settings(screen, *selected),
+            keys: vec![("↑↓", "move"), ("enter", "change"), ("esc", "close")],
+        }),
         Mode::ConfirmDelete(name) => Some(Panel {
             title: format!("Delete {name}"),
             body: vec![vec![span("Its value can't be recovered.", Tone::Dim)]],
@@ -412,7 +412,9 @@ fn with_panel(mut lines: Vec<Line>, panel: Panel, width: usize) -> Vec<Line> {
             piece.tone = Tone::Dim;
         }
     }
-    let inner = 42.min(width.saturating_sub(12)).max(10);
+    // As wide as the widest line needs, from 42 columns up, inside the screen.
+    let widest = panel.body.iter().map(width_of).max().unwrap_or(0);
+    let inner = widest.max(42).min(width.saturating_sub(12)).max(10);
     // A clear margin, so the dimmed list doesn't run into the frame.
     let margin = 2;
     let outer = inner + 6 + margin * 2;

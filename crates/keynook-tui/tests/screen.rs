@@ -205,6 +205,7 @@ fn add_edit_and_delete_open_a_panel_over_the_dimmed_list() {
         ('e', "Edit OPENAI_API_KEY"),
         ('r', "Rename OPENAI_API_KEY"),
         ('d', "Delete OPENAI_API_KEY"),
+        ('s', "Settings"),
     ] {
         press(&mut screen, &host, KeyCode::Char(key));
         let lines = render(&mut screen, 100, 24);
@@ -212,10 +213,19 @@ fn add_edit_and_delete_open_a_panel_over_the_dimmed_list() {
             .iter()
             .find(|l| text(l).contains(title))
             .unwrap_or_else(|| panic!("no {title}"));
-        let column = text(row).find(title).unwrap();
+        assert!(text(row).contains('│'), "{title} sits inside the frame");
+        let top: Vec<char> = lines
+            .iter()
+            .map(text)
+            .find(|l| l.contains('╭'))
+            .unwrap()
+            .chars()
+            .collect();
+        let left = top.iter().position(|&c| c == '╭').unwrap();
+        let right = 100 - 1 - top.iter().position(|&c| c == '╮').unwrap();
         assert!(
-            (30..60).contains(&column),
-            "{title} is centred, at column {column}"
+            left.abs_diff(right) <= 1,
+            "{title}'s panel is centred: {left} and {right}"
         );
         let list_line = lines
             .iter()
