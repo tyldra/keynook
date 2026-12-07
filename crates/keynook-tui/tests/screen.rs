@@ -800,9 +800,19 @@ fn hints_answer_clicks_inside_the_card() {
     let mut screen = Screen::new(&host);
     let lines: Vec<String> = render(&mut screen, 150, 39).iter().map(text).collect();
     let y = lines.iter().position(|l| l.contains("s settings")).unwrap();
-    let x = lines[y][..lines[y].find("s settings").unwrap()].chars().count();
+    let x = lines[y][..lines[y].find("s settings").unwrap()]
+        .chars()
+        .count();
     let footer_hits: Vec<_> = screen.hits.iter().filter(|h| h.y == y).collect();
-    assert!(!footer_hits.is_empty(), "hits on the footer line {y}: {:?}", screen.hits);
+    assert!(
+        !footer_hits.is_empty(),
+        "hits on the footer line {y}: {:?}",
+        screen.hits
+    );
     click(&mut screen, &host, x + 1, y);
-    assert!(matches!(screen.mode, Mode::Settings { .. }), "{:?}", screen.hits);
+    assert!(
+        matches!(screen.mode, Mode::Settings { .. }),
+        "{:?}",
+        screen.hits
+    );
 }
