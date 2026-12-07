@@ -32,6 +32,8 @@ pub enum Row {
     },
     Key(KeyName),
     Blank,
+    /// Where all keys would be when there are none to show.
+    Empty,
 }
 
 impl Row {
@@ -165,7 +167,7 @@ impl Screen {
             .collect();
         rows.push(Row::Heading("All keys".into()));
         if all.is_empty() {
-            rows.push(Row::Blank);
+            rows.push(Row::Empty);
         }
         rows.extend(all);
         self.rows = rows;
