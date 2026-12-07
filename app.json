@@ -1,17 +1,17 @@
 {
-  "serial": 1,
+  "serial": 2,
   "app": "keynook",
   "items": [],
   "flags": {},
   "values": {},
   "release": {
-    "version": "1.0.0",
+    "version": "1.1.0",
     "sha256": {
-      "keynook-1.0.0-macos.tar.gz": "b1b4152d5614cfcec968f84476189b8705adfb641efb42762e617ded29e72ea2",
-      "keynook-1.0.0-linux-x86_64.tar.gz": "472aa5f3a01aa02ab8f4698d20cdb223cddfd464e69a885c1ba0f6e13e0061a3",
-      "keynook-1.0.0-linux-aarch64.tar.gz": "b3ffd4a7275750ade40103ecca65217177932d37ee1836ecdb64e2d4ed3bf42c",
-      "keynook-1.0.0-windows-x86_64.zip": "c3d8543f516b911106a34bb80fb3fd0f7116482185663321f64df4a59246bf55",
-      "keynook-1.0.0-windows-aarch64.zip": "53a2da8f0cb804f5f9a00955e8880a9ec257dea6a43ee0c0ca7901ec4162570c"
+      "keynook-1.1.0-macos.tar.gz": "21cc44cc666ba47192469ce72f6b0597342dd7cc529a965ad244a92021b2abe9",
+      "keynook-1.1.0-linux-x86_64.tar.gz": "ec62f0c2675569f11fe9d7dcf451d9cba5d88b3ed1e8cb4baf96a34c272c9a86",
+      "keynook-1.1.0-linux-aarch64.tar.gz": "068421955f0d580b6ced31ab56392a8646ff8369241fd005240cf929dded768e",
+      "keynook-1.1.0-windows-x86_64.zip": "11101db22921d5019f77b94340c8c04f9164ea34b09b8068bc605e950114ff79",
+      "keynook-1.1.0-windows-aarch64.zip": "b8482787ed008261fa4b765e6a6b17c16934be33800a8ec433914b80bc7d106f"
     }
   }
 }
