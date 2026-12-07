@@ -1,6 +1,7 @@
 //! The project here: what it reads, which keys fill it, and approval for it.
 
 use keynook_core::needs::Source;
+use keynook_core::settings::UNTIL_REVOKED;
 use keynook_core::{Access, KeynookError};
 use serde::Serialize;
 use time::OffsetDateTime;
@@ -83,8 +84,13 @@ impl Status {
         let access = if !settings.approval {
             "approval off".to_owned()
         } else if let Some(until) = until {
-            let minutes = ((until - OffsetDateTime::now_utc()).whole_seconds() + 59) / 60;
-            format!("approved for {minutes} more min")
+            let now = OffsetDateTime::now_utc();
+            if keynook_core::approval::is_until_revoked(until, now) {
+                "approved until you revoke it".to_owned()
+            } else {
+                let minutes = ((until - now).whole_seconds() + 59) / 60;
+                format!("approved for {minutes} more min")
+            }
         } else {
             "asks before the next run".to_owned()
         };
@@ -209,7 +215,8 @@ impl Use {
 /// handing work to an agent.
 #[derive(clap::Args, Debug)]
 pub struct Allow {
-    /// How long: 30m, 2h, 1h30m. The default is the length in settings.
+    /// How long: 30m, 2h, 1h30m, or never to keep it until you revoke it. The default is
+    /// the length in settings.
     #[arg(long = "for", value_name = "DURATION", value_parser = parse_duration)]
     duration: Option<u32>,
 }
@@ -234,9 +241,9 @@ impl Allow {
             }
             Access::Granted(Some(_)) => {
                 terminal::say(&format!(
-                    "{} may read its keys for {}.",
+                    "{} may read its keys {}.",
                     project.name(),
-                    keynook_core::approval::duration_text(minutes)
+                    keynook_core::approval::lasting(minutes)
                 ));
                 Ok(())
             }
@@ -280,7 +287,10 @@ impl Revoke {
 
 /// "30m", "2h", "1h30m" or a plain number of minutes.
 pub fn parse_duration(text: &str) -> Result<u32, String> {
-    let bad = || format!("{text} isn't a length like 30m, 2h or 1h30m");
+    let bad = || format!("{text} isn't a length like 30m, 2h, 1h30m or never");
+    if matches!(text, "never" | "forever") {
+        return Ok(UNTIL_REVOKED);
+    }
     if let Ok(minutes) = text.parse::<u32>() {
         return (1..=1440)
             .contains(&minutes)
@@ -318,6 +328,7 @@ mod tests {
         assert_eq!(parse_duration("2h"), Ok(120));
         assert_eq!(parse_duration("1h30m"), Ok(90));
         assert_eq!(parse_duration("45"), Ok(45));
+        assert_eq!(parse_duration("never"), Ok(UNTIL_REVOKED));
         assert!(parse_duration("2d").is_err());
         assert!(parse_duration("0").is_err());
         assert!(parse_duration("25h").is_err());

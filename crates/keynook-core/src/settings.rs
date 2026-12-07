@@ -32,14 +32,19 @@ impl Default for Settings {
     }
 }
 
+/// An approval length meaning it lasts until the person revokes it: each project asks once.
+pub const UNTIL_REVOKED: u32 = 0;
+
 /// The lengths Settings offers for one approval, in minutes.
-pub const GRANT_CHOICES: [u32; 5] = [5, 15, 60, 240, 480];
+pub const GRANT_CHOICES: [u32; 6] = [5, 15, 60, 240, 480, UNTIL_REVOKED];
 pub const CLIPBOARD_CHOICES: [u32; 4] = [15, 30, 45, 90];
 
 impl Settings {
     /// Keeps hand-edited values sensible.
     fn clamped(mut self) -> Self {
-        self.grant_minutes = self.grant_minutes.clamp(1, 24 * 60);
+        if self.grant_minutes != UNTIL_REVOKED {
+            self.grant_minutes = self.grant_minutes.clamp(1, 24 * 60);
+        }
         self.clipboard_seconds = self.clipboard_seconds.clamp(5, 600);
         self
     }
@@ -84,10 +89,10 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let file = SettingsFile::new(folder.path());
         assert_eq!(file.load(), Settings::default());
-        std::fs::write(&file.file, r#"{"approval": false, "grantMinutes": 0}"#).unwrap();
+        std::fs::write(&file.file, r#"{"approval": false, "grantMinutes": 5000}"#).unwrap();
         let loaded = file.load();
         assert!(!loaded.approval);
-        assert_eq!(loaded.grant_minutes, 1);
+        assert_eq!(loaded.grant_minutes, 24 * 60);
         assert_eq!(loaded.clipboard_seconds, 45);
         file.save(&loaded).unwrap();
         assert_eq!(file.load(), loaded);

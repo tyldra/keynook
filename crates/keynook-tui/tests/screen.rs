@@ -504,3 +504,24 @@ fn the_footer_keeps_more_and_quit_on_a_narrow_terminal() {
         assert!(footer.chars().count() <= width, "{width}: {footer}");
     }
 }
+
+#[test]
+fn approvals_until_revoked_need_the_person() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('s'));
+    press(&mut screen, &host, KeyCode::Down);
+    // 15 minutes, then 1, 4 and 8 hours, then until revoked.
+    for _ in 0..3 {
+        press(&mut screen, &host, KeyCode::Right);
+    }
+    assert_eq!(host.asked.get(), 0, "a fixed length asks nothing");
+    press(&mut screen, &host, KeyCode::Right);
+    assert_eq!(host.asked.get(), 1);
+    assert_eq!(
+        host.keynook.settings().grant_minutes,
+        keynook_core::settings::UNTIL_REVOKED
+    );
+    assert!(drawn(&mut screen).contains("until revoked"));
+}

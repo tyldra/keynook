@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use keynook_core::approval::duration_text;
 use keynook_core::project::Project;
-use keynook_core::settings::{CLIPBOARD_CHOICES, GRANT_CHOICES, Settings};
+use keynook_core::settings::{CLIPBOARD_CHOICES, GRANT_CHOICES, Settings, UNTIL_REVOKED};
 use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
 use time::OffsetDateTime;
 
@@ -632,7 +632,15 @@ impl Screen {
                         settings.approval = !settings.approval;
                     }
                     1 => {
-                        settings.grant_minutes = cycle(&GRANT_CHOICES, settings.grant_minutes, back)
+                        let minutes = cycle(&GRANT_CHOICES, settings.grant_minutes, back);
+                        if minutes == UNTIL_REVOKED
+                            && let Err(error) =
+                                host.confirm_person("keep each approval until you revoke it")
+                        {
+                            self.fail(error);
+                            return;
+                        }
+                        settings.grant_minutes = minutes;
                     }
                     2 => {
                         if settings.mask
@@ -696,6 +704,9 @@ fn access_text(keynook: &Keynook, project: Option<&Project>, settings: &Settings
     };
     let now = OffsetDateTime::now_utc();
     match keynook.grants().active(&project.id, now) {
+        Some(until) if keynook_core::approval::is_until_revoked(until, now) => {
+            "approved until revoked".into()
+        }
         Some(until) => format!(
             "approved · {} min left",
             ((until - now).whole_seconds() + 59) / 60

@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 
 use crate::approval::{Approval, Approver, Request};
 use crate::error::{KeynookError, Result};
@@ -253,7 +253,7 @@ impl Keynook {
         };
         match self.approver.approve(&request) {
             Approval::Approved => {
-                let until = now + Duration::minutes(i64::from(minutes));
+                let until = crate::approval::grant_end(now, minutes);
                 // A grant that couldn't be saved still lets this command run; the next one asks again.
                 let _ = self.grants().grant(&plan.project.id, until, now);
                 Access::Granted(Some(until))
@@ -323,6 +323,7 @@ mod tests {
     use super::*;
     use crate::approval::FixedApprover;
     use crate::store::MemoryStore;
+    use time::Duration;
 
     fn keynook(home: &std::path::Path, store: MemoryStore, approval: Approval) -> Keynook {
         Keynook {
@@ -382,6 +383,41 @@ mod tests {
             Access::Granted(Some(until))
         );
         assert_eq!(refusing.access(&plan, None, until), Access::Denied);
+    }
+
+    #[test]
+    fn an_approval_until_revoked_answers_until_revoked() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("app");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join(".env.example"), "A_KEY=\n").unwrap();
+        let k = keynook(
+            home.path(),
+            MemoryStore::with(&[("A_KEY", "value-12345")]),
+            Approval::Approved,
+        );
+        let mut settings = k.settings();
+        settings.grant_minutes = crate::settings::UNTIL_REVOKED;
+        k.settings_file().save(&settings).unwrap();
+        let plan = k.plan(&Project::find(&root)).unwrap();
+        assert!(matches!(
+            k.access(&plan, None, now()),
+            Access::Granted(Some(_))
+        ));
+        let refusing = Keynook {
+            approver: Arc::new(FixedApprover(Approval::Denied)),
+            ..k
+        };
+        let years_later = now() + Duration::days(10 * 365);
+        assert!(
+            matches!(
+                refusing.access(&plan, None, years_later),
+                Access::Granted(Some(_))
+            ),
+            "years later it still doesn't ask"
+        );
+        refusing.grants().revoke(None, years_later).unwrap();
+        assert_eq!(refusing.access(&plan, None, years_later), Access::Denied);
     }
 
     #[test]
