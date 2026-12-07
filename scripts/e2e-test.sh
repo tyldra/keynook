@@ -224,6 +224,20 @@ mkdir -p "$agents/.claude" "$agents/.codex"
 HOME="$agents" USERPROFILE="$agents" kn setup >/dev/null 2>&1 || fail "setup: $(HOME="$agents" kn setup 2>&1)"
 [ -f "$agents/.claude/skills/keynook/SKILL.md" ] || fail "setup wrote no skill for Claude Code"
 ok "setup writes the skill for an installed agent"
+
+if [ "$system" != windows ]; then
+  # The Keychain is found through the home folder; the stand-in one links to the real one.
+  if [ "$system" = macos ] && [ ! -e "$agents/Library/Keychains" ]; then
+    mkdir -p "$agents/Library"
+    ln -s "$HOME/Library/Keychains" "$agents/Library/Keychains"
+  fi
+  : >"$agents/.zshrc"
+  HOME="$agents" SHELL=/bin/zsh kn share E2E_RENAMED >/dev/null 2>&1 || fail "share: $(HOME="$agents" SHELL=/bin/zsh kn share E2E_RENAMED 2>&1)"
+  expect_has "share adds the block to the startup file" "$(cat "$agents/.zshrc")" "keynook shared keys"
+  expect_has "a new shell gets a shared key" "$(HOME="$agents" kn __shared zsh)" "export E2E_RENAMED="
+  HOME="$agents" SHELL=/bin/zsh kn unshare E2E_RENAMED >/dev/null 2>&1 || fail "unshare"
+  expect_lacks "unsharing the last key removes the block" "$(cat "$agents/.zshrc")" "keynook shared keys"
+fi
 [ ! -e "$agents/.cursor" ] || fail "setup made a folder for an agent that isn't installed"
 ok "setup makes nothing for agents that aren't installed"
 

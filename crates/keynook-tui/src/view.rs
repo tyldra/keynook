@@ -76,6 +76,14 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     if screen.revealed.is_some() {
         header.push(span("  ◆ values shown", Tone::Warn));
     }
+    match screen.shared.len() {
+        0 => {}
+        1 => header.push(span("  ◆ 1 key shared everywhere", Tone::Accent)),
+        n => header.push(span(
+            format!("  ◆ {n} keys shared everywhere"),
+            Tone::Accent,
+        )),
+    }
     lines.push(fit(header, width));
     let search = search_line(screen);
     let searching = !search.is_empty();
@@ -161,6 +169,9 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
                     if key != name {
                         line.push(span(format!("  from {key}"), Tone::Dim));
                     }
+                    if screen.shared.contains(key) {
+                        line.push(span("  ◆ shared", Tone::Accent));
+                    }
                 } else if key != name {
                     line.push(span(format!("{key} missing · enter to add"), Tone::Warn));
                 } else {
@@ -168,13 +179,19 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
                 }
                 line
             }
-            Row::Key(key) => vec![
-                marker,
-                span("  ", Tone::Plain),
-                span(format!("{:<name_width$}", key.as_str()), name_tone),
-                span("  ", Tone::Plain),
-                detail(screen, key),
-            ],
+            Row::Key(key) => {
+                let mut line = vec![
+                    marker,
+                    span("  ", Tone::Plain),
+                    span(format!("{:<name_width$}", key.as_str()), name_tone),
+                    span("  ", Tone::Plain),
+                    detail(screen, key),
+                ];
+                if screen.shared.contains(key) {
+                    line.push(span("  ◆ shared", Tone::Accent));
+                }
+                line
+            }
         };
         lines.push(line);
     }
@@ -290,13 +307,24 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             if *error { Tone::Error } else { Tone::Good },
         )]];
     }
+    // w says what it would do to the selected key, so the footer shows its state too.
+    let share = if screen
+        .selected_key()
+        .is_some_and(|key| screen.shared.contains(key))
+    {
+        "unshare"
+    } else {
+        "share"
+    };
     match &screen.mode {
         Mode::Search => vec![hints(
             &[("↑↓", "move"), ("enter", "done"), ("esc", "clear")],
             width,
         )],
-        Mode::Prompt { .. } | Mode::ConfirmDelete(_) => vec![main_hints(tab, width)],
-        Mode::Settings { .. } | Mode::Welcome { .. } => vec![main_hints(tab, width)],
+        Mode::Prompt { .. } | Mode::ConfirmDelete(_) | Mode::ConfirmShare { .. } => {
+            vec![main_hints(tab, share, width)]
+        }
+        Mode::Settings { .. } | Mode::Welcome { .. } => vec![main_hints(tab, share, width)],
         Mode::Browse if screen.help => vec![
             hints(
                 &[
@@ -305,6 +333,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
                     ("e", "edit"),
                     ("r", "rename"),
                     ("d", "delete"),
+                    ("w", share),
                 ],
                 width,
             ),
@@ -319,25 +348,28 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
                 width,
             ),
         ],
-        Mode::Browse => vec![main_hints(tab, width)],
+        Mode::Browse => vec![main_hints(tab, share, width)],
     }
 }
 
-fn main_hints(tab: &str, width: usize) -> Line {
-    hints(
-        &[
-            ("tab", tab),
-            ("a", "add"),
-            ("enter", "copy"),
-            ("e", "edit"),
-            ("d", "delete"),
-            ("/", "search"),
-            ("s", "settings"),
-            ("?", "more"),
-            ("q", "quit"),
-        ],
-        width,
-    )
+fn main_hints(tab: &str, share: &str, width: usize) -> Line {
+    let first = [
+        ("tab", tab),
+        ("a", "add"),
+        ("enter", "copy"),
+        ("e", "edit"),
+        ("d", "delete"),
+        ("w", share),
+        ("/", "search"),
+        ("s", "settings"),
+    ];
+    // `? more` and `q quit` always show; on a narrow terminal the ones before them go,
+    // and `?` lists them.
+    let last = [("?", "more"), ("q", "quit")];
+    let room = width.saturating_sub(width_of(&hints(&last, usize::MAX)) - 1);
+    let mut line = hints(&first, room);
+    line.extend(hints(&last, usize::MAX).into_iter().skip(1));
+    line
 }
 
 /// What a panel says: its title, its lines, and the keys at its foot.
@@ -370,15 +402,35 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 ],
                 keys: vec![("enter", "next"), ("esc", "cancel")],
             },
-            Prompt::Value { name, new: true } => Panel {
+            Prompt::Value {
+                name,
+                new: true,
+                share,
+            } => Panel {
                 title: "New key".into(),
                 body: vec![
                     field("Name", vec![span(name.to_string(), Tone::Plain)]),
                     field("Value", typing("•".repeat(text.chars().count()))),
+                    field(
+                        "Share",
+                        if *share {
+                            vec![
+                                span("◆ yes", Tone::Accent),
+                                span("  every new terminal and app gets it", Tone::Dim),
+                            ]
+                        } else {
+                            vec![
+                                span("no", Tone::Plain),
+                                span("  only through keynook run", Tone::Dim),
+                            ]
+                        },
+                    ),
                 ],
-                keys: vec![("enter", "save"), ("esc", "cancel")],
+                keys: vec![("enter", "save"), ("tab", "share"), ("esc", "cancel")],
             },
-            Prompt::Value { name, new: false } => Panel {
+            Prompt::Value {
+                name, new: false, ..
+            } => Panel {
                 title: format!("Edit {name}"),
                 body: vec![
                     field("Value", typing("•".repeat(text.chars().count()))),
@@ -401,6 +453,28 @@ fn panel(screen: &Screen) -> Option<Panel> {
             title: "Welcome to Keynook".into(),
             body: welcome(screen, *selected),
             keys: vec![("↑↓", "move"), ("enter", "choose"), ("esc", "close")],
+        }),
+        Mode::ConfirmShare { name, share: true } => Some(Panel {
+            title: format!("Share {name} everywhere"),
+            body: vec![
+                vec![span(
+                    "Every new terminal and app you open gets it,",
+                    Tone::Dim,
+                )],
+                vec![span(
+                    "coding agents included. You approve first.",
+                    Tone::Dim,
+                )],
+            ],
+            keys: vec![("y", "share"), ("esc", "cancel")],
+        }),
+        Mode::ConfirmShare { name, share: false } => Some(Panel {
+            title: format!("Stop sharing {name}"),
+            body: vec![vec![span(
+                "New terminals and apps won't get it.",
+                Tone::Dim,
+            )]],
+            keys: vec![("y", "stop sharing"), ("esc", "keep")],
         }),
         Mode::ConfirmDelete(name) => Some(Panel {
             title: format!("Delete {name}"),

@@ -18,6 +18,9 @@ pub struct Add {
     name: String,
     #[command(flatten)]
     input: ValueInput,
+    /// Also share it with every new terminal and app (asks you first), as keynook share does.
+    #[arg(long)]
+    share: bool,
 }
 
 impl Add {
@@ -34,6 +37,13 @@ impl Add {
         let value = self.input.read(&name)?;
         context.keynook.add(&name, &value, false)?;
         terminal::say(&format!("Added {name}."));
+        if self.share {
+            let applied = crate::share::share(&context, &name)?;
+            terminal::say(&format!(
+                "Shared {name}. New terminals and apps you open get it; ones already open don't."
+            ));
+            return crate::share::report(&applied);
+        }
         Ok(())
     }
 }
@@ -68,8 +78,12 @@ impl Rename {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let (old, new) = (key_name(&self.old)?, key_name(&self.new)?);
+        let was_shared = context.keynook.shared_keys().load().contains(&old);
         context.keynook.rename(&old, &new)?;
         terminal::say(&format!("Renamed {old} to {new}."));
+        if was_shared {
+            crate::share::sync(&context, std::slice::from_ref(&old));
+        }
         Ok(())
     }
 }
@@ -97,8 +111,12 @@ impl Remove {
                 return Err(Failure::Exit(1));
             }
         }
+        let was_shared = context.keynook.shared_keys().load().contains(&name);
         if context.keynook.remove(&name)? {
             terminal::say(&format!("Deleted {name}."));
+            if was_shared {
+                crate::share::sync(&context, std::slice::from_ref(&name));
+            }
             Ok(())
         } else {
             Err(KeynookError::new(format!("There's no {name}.")).into())

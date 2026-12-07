@@ -56,8 +56,11 @@ A new version cleans up after older ones by itself. Keynook keeps the version th
 | Your keys | Login Keychain items named `keynook.NAME` | Secret Service items for `keynook.NAME` | Credential Manager entries named `keynook.NAME` |
 | Projects, approvals, settings, update state, the install script's receipt and cached messages | `~/.config/keynook/` | `~/.config/keynook/` | `%APPDATA%\keynook\` |
 | The agent skill | `SKILL.md` in the skills folder of each agent you have, or in `~/.agents/skills/keynook/` with links | The same | The same, with copies instead of links |
+| While a key is shared | A `# >>> keynook shared keys >>>` block in `~/.zshrc` (or `~/.bash_profile`, or `~/.config/fish/conf.d/keynook.fish`), `~/Library/LaunchAgents/keynook.shared.plist`, and the shared keys in the login session | The block in `~/.zshrc`, `~/.bashrc` or `~/.config/fish/conf.d/keynook.fish`, `~/.config/autostart/keynook-shared.desktop`, and the shared keys in the systemd user session | The block in your PowerShell profile |
 | The program | `brew uninstall keynook` for a Homebrew install, or the `keynook` file you installed | `brew`, `apt-get`, `dnf`, `apk` or `pacman` for those installs, or the `keynook` file you installed | `scoop uninstall` for a Scoop install, once `keynook` has ended; or the `keynook.exe` you installed, with its folder and its `Path` entry when nothing else is in it |
 | Where the package manager got it | The `tyldra/tools` tap, when nothing else installed comes from it | The tap, or Tyldra's repository (its entry, signing key and downloaded lists), when no other Tyldra package is installed | The Scoop bucket, when nothing else installed comes from it |
+
+Sharing a key (`keynook share NAME`) adds the block and the login item; unsharing the last shared key removes them. The block asks `keynook` for the shared keys each time a terminal starts, so no value is written to the file. The login item gives them to apps at each login, and Keynook gives them to the login session at once when you share a key; apps already open keep what they had.
 
 `keynook env-file` also makes a named pipe at a project's `.env` while it runs, and a `/.env` line in that project's `.git/info/exclude`; the pipe goes when it stops.
 
@@ -70,7 +73,7 @@ Your projects' files stay as they are.
 Keynook keeps keys out of your projects, dotfiles, shell history, logs and agent transcripts:
 
 - Projects need no file of their own, so a key can't be committed through Keynook. `keynook scan` moves keys already in plain text into the store.
-- A program gets keys only through `keynook run` (or `env-file`), only the ones its project needs, and only while the project is approved.
+- A program gets keys only through `keynook run` (or `env-file`), only the ones its project needs, and only while the project is approved. The exception is a key you share with `keynook share`: every new terminal and app gets it, coding agents included, and nothing masks it.
 - What that program prints is masked: a value of eight characters or more shows as `<NAME>`.
 - Values never appear in Keynook's own output or errors, and `status --json` and `list --json` hold names only.
 - A copied value is marked to stay out of clipboard history: by the [nspasteboard.org](http://nspasteboard.org) markers on macOS, which clipboard managers that honour them skip, the password-manager hint on Linux, and on Windows out of clipboard history and cloud sync. It is cleared after 45 seconds, or the time chosen in settings.

@@ -44,6 +44,18 @@ impl Host for TestHost {
     fn set_up_agents(&self) -> Result<String, KeynookError> {
         Ok("done for Claude Code".into())
     }
+    fn share(&self, name: &KeyName, on: bool) -> Result<String, KeynookError> {
+        self.confirm_person("share")?;
+        let file = self.keynook.shared_keys();
+        let mut keys = file.load();
+        if on {
+            keys.insert(name.clone());
+        } else {
+            keys.remove(name);
+        }
+        file.save(&keys)?;
+        Ok(format!("shared: {on}"))
+    }
 }
 
 fn host(home: &Path, yes: bool) -> TestHost {
@@ -418,4 +430,102 @@ fn the_first_open_greets_in_the_centred_panel_once() {
     // Opening again goes straight to the list.
     let again = Screen::new(&host);
     assert_eq!(again.mode, Mode::Browse);
+}
+
+#[test]
+fn w_shares_the_selected_key_after_a_panel_and_again_stops() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "STRIPE_KEY");
+    assert!(
+        drawn(&mut screen).contains("w share"),
+        "the footer offers w"
+    );
+    press(&mut screen, &host, KeyCode::Char('w'));
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("Share STRIPE_KEY everywhere"), "{shown}");
+    assert!(shown.contains("coding agents included"), "{shown}");
+    press(&mut screen, &host, KeyCode::Esc);
+    assert!(
+        host.keynook.shared_keys().load().is_empty(),
+        "escape shares nothing"
+    );
+    press(&mut screen, &host, KeyCode::Char('w'));
+    press(&mut screen, &host, KeyCode::Char('y'));
+    assert_eq!(host.asked.get(), 1, "sharing asks the person");
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("◆ shared"), "{shown}");
+    assert!(shown.contains("◆ 1 key shared everywhere"), "{shown}");
+    press(&mut screen, &host, KeyCode::Char('w'));
+    press(&mut screen, &host, KeyCode::Esc);
+    let shown = drawn(&mut screen);
+    assert!(
+        shown.contains("w unshare"),
+        "the footer says what w does now: {shown}"
+    );
+    press(&mut screen, &host, KeyCode::Char('w'));
+    assert!(drawn(&mut screen).contains("Stop sharing STRIPE_KEY"));
+    press(&mut screen, &host, KeyCode::Char('y'));
+    let shown = drawn(&mut screen);
+    assert!(!shown.contains("◆ shared"), "{shown}");
+    assert!(!shown.contains("shared everywhere"), "{shown}");
+}
+
+#[test]
+fn deleting_or_renaming_a_shared_key_keeps_the_list_true() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let shared = host.keynook.shared_keys();
+    let stripe = KeyName::new("STRIPE_KEY").unwrap();
+    shared.save(&[stripe.clone()].into()).unwrap();
+    let renamed = KeyName::new("STRIPE_TEST_KEY").unwrap();
+    host.keynook.rename(&stripe, &renamed).unwrap();
+    assert_eq!(shared.load(), [renamed.clone()].into());
+    host.keynook.remove(&renamed).unwrap();
+    assert!(shared.load().is_empty());
+}
+
+#[test]
+fn the_footer_keeps_more_and_quit_on_a_narrow_terminal() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    for width in [60, 80, 100] {
+        let lines = render(&mut screen, width, 20);
+        let footer = text(lines.last().unwrap());
+        assert!(
+            footer.trim_end().ends_with("? more  q quit"),
+            "{width}: {footer}"
+        );
+        if width >= 80 {
+            assert!(footer.contains("w share"), "{width}: {footer}");
+        }
+        assert!(footer.chars().count() <= width, "{width}: {footer}");
+    }
+}
+
+#[test]
+fn a_new_key_can_be_shared_as_it_is_saved() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('a'));
+    for c in "NEW_KEY".chars() {
+        press(&mut screen, &host, KeyCode::Char(c));
+    }
+    press(&mut screen, &host, KeyCode::Enter);
+    for c in "value-123456".chars() {
+        press(&mut screen, &host, KeyCode::Char(c));
+    }
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("Share  no"), "{shown}");
+    assert!(shown.contains("tab share"), "{shown}");
+    press(&mut screen, &host, KeyCode::Tab);
+    assert!(drawn(&mut screen).contains("Share  ◆ yes"));
+    press(&mut screen, &host, KeyCode::Enter);
+    let name = KeyName::new("NEW_KEY").unwrap();
+    assert!(host.keynook.value(&name).unwrap().is_some());
+    assert!(host.keynook.shared_keys().load().contains(&name));
+    assert_eq!(host.asked.get(), 1, "sharing asks the person");
 }

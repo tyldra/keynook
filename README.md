@@ -206,6 +206,27 @@ If the project already has a `.env` with the real values, `keynook scan` moves t
 
 [How Keynook works](docs/how-it-works.md) has the details for each system, everything Keynook adds (which `keynook uninstall` removes) and what it protects against and what it doesn't.
 
+## Keys for every program
+
+By default a key reaches a program only through `keynook run`, which asks first and hides the value in the output. Sharing a key gives it to every program instead, the way an `export` line in `~/.zshrc` would, without writing the value into that file.
+
+```sh
+keynook share OPENAI_API_KEY          # asks with Touch ID first
+keynook add GEMINI_API_KEY --share    # add a key and share it at once
+keynook share                         # lists the shared keys (--json for scripts)
+keynook unshare OPENAI_API_KEY
+```
+
+In the full-screen view, press `w` on a key to share or unshare it, or press `tab` in the New key panel to share a key as you add it. Shared keys show ◆ shared, and the header counts them.
+
+A shared key goes to every new terminal, and every app you open from then on, with no `keynook run`. Terminals and apps already open keep what they had until you reopen them.
+
+**Share a key when** every tool needs it wherever you are, and you'd otherwise put it in your shell's startup file: an AI tool's key you use from any folder, say, or a token for a command-line tool.
+
+**Keep a key unshared when** it belongs to one project (a database password, a payment provider's key), when it can spend money or change things you care about, or when you run code you don't trust, such as a new package's install script. Any program can read a shared key, coding agents included: `echo $OPENAI_API_KEY` prints it, and nothing hides it in their output.
+
+Sharing the first key adds a marked `# >>> keynook shared keys >>>` block to your shell's startup file, which asks Keynook for the shared keys each time a terminal starts, and a login item that gives them to apps. Unsharing the last key removes both, and so does `keynook uninstall`.
+
 ## Coding agents
 
 Agents use the same commands you do, with no server to configure. `keynook setup` writes a short skill that tells them how:
@@ -233,6 +254,8 @@ An agent can't approve itself: approving, turning approval off, showing values a
 | `keynook list` | Your keys. In a terminal each has a hint, its last four characters and length; in a pipe, names only. `--json` for scripts |
 | `keynook copy NAME` | Copy a value to the clipboard, which clears after 45 seconds. Only in a terminal, after approval |
 | `keynook get NAME` | Print a value. Only in a terminal, after approval |
+| `keynook share NAME` | Give a key to every new terminal and app, after you approve. Alone, lists the shared keys; `--json` for scripts |
+| `keynook unshare NAME` | Stop giving a key to every terminal and app |
 | `keynook need NAME` | Add a name the project here reads; `--remove` takes it out |
 | `keynook use NAME KEY` | Fill a name in the project here from another key |
 | `keynook allow` | Approve the project here for a while. `--for 2h` |
@@ -271,6 +294,7 @@ Key names are environment variable names: uppercase letters, digits and undersco
 | enter, or `c` | Copy the selected value; the clipboard clears itself. On a missing key, add its value |
 | tab | Show or hide every value |
 | `a`, `e`, `r`, `d` | Add a key, give it a new value, rename it, delete it (asks first) |
+| `w` | Share the selected key with every terminal and app, or stop sharing it |
 | `/` | Search |
 | `s` | Settings |
 | `?` | Every key it takes |
