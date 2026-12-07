@@ -132,13 +132,18 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
         let name_tone = if selected { Tone::Strong } else { Tone::Plain };
         let line = match row {
             Row::Heading(title) => vec![span(format!("   {title}"), Tone::Dim)],
-            Row::Blank if screen.rows.len() <= 2 && !screen.search.is_empty() => {
+            Row::Blank => Vec::new(),
+            Row::Empty if screen.search.is_empty() => vec![
+                span("   No keys yet. Press ", Tone::Dim),
+                span("a", Tone::Plain),
+                span(" to add one, or run ", Tone::Dim),
+                span("keynook scan", Tone::Plain),
+                span(" to bring yours in.", Tone::Dim),
+            ],
+            Row::Empty if screen.rows.len() <= 2 => {
                 vec![span("   Nothing matches.", Tone::Dim)]
             }
-            Row::Blank if screen.rows.len() <= 2 => {
-                vec![span("   No keys yet. Press a to add one.", Tone::Dim)]
-            }
-            Row::Blank => Vec::new(),
+            Row::Empty => Vec::new(),
             Row::Need { name, key, present } => {
                 let (symbol, tone) = if *present {
                     ("● ", Tone::Good)

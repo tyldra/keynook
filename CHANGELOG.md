@@ -27,6 +27,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Changed
+
+- **Getting started says what to do.** With no keys yet, the full-screen view says to press `a` or run `keynook scan`, also in a project that already lists the keys it needs, and `keynook setup` ends with the same next step. ([#PR](https://github.com/tyldra/keynook/pull/PR))
+
 ## [1.0.0] - 2026-12-06
 
 **Keynook is rebuilt around projects and coding agents: it hands a project's keys to one command at a time, after you approve with Touch ID, Windows Hello or your password, and keeps nothing in the project.**

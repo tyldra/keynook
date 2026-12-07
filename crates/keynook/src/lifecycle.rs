@@ -90,6 +90,11 @@ impl Setup {
                 }
             }
         }
+        if context.keynook.keys()?.is_empty() {
+            terminal::say(
+                "Next: add a key with keynook add NAME, or bring in the ones in .env files with keynook scan.",
+            );
+        }
         Ok(())
     }
 }
