@@ -5,10 +5,12 @@ use std::io::{Write, stdout};
 use std::time::Duration;
 
 use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event, KeyEventKind};
-use crossterm::style::{Attribute, Color, Print, SetAttribute, SetForegroundColor};
+use crossterm::style::{
+    Attribute, Color, Print, SetAttribute, SetBackgroundColor, SetForegroundColor,
+};
 use crossterm::{cursor, execute, queue, terminal};
 
-use crate::screen::{Host, Screen};
+use crate::screen::{Host, Screen, Target};
 use crate::view::{Tone, render};
 
 /// Restores the terminal when dropped, panics included.
@@ -65,13 +67,28 @@ pub fn run(host: &dyn Host) -> std::io::Result<()> {
 fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::io::Result<()> {
     let mut out = stdout();
     queue!(out, cursor::MoveTo(0, 0))?;
-    for (row, line) in render(screen, width, height).iter().enumerate() {
+    let lines = render(screen, width, height);
+    // The selected row gets a soft bar across the screen, so moving with the arrows or the
+    // wheel shows at a glance; the › marker still carries it without colour.
+    let bar = screen
+        .hits
+        .iter()
+        .find(|hit| hit.target == Target::Row(screen.selected))
+        .map(|hit| hit.y)
+        .filter(|_| colour);
+    for (row, line) in lines.iter().enumerate() {
+        let selected = bar == Some(row);
         queue!(
             out,
             cursor::MoveTo(0, row as u16),
             terminal::Clear(terminal::ClearType::CurrentLine)
         )?;
+        let mut used = 0;
         for piece in line {
+            used += piece.text.chars().count();
+            if selected {
+                queue!(out, SetBackgroundColor(Color::DarkGrey))?;
+            }
             if colour {
                 match piece.tone {
                     Tone::Plain => {}
@@ -86,6 +103,14 @@ fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::
                 queue!(out, SetAttribute(Attribute::Bold))?;
             }
             queue!(out, Print(&piece.text), SetAttribute(Attribute::Reset))?;
+        }
+        if selected {
+            queue!(
+                out,
+                SetBackgroundColor(Color::DarkGrey),
+                Print(" ".repeat(width.saturating_sub(used))),
+                SetAttribute(Attribute::Reset)
+            )?;
         }
     }
     out.flush()
