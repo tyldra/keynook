@@ -357,7 +357,12 @@ fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
                 ));
             }
         }
-        Err(error) => problems.push(error.message),
+        // Without a store (a container, a server) Keynook couldn't have stored a key there,
+        // as 0.x also assumed. Said, so a locked keyring isn't passed over in silence.
+        Err(error) => terminal::warn(&format!(
+            "{} Any keys left in it stay; delete items named {}.NAME there.",
+            error.message, context.environment.service_prefix
+        )),
     }
     let folder = &context.environment.config_directory;
     let installation = updates::installation(context);
