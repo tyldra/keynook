@@ -131,6 +131,18 @@ pub enum Outcome {
     NoAgents,
 }
 
+/// How the installed skill compares with this version's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum State {
+    /// Never set up, or removed since.
+    Missing,
+    Current,
+    /// Written by an older version.
+    Outdated,
+    /// A keynook skill someone else wrote, which Keynook leaves alone.
+    Theirs,
+}
+
 pub struct Installer {
     pub home: PathBuf,
     pub record_file: PathBuf,
@@ -247,6 +259,38 @@ impl Installer {
         record.links.dedup();
         self.save(&record)?;
         Ok(outcomes)
+    }
+
+    /// Whether the skill `install` recorded is this version's.
+    pub fn state(&self) -> State {
+        let Some(folder) = self.record().skill else {
+            return State::Missing;
+        };
+        match std::fs::read_to_string(folder.join("SKILL.md")) {
+            Err(_) => State::Missing,
+            Ok(text) if text == SKILL => State::Current,
+            Ok(text) if text.contains(MARK) => State::Outdated,
+            Ok(_) => State::Theirs,
+        }
+    }
+
+    /// Brings what an older version wrote up to this version's skill: the skill and, on
+    /// Windows, its copies. Sets nothing up for agents that don't have it yet; that is
+    /// `install`'s job. Says whether anything changed.
+    pub fn refresh(&self) -> Result<bool> {
+        let record = self.record();
+        let mut changed = false;
+        for folder in record.skill.iter().chain(&record.links) {
+            // A link on macOS and Linux reads the skill it points at, refreshed already.
+            if let Ok(text) = std::fs::read_to_string(folder.join("SKILL.md"))
+                && text != SKILL
+                && text.contains(MARK)
+            {
+                write_skill(folder)?;
+                changed = true;
+            }
+        }
+        Ok(changed)
     }
 
     /// Removes what `install` recorded, and only that. Returns the paths removed.
@@ -387,6 +431,38 @@ mod tests {
             primary
         );
         assert!(!home.path().join(".agents").exists());
+    }
+
+    #[test]
+    fn an_older_skill_is_refreshed_and_one_they_wrote_is_not() {
+        let home = tempfile::tempdir().unwrap();
+        let installer = installer(home.path());
+        assert_eq!(installer.state(), State::Missing);
+        assert!(
+            !installer.refresh().unwrap(),
+            "nothing set up, nothing written"
+        );
+        assert!(!home.path().join(".claude").exists());
+        for folder in [".agents/skills", ".claude"] {
+            std::fs::create_dir_all(home.path().join(folder)).unwrap();
+        }
+        installer.install().unwrap();
+        assert_eq!(installer.state(), State::Current);
+        let skill = home.path().join(".agents/skills/keynook/SKILL.md");
+        std::fs::write(
+            &skill,
+            "<!-- written by keynook 1.0 -->
+old",
+        )
+        .unwrap();
+        assert_eq!(installer.state(), State::Outdated);
+        assert!(installer.refresh().unwrap());
+        assert_eq!(std::fs::read_to_string(&skill).unwrap(), SKILL);
+        assert!(!installer.refresh().unwrap(), "already current");
+        std::fs::write(&skill, "mine").unwrap();
+        assert_eq!(installer.state(), State::Theirs);
+        assert!(!installer.refresh().unwrap());
+        assert_eq!(std::fs::read_to_string(&skill).unwrap(), "mine");
     }
 
     #[test]

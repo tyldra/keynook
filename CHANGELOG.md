@@ -29,7 +29,8 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Changed
 
-- **The coding-agent skill knows more of Keynook.** It tells agents to serve a tool's `.env` with `keynook env-file` instead of writing one, never to print a shared key, to list key names with `keynook list --json`, and to run `keynook doctor` when something doesn't work. Run `keynook setup` to update the skill your agents have. ([#127](https://github.com/tyldra/keynook/pull/127))
+- **Updates keep your coding agents' skill current.** After each update, Keynook brings the agent skill it wrote, and its block in your shell's startup file, up to the new version, so agents learn new commands without `keynook setup`. `keynook doctor` says when the skill is from an older version. ([#128](https://github.com/tyldra/keynook/pull/128))
+- **The coding-agent skill knows more of Keynook.** It tells agents to serve a tool's `.env` with `keynook env-file` instead of writing one, never to print a shared key, to list key names with `keynook list --json`, and to run `keynook doctor` when something doesn't work. ([#127](https://github.com/tyldra/keynook/pull/127))
 
 ## [1.1.1] - 2026-12-08
 

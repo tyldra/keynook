@@ -212,9 +212,11 @@ Agents use the same commands you do, with no server to configure. `keynook setup
 - run programs with `keynook run -- <command>`, never by reading a key;
 - check what a project needs with `keynook status --json`;
 - ask you to add a missing key with `keynook add NAME`, which opens a dialog for the value;
-- on exit status 77, ask you to approve, or to run `keynook allow`.
+- serve a tool's `.env` with `keynook env-file` instead of writing one;
+- never print a shared key;
+- on exit status 77, ask you to approve, or to run `keynook allow --for 1h`.
 
-Setup writes the skill only for agents you have: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, OpenCode, Windsurf, Amp, Goose, Cline and Kiro. Where `~/.agents/skills` exists it writes the skill there once, and links it into the agents that don't read that folder. It never creates a folder for an agent you don't have, and leaves alone a keynook skill you wrote yourself.
+Setup writes the skill only for agents you have: Claude Code, Codex, Cursor, Gemini CLI, GitHub Copilot CLI, OpenCode, Windsurf, Amp, Goose, Cline and Kiro. Where `~/.agents/skills` exists it writes the skill there once, and links it into the agents that don't read that folder. It never creates a folder for an agent you don't have, and leaves alone a keynook skill you wrote yourself. Each update brings the skill up to date, and `keynook doctor` says when it isn't.
 
 With approval on, an agent can't approve itself: approving, turning approval off, showing values, copying them and sharing all go through the system prompt. With it off, any program that can run `keynook` can do all of these.
 

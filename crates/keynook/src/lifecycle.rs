@@ -6,7 +6,7 @@ use std::path::Path;
 
 use keynook_core::legacy;
 use keynook_core::platform::command::SystemCommandRunner;
-use keynook_core::skills::{Installer, Outcome as SkillOutcome};
+use keynook_core::skills::{Installer, Outcome as SkillOutcome, State as SkillState};
 use keynook_core::updates::{Installation, UpdateStore, is_newer};
 use keynook_core::upgrade::Upgrade;
 use keynook_core::{KeyName, KeynookError, scan};
@@ -25,6 +25,7 @@ pub fn upgrade_if_due(context: &Context) {
         environment: &context.environment,
         version: VERSION,
         zdotdir: zdotdir.as_deref(),
+        executable: &context.executable,
         runner: &runner,
     };
     if !upgrade.due() {
@@ -173,19 +174,20 @@ impl Doctor {
             &context.environment.config_directory,
         );
         let agents = installer.installed();
-        if agents.is_empty() {
-            good("No coding agents installed.");
-        } else if installer
-            .record()
-            .skill
-            .is_some_and(|skill| skill.join("SKILL.md").exists())
-        {
-            good("Coding agents have the keynook skill.");
-        } else {
-            bad(
+        match installer.state() {
+            _ if agents.is_empty() => good("No coding agents installed."),
+            SkillState::Current => good("Coding agents have this version's keynook skill."),
+            SkillState::Theirs => {
+                good("Coding agents have a keynook skill you wrote; Keynook leaves it alone.")
+            }
+            SkillState::Outdated => bad(
+                "Coding agents have the keynook skill from an older version.",
+                "Update it: keynook setup",
+            ),
+            SkillState::Missing => bad(
                 "Coding agents don't know about Keynook yet.",
                 "Set them up: keynook setup",
-            );
+            ),
         }
         let leftovers = legacy::find(&context.environment, zdotdir.as_deref());
         if leftovers.is_empty() {
