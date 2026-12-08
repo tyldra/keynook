@@ -713,3 +713,35 @@ fn the_bottom_line_groups_the_selected_keys_actions_apart_from_the_rest() {
     assert!(footer[gap..].starts_with("     "), "{footer}");
     assert!(footer.trim_end().ends_with("q quit   │"), "{footer:?}");
 }
+
+#[test]
+fn a_long_value_shortens_in_the_middle_and_keeps_its_row_whole() {
+    let home = tempfile::tempdir().unwrap();
+    let mut host = host(home.path(), true);
+    let long = format!("sk-ant-start-{}-theend", "x".repeat(150));
+    host.keynook.store = Arc::new(MemoryStore::with(&[("OPENAI_API_KEY", long.as_str())]));
+    let file = host.keynook.shared_keys();
+    let mut keys = file.load();
+    keys.insert(KeyName::new("OPENAI_API_KEY").unwrap());
+    file.save(&keys).unwrap();
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Tab);
+    // Across the whole terminal, and in the card on a wide one.
+    for (width, height) in [(100, 24), (140, 34)] {
+        let lines = render(&mut screen, width, height);
+        let row = lines
+            .iter()
+            .map(text)
+            .find(|line| line.contains("OPENAI_API_KEY") && line.contains("sk-ant-start"))
+            .unwrap_or_else(|| panic!("no value row at {width} columns"));
+        assert!(row.chars().count() <= width, "{row}");
+        assert!(
+            row.contains('…') && row.contains("theend"),
+            "the value's end shows: {row}"
+        );
+        assert!(
+            row.contains("◆ shared"),
+            "what follows the value stays: {row}"
+        );
+    }
+}
