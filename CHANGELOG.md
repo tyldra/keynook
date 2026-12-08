@@ -27,6 +27,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Changed
+
+- **The coding-agent skill knows more of Keynook.** It tells agents to serve a tool's `.env` with `keynook env-file` instead of writing one, never to print a shared key, to list key names with `keynook list --json`, and to run `keynook doctor` when something doesn't work. Run `keynook setup` to update the skill your agents have. ([#127](https://github.com/tyldra/keynook/pull/127))
+
 ## [1.1.1] - 2026-12-08
 
 ### Action needed
