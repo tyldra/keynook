@@ -27,6 +27,12 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-08
+
+### Action needed
+
+None. This release needs no changes from you.
+
 ### Fixed
 
 - **A long value no longer runs off its row.** With values shown, a key too long for the row now shortens in the middle, keeping its start and its last few characters, so `◆ shared` and where the key comes from stay in view at any terminal width. ([#125](https://github.com/tyldra/keynook/pull/125))
@@ -333,7 +339,8 @@ None. This release needs no changes from you.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v1.1.1...HEAD
+[1.1.1]: https://github.com/tyldra/keynook/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/tyldra/keynook/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/tyldra/keynook/compare/v0.10.0...v1.0.0
 [0.10.0]: https://github.com/tyldra/keynook/compare/v0.9.1...v0.10.0
