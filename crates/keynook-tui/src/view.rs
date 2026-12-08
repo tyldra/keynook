@@ -61,6 +61,31 @@ fn fit(mut line: Line, width: usize) -> Line {
     out
 }
 
+/// Shortens the span at `index` in the middle, with …, so the line fits `width` and what
+/// follows it (where a key comes from, ◆ shared) stays in view. A value's start says what
+/// kind of key it is and its end which one, so both stay.
+fn fit_middle(mut line: Line, index: usize, width: usize) -> Line {
+    let over = width_of(&line).saturating_sub(width);
+    let Some(piece) = line.get(index) else {
+        return line;
+    };
+    let count = piece.text.chars().count();
+    // With too little left to show a useful start and end, fit cuts the line at its end.
+    if over == 0 || count < over + 8 {
+        return line;
+    }
+    let keep = count - over - 1;
+    let end = (keep / 3).min(8);
+    let head: String = piece.text.chars().take(keep - end).collect();
+    let tail: String = piece.text.chars().skip(count - end).collect();
+    let tone = piece.tone;
+    line.splice(
+        index..=index,
+        [span(head, tone), span("…", Tone::Dim), span(tail, tone)],
+    );
+    line
+}
+
 /// The widest the card grows, frame included, so lines stay easy to read on a wide screen.
 const CARD: usize = 124;
 /// The tallest it grows; on a taller screen it sits in the middle.
@@ -146,7 +171,7 @@ fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
 
     let footer = footer(screen, width);
     let body_height = height.saturating_sub(lines.len() + footer.len() + 1);
-    let body = list(screen, body_height);
+    let body = list(screen, width, body_height);
     let list_top = lines.len();
     screen.bar = None;
     for (offset, line) in body.into_iter().take(body_height).enumerate() {
@@ -177,7 +202,7 @@ fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     }
 }
 
-fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
+fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     if height == 0 {
         return Vec::new();
     }
@@ -231,6 +256,7 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
                     span("  ", Tone::Plain),
                 ];
                 if *present {
+                    let value = line.len();
                     line.push(detail(screen, key));
                     if key != name {
                         line.push(span(format!("  from {key}"), Tone::Dim));
@@ -238,12 +264,14 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
                     if screen.shared.contains(key) {
                         line.push(span("  ◆ shared", Tone::Accent));
                     }
+                    fit_middle(line, value, width)
                 } else if key != name {
                     line.push(span(format!("{key} missing · enter to add"), Tone::Warn));
+                    line
                 } else {
                     line.push(span("missing · enter to add", Tone::Warn));
+                    line
                 }
-                line
             }
             Row::Key(key) => {
                 let mut line = vec![
@@ -256,7 +284,7 @@ fn list(screen: &mut Screen, height: usize) -> Vec<Line> {
                 if screen.shared.contains(key) {
                     line.push(span("  ◆ shared", Tone::Accent));
                 }
-                line
+                fit_middle(line, 4, width)
             }
         };
         lines.push(line);
