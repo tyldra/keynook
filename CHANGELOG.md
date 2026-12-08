@@ -27,6 +27,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A long value no longer runs off its row.** With values shown, a key too long for the row now shortens in the middle, keeping its start and its last few characters, so `◆ shared` and where the key comes from stay in view at any terminal width. ([#125](https://github.com/tyldra/keynook/pull/125))
+
 ## [1.1.0] - 2026-12-07
 
 **Share a key with every program, and new installs start with approval off.**
