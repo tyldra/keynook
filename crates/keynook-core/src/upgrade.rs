@@ -2,7 +2,9 @@
 //!
 //! Each version records itself in `version` in Keynook's folder. When the program running
 //! is newer than that, every step below runs: each removes what some older version
-//! left that this one no longer uses, and does nothing when there is nothing left. The
+//! left that this one no longer uses, and does nothing when there is nothing left. Then
+//! what Keynook wrote for the person (the agent skill, the shared keys' startup blocks and
+//! login item) is brought up to this version's text. The
 //! record is written only when every step worked, so a failed step runs again next time.
 //! A new version that stops using something adds a step here.
 
@@ -25,6 +27,8 @@ pub struct Upgrade<'a> {
     pub environment: &'a KeynookEnvironment,
     pub version: &'a str,
     pub zdotdir: Option<&'a str>,
+    /// This program, for the login item.
+    pub executable: &'a str,
     pub runner: &'a dyn CommandRunner,
 }
 
@@ -68,6 +72,25 @@ impl Upgrade<'_> {
             moved.problems.extend(step.problems);
         }
 
+        // What Keynook wrote for the person, brought up to this version: the agent skill, the
+        // shared keys' startup blocks and the login item.
+        let skills = crate::skills::Installer::new(&self.environment.home, folder);
+        match skills.refresh() {
+            Ok(true) => moved
+                .done
+                .push("Updated the keynook skill for your coding agents".into()),
+            Ok(false) => {}
+            Err(error) => moved.problems.push(format!(
+                "Couldn't update the agent skill: {}",
+                error.message
+            )),
+        }
+        moved.problems.extend(crate::shared::refresh(
+            self.environment,
+            self.zdotdir,
+            self.executable,
+        ));
+
         if moved.problems.is_empty() {
             let folder = &self.environment.config_directory;
             let written = std::fs::create_dir_all(folder).and_then(|()| {
@@ -97,6 +120,7 @@ mod tests {
             environment: &environment,
             version,
             zdotdir: None,
+            executable: "keynook",
             runner: &runner,
         };
         let settings = crate::settings::SettingsFile::new(&environment.config_directory);
@@ -119,6 +143,80 @@ mod tests {
     }
 
     #[test]
+    fn an_update_brings_the_skill_and_the_startup_block_up_to_date() {
+        let home = tempfile::tempdir().unwrap();
+        let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
+        let runner = ScriptedRunner::default();
+        let upgrade = |version| Upgrade {
+            environment: &environment,
+            version,
+            zdotdir: None,
+            executable: "keynook",
+            runner: &runner,
+        };
+        upgrade("1.0.0").run(BTreeSet::new);
+        std::fs::create_dir_all(home.path().join(".claude")).unwrap();
+        let skills = crate::skills::Installer::new(home.path(), &environment.config_directory);
+        skills.install().unwrap();
+        let skill = home.path().join(".claude/skills/keynook/SKILL.md");
+        std::fs::write(
+            &skill,
+            "<!-- written by keynook 1.0 -->
+old",
+        )
+        .unwrap();
+        let zshrc = home.path().join(".zshrc");
+        let old_block = format!(
+            "{}
+old line
+{}
+",
+            crate::shared::BEGIN,
+            crate::shared::END
+        );
+        std::fs::write(
+            &zshrc,
+            format!(
+                "export EDITOR=vim
+{old_block}"
+            ),
+        )
+        .unwrap();
+        let bashrc = home.path().join(".bashrc");
+        std::fs::write(
+            &bashrc,
+            "alias ll=ls
+",
+        )
+        .unwrap();
+
+        let moved = upgrade("1.0.1").run(BTreeSet::new);
+        assert!(moved.problems.is_empty(), "{:?}", moved.problems);
+        assert_eq!(
+            std::fs::read_to_string(&skill).unwrap(),
+            crate::skills::SKILL
+        );
+        let zsh = std::fs::read_to_string(&zshrc).unwrap();
+        assert!(
+            zsh.starts_with(
+                "export EDITOR=vim
+"
+            ),
+            "{zsh}"
+        );
+        assert!(!zsh.contains("old line"), "{zsh}");
+        assert!(
+            zsh.contains(&crate::shared::block(crate::shared::Shell::Zsh, "keynook")),
+            "{zsh}"
+        );
+        assert_eq!(
+            std::fs::read_to_string(&bashrc).unwrap(),
+            "alias ll=ls\n",
+            "a file without the block is left alone"
+        );
+    }
+
+    #[test]
     fn runs_once_per_version_and_again_after_an_update() {
         let home = tempfile::tempdir().unwrap();
         let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
@@ -127,6 +225,7 @@ mod tests {
             environment: &environment,
             version,
             zdotdir: None,
+            executable: "keynook",
             runner: &runner,
         };
         assert!(upgrade("1.0.0").due());

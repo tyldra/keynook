@@ -154,6 +154,52 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
+/// Brings each startup file's block, and the login item, to this version's text, as after an
+/// update. Only files that already hold a block change. Returns what went wrong.
+pub fn refresh(
+    environment: &KeynookEnvironment,
+    zdotdir: Option<&str>,
+    executable: &str,
+) -> Vec<String> {
+    let preview = environment.is_preview();
+    if preview && !environment.home_is_stand_in() {
+        return Vec::new();
+    }
+    let launcher = launcher(environment, executable);
+    let mut problems = Vec::new();
+    for file in every_startup_file(environment, zdotdir) {
+        if preview && !file.starts_with(&environment.home) {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&file) else {
+            continue;
+        };
+        let Some(shell) = shell_of(&file).filter(|_| text.contains(BEGIN)) else {
+            continue;
+        };
+        if let Err(error) = write_block(&file, &block(shell, &launcher)) {
+            problems.push(format!(
+                "Couldn't update the block in {}: {error}",
+                environment.display(&file)
+            ));
+        }
+    }
+    refresh_login_item(environment, executable);
+    problems
+}
+
+/// The shell a startup file belongs to.
+fn shell_of(file: &Path) -> Option<Shell> {
+    let name = file.file_name()?.to_str()?;
+    Some(match name {
+        ".zshrc" => Shell::Zsh,
+        ".bash_profile" | ".bashrc" => Shell::Bash,
+        "keynook.fish" => Shell::Fish,
+        _ if name.ends_with(".ps1") => Shell::PowerShell,
+        _ => return None,
+    })
+}
+
 /// The marked block for `shell`'s startup file.
 pub fn block(shell: Shell, launcher: &str) -> String {
     let line = match shell {
