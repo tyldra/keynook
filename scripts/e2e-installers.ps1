@@ -5,8 +5,9 @@ runner: it serves the archive over HTTP, then
     manifest, offers a newer version there, and runs keynook update and then
     keynook uninstall;
   - installs it with install.ps1 (scripts/install-scripts.sh), with the README's
-    command in Windows PowerShell and in cmd.exe, checks its receipt, offers it a
-    newer release that isn't signed for updates, which it must refuse
+    commands in Windows PowerShell and in cmd.exe, curl.exe's included, checks
+    its receipt, offers it a newer release that isn't signed for updates,
+    which it must refuse
     (crates/keynook/tests/update.rs has the updates that succeed), and runs
     keynook uninstall.
 Both hand their work to a PowerShell that waits for keynook to end, so the test
@@ -154,9 +155,15 @@ try {
   $program = Join-Path $folder 'keynook.exe'
   function Get-UserPath { (Get-Item 'HKCU:\Environment').GetValue('Path', '', 'DoNotExpandEnvironmentNames') -split ';' }
   # The README's command, with this server's address.
-  function Invoke-Script([string] $which, [switch] $fromCmd) {
+  function Invoke-Script([string] $which, [switch] $fromCmd, [switch] $withCurl) {
     $PSNativeCommandUseErrorActionPreference = $false
-    if ($fromCmd) {
+    if ($withCurl) {
+      # The README's curl command for the command prompt: Windows' own curl.exe saves the
+      # script, which PowerShell then runs as a file.
+      $batch = Join-Path $env:RUNNER_TEMP 'install-curl.cmd'
+      Set-Content -LiteralPath $batch -Value "@curl -fsSLo %TEMP%\keynook-install.ps1 $base/$which/install.ps1 && powershell -ExecutionPolicy Bypass -File %TEMP%\keynook-install.ps1"
+      cmd.exe /d /c $batch 2>&1 | Out-Host
+    } elseif ($fromCmd) {
       # cmd.exe reads a batch file's line as it reads a typed one.
       $batch = Join-Path $env:RUNNER_TEMP 'install.cmd'
       Set-Content -LiteralPath $batch -Value "@powershell -ExecutionPolicy Bypass -c `"irm $base/$which/install.ps1 | iex`""
@@ -183,6 +190,11 @@ try {
   if (@((Get-UserPath) -eq $folder).Count -ne 1) { Fail "install.ps1 added $folder to Path twice" }
   if ((Get-ChildItem $folder -Force).Name -ne 'keynook.exe') { Fail "install.ps1 left $((Get-ChildItem $folder -Force).Name)" }
   Ok "install.ps1 installs keynook $version and its receipt, and again over itself from cmd.exe"
+  Invoke-Script 'script' -withCurl
+  if ($scriptExit -ne 0) { Fail "install.ps1 failed when cmd.exe's curl fetched it" }
+  if ((& $program --version).Trim() -ne $version) { Fail "keynook isn't $version after the curl install" }
+  if (@((Get-UserPath) -eq $folder).Count -ne 1) { Fail "the curl install added $folder to Path twice" }
+  Ok 'install.ps1 installs again when curl.exe fetches it in cmd.exe'
 
   Add-StandInCurl $folder
   $before = (Get-FileHash -LiteralPath $program).Hash
