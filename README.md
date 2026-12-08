@@ -12,14 +12,11 @@
 
 <p align="center">
   <a href="#install">Install</a> ·
-  <a href="#example-a-project-with-a-database">Example</a> ·
+  <a href="#quick-start">Quick start</a> ·
   <a href="#commands">Commands</a> ·
-  <a href="#coding-agents">Coding agents</a> ·
   <a href="docs/how-it-works.md">How it works</a> ·
-  <a href="https://github.com/tyldra/keynook/releases">Releases</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
-  <a href="CONTRIBUTING.md">Contributing</a> ·
-  <a href="SECURITY.md">Security</a>
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 <p align="center">
@@ -73,12 +70,12 @@ Or with curl, in the command prompt:
 curl -fsSLo %TEMP%\keynook-install.ps1 https://github.com/tyldra/keynook/releases/latest/download/install.ps1 && powershell -ExecutionPolicy Bypass -File %TEMP%\keynook-install.ps1
 ```
 
-Both check the download against its checksum and install for you alone, without `sudo` or an administrator: in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\keynook`, which the Windows script adds to your `Path`. Set `KEYNOOK_INSTALL_DIR` for another folder, and `KEYNOOK_NO_MODIFY_PATH` to leave `Path` alone.
+Each checks the download against its checksum and installs for you alone, without `sudo` or an administrator: in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\keynook`, which the Windows script adds to your `Path`. Set `KEYNOOK_INSTALL_DIR` for another folder, and `KEYNOOK_NO_MODIFY_PATH` to leave `Path` alone.
 
-### With a package manager
+Then `keynook doctor` checks that Keynook can reach your secret store.
 
 <details>
-<summary>Homebrew, Scoop, APT, DNF, APK and pacman</summary>
+<summary>Homebrew, Scoop, APT, DNF, APK, pacman and downloads</summary>
 
 **Homebrew** (macOS and Linux):
 
@@ -130,23 +127,13 @@ sudo pacman -Syu keynook
 
 On Linux, Keynook needs a Secret Service, which GNOME and KDE desktops run: GNOME Keyring or KWallet. On a system without one, install `gnome-keyring`; `keynook doctor` says when it can't reach one.
 
+**By hand:** each [release](https://github.com/tyldra/keynook/releases/latest) has an archive with the program for each system: one for every Mac, a static binary for any Linux distribution (x86_64 or aarch64), and one for Windows (x86_64 or Arm). Put `keynook` in a folder on your `PATH`.
+
+Each release is built by GitHub Actions from its tag, with a SHA-256 checksum and a build provenance attestation for every file; [Verifying releases](SECURITY.md#verifying-releases) shows how to check them. The install scripts, the Homebrew formula and the Scoop manifest pin the checksums, and the Linux repositories are signed. Homebrew and the Linux packages install shell completions for zsh, bash and fish.
+
 </details>
 
-### By hand
-
-Each [release](https://github.com/tyldra/keynook/releases/latest) has an archive with the program for each system: one for every Mac, a static binary for any Linux distribution (x86_64 or aarch64), and one for Windows (x86_64 or Arm). Put `keynook` in a folder on your `PATH`.
-
-Each release is built by GitHub Actions from its tag, never on a laptop, each archive on its own system, where it is also run before it is published. Each comes with a SHA-256 checksum and a build provenance attestation; the release notes show how to check both. The install scripts, the Homebrew formula and the Scoop manifest pin the checksums; the Linux repositories are signed. Homebrew and the Linux packages install shell completions for zsh, bash and fish.
-
-To build it yourself instead, you need [rustup](https://rustup.rs), which installs the Rust version the repository names:
-
-```sh
-git clone https://github.com/tyldra/keynook.git
-cd keynook
-./scripts/install.sh              # builds keynook and copies it to ~/.local/bin
-```
-
-### After installing
+## Quick start
 
 Add your keys, or move the ones already sitting in `.env` files and shell startup files, then let your coding agents know about Keynook:
 
@@ -155,10 +142,6 @@ keynook add OPENAI_API_KEY          # asks for the value, typing hidden
 keynook scan                        # finds plain-text keys here and in your shell files, and moves them
 keynook setup                       # teaches the coding agents you have to use Keynook
 ```
-
-### Uninstalling
-
-To remove Keynook and everything it added, your keys included, run `keynook uninstall` rather than your package manager's uninstall: it removes the program with the package manager that installed it.
 
 ## Example: a project with a database
 
@@ -201,17 +184,6 @@ keynook use DATABASE_URL DATABASE_URL_SHOP
 
 If the project already has a `.env` with the real values, `keynook scan` moves them into your secret store instead of `keynook add`. For a tool that reads `.env` itself, such as Docker Compose, `keynook env-file` serves it without writing it to disk (macOS and Linux). Before handing the project to a coding agent, `keynook allow --for 1h` lets its commands run for an hour without asking; the agent still never sees the values.
 
-## How it works
-
-- **A project is a folder with a `.git`.** Its identity is its `origin` remote, so clones and worktrees of one repository share their settings. A folder without a remote is known by its path.
-- **The names come from the project's files:** `.env.example` (and `.sample`, `.template`, `.dist`), `.env`, `.env.local`, `.env.development`, `.env.test` and a 0.x `.keynook` file. Only the names are read. A name that looks like a setting, such as `PORT`, is left alone.
-- **You adjust it from outside the project.** `keynook need NAME` adds a name, `keynook need NAME --remove` takes one out, and `keynook use STRIPE_SECRET_KEY STRIPE_SECRET_KEY_TEST` fills a name from a key named another way. These live in `~/.config/keynook/projects/`, never in the repository.
-- **Asking is up to you.** Approval starts off: `keynook run` hands a project its keys without asking. Turn it on in Settings or with `keynook settings approval on`, and the first `keynook run` in a project asks with Touch ID, Windows Hello or your device password (on Linux, a desktop dialog). An approval lasts 15 minutes: `keynook allow --for 2h` approves for longer, `keynook revoke` ends it, `keynook settings grant 1h` changes the length, and `keynook settings grant never` makes each project ask only once, until you revoke it. If you used 1.0 without changing settings, approval stays on after you update.
-- **Output is masked.** A value of eight characters or more that the command prints shows as `<NAME>`, so keys don't end up in logs or an agent's transcript. `--no-mask` shows them, after asking.
-- **A command that can't get approval doesn't run.** `keynook run` exits with status 77, so scripts and agents can tell it apart from the command's own failure.
-
-[How Keynook works](docs/how-it-works.md) has the details for each system, everything Keynook adds (which `keynook uninstall` removes) and what it protects against and what it doesn't.
-
 ## Keys for every program
 
 By default a key reaches a program only through `keynook run`, which asks first and hides the value in the output. Sharing a key gives it to every program instead, the way an `export` line in `~/.zshrc` would, without writing the value into that file.
@@ -246,36 +218,6 @@ Setup writes the skill only for agents you have: Claude Code, Codex, Cursor, Gem
 
 With approval on, an agent can't approve itself: approving, turning approval off, showing values, copying them and sharing all go through the system prompt. With it off, any program that can run `keynook` can do all of these.
 
-## Commands
-
-| Command | What it does |
-| --- | --- |
-| `keynook run -- CMD` | Run a command with the keys the project here needs, after approval. `-k NAME` adds a key; `--no-mask` shows values in the output |
-| `keynook status` | What the project here reads, which key fills each name, and whether it's approved. `--json` for scripts and agents; it never holds a value |
-| `keynook env-file` | Serve the project's `.env` from a named pipe, so tools that read `.env` themselves work without the values on disk (macOS and Linux) |
-| `keynook add NAME` | Store a new key. Asks with typing hidden, reads a pipe, or opens a system dialog when there's no terminal; `--paste` takes the clipboard |
-| `keynook set NAME` | Replace a key's value |
-| `keynook rename OLD NEW` | Rename a key, keeping its value and every project that uses it |
-| `keynook remove NAME` | Delete a key. Asks first; `--yes` doesn't |
-| `keynook list` | Your keys. In a terminal each has a hint, its last four characters and length; in a pipe, names only. `--json` for scripts |
-| `keynook copy NAME` | Copy a value to the clipboard, which clears after 45 seconds. Only in a terminal, after approval |
-| `keynook get NAME` | Print a value. Only in a terminal, after approval |
-| `keynook share NAME` | Give a key to every new terminal and app, after you approve. Alone, lists the shared keys; `--json` for scripts |
-| `keynook unshare NAME` | Stop giving a key to every terminal and app |
-| `keynook need NAME` | Add a name the project here reads; `--remove` takes it out |
-| `keynook use NAME KEY` | Fill a name in the project here from another key |
-| `keynook allow` | Approve the project here for a while. `--for 2h` |
-| `keynook revoke` | End the approval here; `--all` for every project |
-| `keynook scan` | Find keys written in plain text in the project and your shell's files and history, and move them into the store |
-| `keynook settings` | Show or change approval, how long it lasts, masking and the clipboard |
-| `keynook setup` | Teach the coding agents you have to use Keynook |
-| `keynook doctor` | Check the store, approval, plain-text keys, the agent skill and leftovers from older versions |
-| `keynook update` | Install the newest version the way this copy was installed. `--check` only says whether one is out; `--auto off` stops automatic updates |
-| `keynook news` | Messages from the maintainers that apply to this computer |
-| `keynook uninstall` | Remove everything Keynook added, your keys included, then Keynook itself |
-
-Key names are environment variable names: uppercase letters, digits and underscores. Keynook refuses names the system relies on, such as `PATH`, `HOME` and anything starting with `DYLD_`.
-
 ## The full-screen view
 
 `keynook` on its own opens a quiet list, in a centred card on a wide terminal: the keys the project here needs at the top, with ● for present and ○ for missing, and all your keys below. Values stay hidden; tab shows them all after you approve, and tab again or escape hides them. It takes its colours from your terminal. The first time it opens, a short welcome offers to add your first key and set up your coding agents.
@@ -308,11 +250,64 @@ Key names are environment variable names: uppercase letters, digits and undersco
 
 In a pipe or a script, plain `keynook` prints the names instead.
 
-## Coming from 0.x
+## How it works
 
-The first command after the update removes what 0.x set up: the block in your shell's startup file, the login item, the keys it put in the login session and its old files. Your keys stay where they are. A project's 0.x `.keynook` file still lists its names, and the profile it had becomes `keynook use` choices. Terminals and apps no longer get keys by themselves: start programs with `keynook run`. The [changelog](CHANGELOG.md) lists what changed.
+- **A project is a folder with a `.git`.** Its identity is its `origin` remote, so clones and worktrees of one repository share their settings. A folder without a remote is known by its path.
+- **The names come from the project's files:** `.env.example` (and `.sample`, `.template`, `.dist`), `.env`, `.env.local`, `.env.development`, `.env.test` and a 0.x `.keynook` file. Only the names are read. A name that looks like a setting, such as `PORT`, is left alone.
+- **You adjust it from outside the project.** `keynook need NAME` adds a name, `keynook need NAME --remove` takes one out, and `keynook use STRIPE_SECRET_KEY STRIPE_SECRET_KEY_TEST` fills a name from a key named another way. These live in `~/.config/keynook/projects/`, never in the repository.
+- **Asking is up to you.** Approval starts off: `keynook run` hands a project its keys without asking. Turn it on in Settings or with `keynook settings approval on`, and the first `keynook run` in a project asks with Touch ID, Windows Hello or your device password (on Linux, a desktop dialog). An approval lasts 15 minutes: `keynook allow --for 2h` approves for longer, `keynook revoke` ends it, `keynook settings grant 1h` changes the length, and `keynook settings grant never` makes each project ask only once, until you revoke it. If you used 1.0 without changing settings, approval stays on after you update.
+- **Output is masked.** A value of eight characters or more that the command prints shows as `<NAME>`, so keys don't end up in logs or an agent's transcript. `--no-mask` shows them, after asking.
+- **A command that can't get approval doesn't run.** `keynook run` exits with status 77, so scripts and agents can tell it apart from the command's own failure.
+
+[How Keynook works](docs/how-it-works.md) has the details for each system, everything Keynook adds (which `keynook uninstall` removes) and what it protects against and what it doesn't.
+
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `keynook run -- CMD` | Run a command with the keys the project here needs, after approval. `-k NAME` adds a key; `--no-mask` shows values in the output |
+| `keynook status` | What the project here reads, which key fills each name, and whether it's approved. `--json` for scripts and agents; it never holds a value |
+| `keynook env-file` | Serve the project's `.env` from a named pipe, so tools that read `.env` themselves work without the values on disk (macOS and Linux) |
+| `keynook add NAME` | Store a new key. Asks with typing hidden, reads a pipe, or opens a system dialog when there's no terminal; `--paste` takes the clipboard |
+| `keynook set NAME` | Replace a key's value |
+| `keynook rename OLD NEW` | Rename a key, keeping its value and every project that uses it |
+| `keynook remove NAME` | Delete a key. Asks first; `--yes` doesn't |
+| `keynook list` | Your keys. In a terminal each has a hint, its last four characters and length; in a pipe, names only. `--json` for scripts |
+| `keynook copy NAME` | Copy a value to the clipboard, which clears after 45 seconds. Only in a terminal, after approval |
+| `keynook get NAME` | Print a value. Only in a terminal, after approval |
+| `keynook share NAME` | Give a key to every new terminal and app, after you approve. Alone, lists the shared keys; `--json` for scripts |
+| `keynook unshare NAME` | Stop giving a key to every terminal and app |
+| `keynook need NAME` | Add a name the project here reads; `--remove` takes it out |
+| `keynook use NAME KEY` | Fill a name in the project here from another key |
+| `keynook allow` | Approve the project here for a while. `--for 2h` |
+| `keynook revoke` | End the approval here; `--all` for every project |
+| `keynook scan` | Find keys written in plain text in the project and your shell's files and history, and move them into the store |
+| `keynook settings` | Show or change approval, how long it lasts, masking and the clipboard |
+| `keynook setup` | Teach the coding agents you have to use Keynook |
+| `keynook doctor` | Check the store, approval, plain-text keys, the agent skill and leftovers from older versions |
+| `keynook update` | Install the newest version the way this copy was installed. `--check` only says whether one is out; `--auto off` stops automatic updates |
+| `keynook news` | Messages from the maintainers that apply to this computer |
+| `keynook uninstall` | Remove everything Keynook added, your keys included, then Keynook itself |
+
+Key names are environment variable names: uppercase letters, digits and underscores. Keynook refuses names the system relies on, such as `PATH`, `HOME` and anything starting with `DYLD_`.
+
+## Update and uninstall
+
+`keynook update` installs the newest version the way this copy was installed. A copy from an install script also updates itself unless you run `keynook update --auto off`; one from a package manager updates with your other packages.
+
+To remove Keynook and everything it added, your keys included, run `keynook uninstall` rather than your package manager's uninstall: it removes the program with the package manager that installed it.
+
+**Coming from 0.x:** the first command after the update removes what 0.x set up: the block in your shell's startup file, the login item, the keys it put in the login session and its old files. Your keys stay where they are. A project's 0.x `.keynook` file still lists its names, and the profile it had becomes `keynook use` choices. Terminals and apps no longer get keys by themselves: start programs with `keynook run`. The [changelog](CHANGELOG.md) lists what changed.
 
 ## Development
+
+To build Keynook you need [rustup](https://rustup.rs), which installs the Rust version the repository names:
+
+```sh
+git clone https://github.com/tyldra/keynook.git
+cd keynook
+./scripts/install.sh              # builds keynook and copies it to ~/.local/bin
+```
 
 ```sh
 ./scripts/check.sh                              # format, lint, build, tests, scripts and workflows
