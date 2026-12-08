@@ -27,6 +27,14 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-08
+
+**Updates now keep your coding agents' skill current, and the skill knows more of Keynook.**
+
+### Action needed
+
+None. This release needs no changes from you.
+
 ### Changed
 
 - **Updates keep your coding agents' skill current.** After each update, Keynook brings the agent skill it wrote, and its block in your shell's startup file, up to the new version, so agents learn new commands without `keynook setup`. `keynook doctor` says when the skill is from an older version. ([#128](https://github.com/tyldra/keynook/pull/128))
@@ -344,7 +352,8 @@ None. This release needs no changes from you.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v1.1.1...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/tyldra/keynook/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/tyldra/keynook/compare/v1.1.0...v1.1.1
 [1.1.0]: https://github.com/tyldra/keynook/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/tyldra/keynook/compare/v0.10.0...v1.0.0
