@@ -67,6 +67,12 @@ curl -fsSL https://github.com/tyldra/keynook/releases/latest/download/install.sh
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/tyldra/keynook/releases/latest/download/install.ps1 | iex"
 ```
 
+Or with curl, in the command prompt:
+
+```bat
+curl -fsSLo %TEMP%\keynook-install.ps1 https://github.com/tyldra/keynook/releases/latest/download/install.ps1 && powershell -ExecutionPolicy Bypass -File %TEMP%\keynook-install.ps1
+```
+
 Both check the download against its checksum and install for you alone, without `sudo` or an administrator: in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\keynook`, which the Windows script adds to your `Path`. Set `KEYNOOK_INSTALL_DIR` for another folder, and `KEYNOOK_NO_MODIFY_PATH` to leave `Path` alone.
 
 ### With a package manager
