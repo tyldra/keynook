@@ -159,9 +159,12 @@ try {
     $PSNativeCommandUseErrorActionPreference = $false
     if ($withCurl) {
       # The README's curl command for the command prompt: Windows' own curl.exe saves the
-      # script, which PowerShell then runs as a file.
+      # script, which PowerShell then runs as a file. TEMP has a space in it, as under
+      # C:\Users\Jane Doe, so an unquoted path would split there.
+      $spaced = Join-Path $env:RUNNER_TEMP 'temp with space'
+      New-Item -ItemType Directory -Force -Path $spaced | Out-Null
       $batch = Join-Path $env:RUNNER_TEMP 'install-curl.cmd'
-      Set-Content -LiteralPath $batch -Value "@curl -fsSLo %TEMP%\keynook-install.ps1 $base/$which/install.ps1 && powershell -ExecutionPolicy Bypass -File %TEMP%\keynook-install.ps1"
+      Set-Content -LiteralPath $batch -Value "@set `"TEMP=$spaced`"", "@curl -fsSLo `"%TEMP%\keynook-install.ps1`" $base/$which/install.ps1 && powershell -ExecutionPolicy Bypass -File `"%TEMP%\keynook-install.ps1`""
       cmd.exe /d /c $batch 2>&1 | Out-Host
     } elseif ($fromCmd) {
       # cmd.exe reads a batch file's line as it reads a typed one.
