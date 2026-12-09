@@ -73,7 +73,7 @@ Your projects' files stay as they are.
 Keynook keeps keys out of your projects, dotfiles, shell history, logs and agent transcripts:
 
 - Projects need no file of their own, so a key can't be committed through Keynook. `keynook scan` moves keys already in plain text into the store.
-- A program gets keys only through `keynook run` (or `env-file`), only the ones its project needs, and, with approval on, only while the project is approved. The exception is a key you share with `keynook share`: every new terminal and app gets it, coding agents included, and nothing masks it.
+- A program gets keys only through `keynook run` (or `env-file`), only the ones its project needs, and, with approval on, only while the project is approved. The exception is a shared key, which every key is unless added with `--private` or unshared: every new terminal and app gets it, coding agents included, and nothing masks it.
 - What that program prints is masked: a value of eight characters or more shows as `<NAME>`.
 - Values never appear in Keynook's own output or errors, and `status --json` and `list --json` hold names only.
 - A copied value is marked to stay out of clipboard history: by the [nspasteboard.org](http://nspasteboard.org) markers on macOS, which clipboard managers that honour them skip, the password-manager hint on Linux, and on Windows out of clipboard history and cloud sync. It is cleared after 45 seconds, or the time chosen in settings.

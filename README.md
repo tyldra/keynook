@@ -28,7 +28,7 @@
 
 ---
 
-Keynook keeps your API keys in your system's own secret store (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and hands them to one command at a time. Turn on approval and Touch ID, Windows Hello or your password asks first.
+Keynook keeps your API keys in your system's own secret store (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and gives them to your terminals and apps as ordinary environment variables, without writing them into any file. A key you keep private goes to one command at a time instead, through `keynook run`; turn on approval and Touch ID, Windows Hello or your password asks first.
 
 There is nothing to set up per project. Keynook reads the names a project needs from the files it already has, such as `.env.example`, and finds the project from its git remote, so every clone and worktree is the same project. Nothing is written into the project.
 
@@ -153,12 +153,12 @@ DB_USER=
 DB_PASSWORD=
 ```
 
-Add each value once. Keys belong to you, not to one project, so any project that reads `DATABASE_URL` gets the same one:
+Add each value once. Keys belong to you, not to one project, so any project that reads `DATABASE_URL` gets the same one. Keep keys like these private, so only `keynook run` hands them out instead of every terminal:
 
 ```sh
 cd ~/code/shop
-keynook add DATABASE_URL            # asks for the value, typing hidden
-keynook add DB_PASSWORD
+keynook add DATABASE_URL --private  # asks for the value, typing hidden
+keynook add DB_PASSWORD --private
 keynook status                      # ● present, ○ missing
 ```
 
@@ -166,7 +166,7 @@ keynook status                      # ● present, ○ missing
 
 ```sh
 keynook need DB_USER
-keynook add DB_USER
+keynook add DB_USER --private
 ```
 
 Then start the app through Keynook. The first run asks with Touch ID, and later ones don't for 15 minutes:
@@ -178,7 +178,7 @@ keynook run -- npm run dev
 When another project needs a different database under the same name, store this one under its own name and point the name at it. The same command switches between a test and a live database:
 
 ```sh
-keynook add DATABASE_URL_SHOP
+keynook add DATABASE_URL_SHOP --private
 keynook use DATABASE_URL DATABASE_URL_SHOP
 ```
 
@@ -186,16 +186,17 @@ If the project already has a `.env` with the real values, `keynook scan` moves t
 
 ## Keys for every program
 
-By default a key reaches a program only through `keynook run`, which asks first and hides the value in the output. Sharing a key gives it to every program instead, the way an `export` line in `~/.zshrc` would, without writing the value into that file.
+A new key is shared: every program gets it, the way an `export` line in `~/.zshrc` would give it, without the value being written into that file. A private key reaches a program only through `keynook run`, which can ask first and hides the value in the output.
 
 ```sh
-keynook share OPENAI_API_KEY          # asks with Touch ID first
-keynook add GEMINI_API_KEY --share    # add a key and share it at once
+keynook add GEMINI_API_KEY            # added and shared (asks first when approval is on)
+keynook add STRIPE_SECRET_KEY --private
+keynook share OPENAI_API_KEY          # share a private key
+keynook unshare OPENAI_API_KEY        # make a shared key private
 keynook share                         # lists the shared keys (--json for scripts)
-keynook unshare OPENAI_API_KEY
 ```
 
-In the full-screen view, press `w` on a key to share or unshare it, or press `tab` in the New key panel to share a key as you add it. Shared keys show ◆ shared, and the header counts them.
+In the full-screen view, press `w` on a key to share or unshare it. The New key panel shares a key as you add it; press `tab` there to keep it private. Shared keys show ◆ shared, and the header counts them.
 
 A shared key goes to every new terminal, and every app you open from then on, with no `keynook run`. Apps already open keep what they had until you reopen them; new terminal tabs pick up keys you share or change.
 
@@ -270,7 +271,7 @@ In a pipe or a script, plain `keynook` prints the names instead.
 | `keynook run -- CMD` | Run a command with the keys the project here needs, after approval. `-k NAME` adds a key; `--no-mask` shows values in the output |
 | `keynook status` | What the project here reads, which key fills each name, and whether it's approved. `--json` for scripts and agents; it never holds a value |
 | `keynook env-file` | Serve the project's `.env` from a named pipe, so tools that read `.env` themselves work without the values on disk (macOS and Linux) |
-| `keynook add NAME` | Store a new key. Asks with typing hidden, reads a pipe, or opens a system dialog when there's no terminal; `--paste` takes the clipboard |
+| `keynook add NAME` | Store a new key and share it with every new terminal and app; `--private` keeps it for `keynook run`. Asks with typing hidden, reads a pipe, or opens a system dialog when there's no terminal; `--paste` takes the clipboard |
 | `keynook set NAME` | Replace a key's value |
 | `keynook rename OLD NEW` | Rename a key, keeping its value and every project that uses it |
 | `keynook remove NAME` | Delete a key. Asks first; `--yes` doesn't |

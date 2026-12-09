@@ -33,6 +33,7 @@ None. This release needs no changes from you.
 
 ### Changed
 
+- **New keys are shared.** `keynook add`, `keynook set` for a key you didn't have, and the New key panel now give the key to every new terminal and app as an environment variable, asking first when approval is on. Add `--private`, or press `tab` in the panel, to keep a key for `keynook run` only. `keynook scan` shares keys it moves out of your shell's startup files and history, which every terminal had before; keys from a project's files stay private.
 - **New terminals no longer wait for shared keys.** Shared keys now live in your login session, put there at login and updated as soon as one changes, so a terminal opened afterwards already has them. The block in your shell's startup file starts no program when the terminal is up to date, where it used to start Keynook to read every shared key (30–40 ms with 7 keys); it asks Keynook only over SSH, or in a terminal app opened before a key changed. Keynook also reads several keys at once, so `keynook run` and the fallback are faster with many keys.
 
 ### Fixed

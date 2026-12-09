@@ -70,7 +70,8 @@ impl Row {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Prompt {
     NewName,
-    /// A value for `name`; for a new key, `share` says whether to share it once saved.
+    /// A value for `name`; for a new key, `share` says whether to share it once saved, which
+    /// it is unless the person keeps it private.
     Value {
         name: KeyName,
         new: bool,
@@ -412,7 +413,7 @@ impl Screen {
                         prompt: Prompt::Value {
                             name: key,
                             new: true,
-                            share: false,
+                            share: true,
                         },
                         text: String::new(),
                     };
@@ -427,7 +428,7 @@ impl Screen {
                         prompt: Prompt::Value {
                             name,
                             new,
-                            share: false,
+                            share: new,
                         },
                         text: String::new(),
                     };
@@ -561,7 +562,7 @@ impl Screen {
                 self.mode = Mode::Browse;
                 return;
             }
-            // A new key can be shared as it's saved.
+            // A new key is shared as it's saved, unless tab keeps it private.
             KeyCode::Tab => {
                 if let Prompt::Value {
                     new: true, share, ..
@@ -603,7 +604,7 @@ impl Screen {
                         prompt: Prompt::Value {
                             name,
                             new: true,
-                            share: false,
+                            share: true,
                         },
                         text: String::new(),
                     }

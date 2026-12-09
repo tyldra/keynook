@@ -9,17 +9,21 @@ use crate::input::ValueInput;
 use crate::terminal::{self, Style};
 use crate::{Failure, Outcome};
 
-/// Store a new key.
+/// Store a new key and share it with every new terminal and app, as an environment variable.
 ///
 /// Asks for the value with typing hidden, or reads it from a pipe or --paste. With no
-/// terminal and no input, as when an agent runs it, a dialog asks you for it.
+/// terminal and no input, as when an agent runs it, a dialog asks you for it. With approval
+/// on, sharing asks you first. --private keeps the key for keynook run only.
 #[derive(clap::Args, Debug)]
 pub struct Add {
     name: String,
     #[command(flatten)]
     input: ValueInput,
-    /// Also share it with every new terminal and app (asks you first), as keynook share does.
+    /// Keep it out of terminals and apps: only keynook run hands it out.
     #[arg(long)]
+    private: bool,
+    /// New keys are shared already; kept so scripts written for 1.x still run.
+    #[arg(long, hide = true, conflicts_with = "private")]
     share: bool,
 }
 
@@ -36,19 +40,15 @@ impl Add {
         }
         let value = self.input.read(&name)?;
         context.keynook.add(&name, &value, false)?;
-        terminal::say(&format!("Added {name}."));
-        if self.share {
-            let applied = crate::share::share(&context, &name)?;
-            terminal::say(&format!(
-                "Shared {name}. New terminals and apps you open get it; ones already open don't."
-            ));
-            return crate::share::report(&applied);
+        if self.private {
+            terminal::say(&format!("Added {name}. Only keynook run hands it out."));
+            return Ok(());
         }
-        Ok(())
+        share_new(&context, &name)
     }
 }
 
-/// Replace a key's value.
+/// Replace a key's value. A key that wasn't there yet is added and shared, as keynook add does.
 #[derive(clap::Args, Debug)]
 pub struct Set {
     name: String,
@@ -61,13 +61,38 @@ impl Set {
         let context = Context::current();
         let name = key_name(&self.name)?;
         let value = self.input.read(&name)?;
+        let new = context.keynook.value(&name)?.is_none();
         context.keynook.add(&name, &value, true)?;
+        if new {
+            return share_new(&context, &name);
+        }
         terminal::say(&format!("Saved {name}."));
         if context.keynook.shared_keys().load().contains(&name) {
             // Terminals and apps opened from now on get the new value.
             return crate::share::report(&crate::share::sync(&context, &[]));
         }
         Ok(())
+    }
+}
+
+/// Shares a key just added, as every new key is. When sharing fails (approval refused, say) the
+/// key stays stored and private, and the person is told how to share it later.
+fn share_new(context: &Context, name: &keynook_core::KeyName) -> Outcome {
+    match crate::share::share(context, name) {
+        Ok(applied) => {
+            terminal::say(&format!(
+                "Added {name}. New terminals and apps get it as ${name}; ones already open don't."
+            ));
+            crate::share::report(&applied)
+        }
+        Err(error) => {
+            terminal::warn(&format!(
+                "Added {name}, but kept it private: {}",
+                error.message
+            ));
+            terminal::dim(&format!("Share it later with: keynook share {name}"));
+            Err(Failure::Exit(1))
+        }
     }
 }
 

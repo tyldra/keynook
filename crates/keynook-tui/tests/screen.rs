@@ -544,29 +544,49 @@ fn approvals_until_revoked_need_the_person() {
     assert!(drawn(&mut screen).contains("until revoked"));
 }
 
+/// Opens the New key panel and types `name` and a value, ready to save.
+fn type_new_key(screen: &mut Screen, host: &TestHost, name: &str) {
+    press(screen, host, KeyCode::Char('a'));
+    for c in name.chars() {
+        press(screen, host, KeyCode::Char(c));
+    }
+    press(screen, host, KeyCode::Enter);
+    for c in "value-123456".chars() {
+        press(screen, host, KeyCode::Char(c));
+    }
+}
+
 #[test]
-fn a_new_key_can_be_shared_as_it_is_saved() {
+fn a_new_key_is_shared_as_it_is_saved() {
     let home = tempfile::tempdir().unwrap();
     let host = host(home.path(), true);
     let mut screen = Screen::new(&host);
-    press(&mut screen, &host, KeyCode::Char('a'));
-    for c in "NEW_KEY".chars() {
-        press(&mut screen, &host, KeyCode::Char(c));
-    }
-    press(&mut screen, &host, KeyCode::Enter);
-    for c in "value-123456".chars() {
-        press(&mut screen, &host, KeyCode::Char(c));
-    }
+    type_new_key(&mut screen, &host, "NEW_KEY");
     let shown = drawn(&mut screen);
-    assert!(shown.contains("Share  no"), "{shown}");
-    assert!(shown.contains("tab share"), "{shown}");
-    press(&mut screen, &host, KeyCode::Tab);
-    assert!(drawn(&mut screen).contains("Share  ◆ yes"));
+    assert!(shown.contains("Share  ◆ yes"), "{shown}");
+    assert!(shown.contains("tab keep private"), "{shown}");
     press(&mut screen, &host, KeyCode::Enter);
     let name = KeyName::new("NEW_KEY").unwrap();
     assert!(host.keynook.value(&name).unwrap().is_some());
     assert!(host.keynook.shared_keys().load().contains(&name));
     assert_eq!(host.asked.get(), 1, "sharing asks the person");
+}
+
+#[test]
+fn tab_keeps_a_new_key_private() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    type_new_key(&mut screen, &host, "NEW_KEY");
+    press(&mut screen, &host, KeyCode::Tab);
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("Share  no"), "{shown}");
+    assert!(shown.contains("tab share"), "{shown}");
+    press(&mut screen, &host, KeyCode::Enter);
+    let name = KeyName::new("NEW_KEY").unwrap();
+    assert!(host.keynook.value(&name).unwrap().is_some());
+    assert!(!host.keynook.shared_keys().load().contains(&name));
+    assert_eq!(host.asked.get(), 0, "a private key asks nothing");
 }
 
 #[test]
@@ -672,8 +692,9 @@ fn tab_keeps_the_new_key_panel_still_and_its_keys_centred() {
         (top, keys)
     };
     let (before, keys) = frame(&mut screen);
+    assert!(drawn(&mut screen).contains("◆ yes"), "new keys are shared");
     press(&mut screen, &host, KeyCode::Tab);
-    assert!(drawn(&mut screen).contains("◆ yes"));
+    assert!(drawn(&mut screen).contains("Share  no"));
     let (after, _) = frame(&mut screen);
     assert_eq!(before, after, "tab doesn't move or resize the panel");
     // Inside the panel's edges, as much room left of the keys as right of them.

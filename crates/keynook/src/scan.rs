@@ -1,8 +1,9 @@
 //! `keynook scan`: plain-text keys, moved into the secret store.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
+use keynook_core::KeyName;
 use keynook_core::scan::{self, Finding, Place};
 
 use crate::context::Context;
@@ -13,7 +14,9 @@ use crate::{Failure, Outcome};
 ///
 /// Looks in the project here (.env and similar files), your shell's startup files and its
 /// history. Each one found is stored, then its line is deleted from the file. A key you
-/// already have with another value is left for you to decide.
+/// already have with another value is left for you to decide. Keys from the startup files
+/// and history are shared with every new terminal and app, as new keys are; a project's stay
+/// with that project, through keynook run.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct Scan {
@@ -55,6 +58,7 @@ impl Scan {
         }
         let mut lines: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
         let (mut moved, mut kept) = (0, 0);
+        let mut to_share = BTreeSet::new();
         for finding in &findings {
             let place = format!("{}:{}", context.display(&finding.file), finding.line);
             if !self.yes && !terminal::confirm(&format!("Move {} from {place}?", finding.name)) {
@@ -68,6 +72,9 @@ impl Scan {
                         .or_default()
                         .push(finding.line);
                     moved += 1;
+                    if finding.place != Place::Project {
+                        to_share.insert(finding.name.clone());
+                    }
                 }
                 Ok(false) => {
                     terminal::warn(&format!(
@@ -89,6 +96,9 @@ impl Scan {
             "Moved {moved} into the {}.",
             context.keynook.store_name
         ));
+        if !share_all(&context, to_share) {
+            kept += 1;
+        }
         if findings
             .iter()
             .any(|f| f.place == Place::History && lines.contains_key(&f.file))
@@ -102,6 +112,44 @@ impl Scan {
         }
         Ok(())
     }
+}
+
+/// Shares keys moved out of the shell's own files, which every terminal had before, so they
+/// still do. Asks once for all of them. False when they couldn't be shared.
+fn share_all(context: &Context, names: BTreeSet<KeyName>) -> bool {
+    let file = context.keynook.shared_keys();
+    let mut shared = file.load();
+    let new: Vec<KeyName> = names
+        .into_iter()
+        .filter(|name| !shared.contains(name))
+        .collect();
+    if new.is_empty() {
+        return true;
+    }
+    let listed = new
+        .iter()
+        .map(KeyName::as_str)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let shared_now = context
+        .confirm_person(&format!("share {listed} with every program"))
+        .and_then(|()| {
+            shared.extend(new.iter().cloned());
+            file.save(&shared)
+        });
+    if let Err(error) = shared_now {
+        terminal::warn(&format!("Kept {listed} private: {}", error.message));
+        terminal::dim("Share them later with: keynook share NAME");
+        return false;
+    }
+    let applied = crate::share::sync(context, &[]);
+    for problem in &applied.problems {
+        terminal::warn(problem);
+    }
+    terminal::say(&format!(
+        "Shared {listed}; new terminals and apps get them, as they did from your startup files."
+    ));
+    applied.problems.is_empty()
 }
 
 /// Stores a finding's value. True when the store now has it (stored or already the same);

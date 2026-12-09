@@ -562,7 +562,11 @@ fn panel(screen: &Screen) -> Option<Panel> {
                         },
                     ),
                 ],
-                keys: vec![("enter", "save"), ("tab", "share"), ("esc", "cancel")],
+                keys: vec![
+                    ("enter", "save"),
+                    ("tab", if *share { "keep private" } else { "share" }),
+                    ("esc", "cancel"),
+                ],
             },
             Prompt::Value {
                 name, new: false, ..
