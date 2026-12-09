@@ -182,7 +182,7 @@ keynook add DATABASE_URL_SHOP --private
 keynook use DATABASE_URL DATABASE_URL_SHOP
 ```
 
-If the project already has a `.env` with the real values, `keynook scan` moves them into your secret store instead of `keynook add`. For a tool that reads `.env` itself, such as Docker Compose, `keynook env-file` serves it without writing it to disk (macOS and Linux). Before handing the project to a coding agent, `keynook allow --for 1h` lets its commands run for an hour without asking; the agent still never sees the values.
+If the project already has a `.env` with the real values, `keynook scan` moves them into your secret store instead of `keynook add`. For a tool that reads `.env` itself, such as Docker Compose, `keynook env-file -- docker compose up` serves it without writing it to disk, only while the command runs (macOS and Linux). Before handing the project to a coding agent, `keynook allow --for 1h` lets its commands run for an hour without asking; the agent still never sees the values.
 
 ## Keys for every program
 
@@ -270,7 +270,7 @@ In a pipe or a script, plain `keynook` prints the names instead.
 | --- | --- |
 | `keynook run -- CMD` | Run a command with the keys the project here needs, after approval. `-k NAME` adds a key; `--no-mask` shows values in the output |
 | `keynook status` | What the project here reads, which key fills each name, and whether it's approved. `--json` for scripts and agents; it never holds a value |
-| `keynook env-file` | Serve the project's `.env` from a named pipe, so tools that read `.env` themselves work without the values on disk (macOS and Linux) |
+| `keynook env-file -- <command>` | Run a command with the project's `.env` served from a named pipe, so tools that read `.env` themselves work without the values on disk; the pipe goes when the command ends. Without a command, serves until Ctrl-C (macOS and Linux) |
 | `keynook add NAME` | Store a new key and share it with every new terminal and app; `--private` keeps it for `keynook run`. Asks with typing hidden, reads a pipe, or opens a system dialog when there's no terminal; `--paste` takes the clipboard |
 | `keynook set NAME` | Replace a key's value |
 | `keynook rename OLD NEW` | Rename a key, keeping its value and every project that uses it |

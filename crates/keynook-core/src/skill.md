@@ -14,9 +14,9 @@ Keys live in the system's secret store. You never see their values.
 - Check first with `keynook status --json`: which names the project reads, which keys are
   missing, and whether access is granted. It never contains a value. `keynook list --json`
   gives the names of every stored key, also without values.
-- A tool that reads `.env` itself (a framework, Docker Compose): never write the file. Start
-  `keynook env-file` in the background; it serves the project's `.env` from a pipe that never
-  touches the disk, until you stop it with Ctrl-C (macOS and Linux).
+- A tool that reads `.env` itself (a framework, Docker Compose): never write the file. Run it
+  as `keynook env-file -- <command>`: the project's `.env` is a pipe that never touches the
+  disk, there only while the command runs (macOS and Linux).
 - A missing key: run `keynook add NAME`. The person types the value in a system dialog.
   Never ask for a key in chat, and never write one to a file, a command line or a commit.
 - A name the files don't list: `keynook need NAME`. A key under another name:

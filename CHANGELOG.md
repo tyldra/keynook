@@ -31,6 +31,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 None. This release needs no changes from you.
 
+### Added
+
+- **`keynook env-file` runs your command too.** `keynook env-file -- docker compose up` serves the project's `.env` from a pipe while the command runs and removes it when the command ends, so one terminal is enough and no pipe is left behind. It asks for approval once, before the command starts, and exits with the command's own status.
+
 ### Changed
 
 - **New keys are shared.** `keynook add`, `keynook set` for a key you didn't have, and the New key panel now give the key to every new terminal and app as an environment variable, asking first when approval is on. Add `--private`, or press `tab` in the panel, to keep a key for `keynook run` only. `keynook scan` shares keys it moves out of your shell's startup files and history, which every terminal had before; keys from a project's files stay private.

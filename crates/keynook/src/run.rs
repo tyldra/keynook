@@ -98,7 +98,7 @@ fn missing(name: &KeyName, store: &str) -> KeynookError {
 }
 
 /// The shell's way of reporting a status: the code, or 128 plus the signal.
-fn code(status: ExitStatus) -> i32 {
+pub fn code(status: ExitStatus) -> i32 {
     if let Some(code) = status.code() {
         return code;
     }

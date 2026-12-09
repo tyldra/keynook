@@ -62,7 +62,7 @@ A new version cleans up after older ones by itself. Keynook keeps the version th
 
 Sharing a key (`keynook share NAME`) adds the block and the login item; unsharing the last shared key removes them. The shared keys live in the login session: the login item puts them there at each login, and Keynook updates the session at once when you share, change, rename or delete a shared key. Each update also sets `KEYNOOK_SESSION` to a new token and saves it in `session` in Keynook's folder. The block compares the two with the shell's own commands, and asks `keynook` for the shared keys only when they differ: over SSH, in a terminal app opened before the login item ran, or after a key changed. No value is written to any file. On Windows, which has no login session Keynook uses, the block asks `keynook` each time PowerShell starts. Apps already open keep what they had.
 
-`keynook env-file` also makes a named pipe at a project's `.env` while it runs, and a `/.env` line in that project's `.git/info/exclude`; the pipe goes when it stops.
+`keynook env-file` also makes a named pipe at a project's `.env` while it runs, and a `/.env` line in that project's `.git/info/exclude`; the pipe goes when it stops, or when the command it runs (`keynook env-file -- <command>`) ends.
 
 Uninstall also removes what 0.x added, if an update hasn't already: the `# >>> keynook >>>` block in your shell's startup file, the login item (`~/Library/LaunchAgents/keynook.publish.plist` and `~/Library/Logs/keynook.log` on macOS, `~/.config/autostart/keynook-publish.desktop` on Linux, the `Keynook\Publish` task on Windows), keys in the login session, and its files in Keynook's folder.
 

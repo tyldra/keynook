@@ -6,13 +6,20 @@ use crate::Outcome;
 ///
 /// Puts a named pipe at the project's .env (or PATH) and answers each read with the
 /// project's names and values while it is approved. Tools that read .env themselves
-/// (frameworks, Docker Compose) work unchanged. Runs until you press Ctrl-C, then removes
-/// the pipe. macOS and Linux.
+/// (frameworks, Docker Compose) work unchanged. macOS and Linux.
+///
+///   keynook env-file -- docker compose up
+///
+/// With a command after --, the pipe is there while the command runs and goes when it
+/// ends, so one terminal does it all. Without one, it serves until you press Ctrl-C.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct EnvFile {
     /// Where the pipe goes; the project's .env by default.
     path: Option<std::path::PathBuf>,
+    /// The command to run while the pipe is there, after --.
+    #[arg(last = true, value_name = "COMMAND")]
+    command: Vec<String>,
 }
 
 #[cfg(not(unix))]
@@ -29,7 +36,7 @@ impl EnvFile {
 #[cfg(unix)]
 impl EnvFile {
     pub fn run(&self) -> Outcome {
-        unix::serve(self.path.as_deref())
+        unix::serve(self.path.as_deref(), &self.command)
     }
 }
 
@@ -42,14 +49,20 @@ mod unix {
     use std::path::Path;
     use std::sync::OnceLock;
 
+    use keynook_core::project::Project;
     use keynook_core::{Access, KeynookError};
     use time::OffsetDateTime;
 
-    use crate::Outcome;
     use crate::context::Context;
     use crate::terminal;
+    use crate::{Failure, Outcome};
 
     static PIPE: OnceLock<CString> = OnceLock::new();
+
+    /// While a command runs, Ctrl-C is the command's to handle: Keynook waits for it to end
+    /// and then removes the pipe. A caught signal, unlike an ignored one, goes back to its
+    /// default in the command when it starts.
+    extern "C" fn wait_for_command(_: libc::c_int) {}
 
     extern "C" fn remove_and_exit(signal: libc::c_int) {
         if let Some(path) = PIPE.get() {
@@ -60,7 +73,7 @@ mod unix {
         unsafe { libc::_exit(128 + signal) };
     }
 
-    pub fn serve(path: Option<&Path>) -> Outcome {
+    pub fn serve(path: Option<&Path>, command: &[String]) -> Outcome {
         let context = Context::current();
         let project = context.project_here()?;
         let path = path.map_or_else(|| project.root.join(".env"), Path::to_owned);
@@ -87,31 +100,92 @@ mod unix {
             .into());
         }
         let _ = PIPE.set(c_path);
-        // SAFETY: the handler only calls async-signal-safe functions.
+        // SAFETY: the handlers only call async-signal-safe functions, or none.
         unsafe {
             for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
                 libc::signal(signal, remove_and_exit as *const () as libc::sighandler_t);
             }
+            if !command.is_empty() {
+                libc::signal(
+                    libc::SIGINT,
+                    wait_for_command as *const () as libc::sighandler_t,
+                );
+            }
         }
         exclude_from_git(&project.root, &path);
-        terminal::say(&format!(
-            "Serving {} for {}. Press Ctrl-C to stop; the pipe goes with it.",
-            context.display(&path),
-            project.name()
-        ));
+        if command.is_empty() {
+            terminal::say(&format!(
+                "Serving {} for {}. Press Ctrl-C to stop; the pipe goes with it.",
+                context.display(&path),
+                project.name()
+            ));
+            return answer_reads(&context, &project, &path);
+        }
+        let outcome = run_with_pipe(context, project, &path, command);
+        let _ = std::fs::remove_file(&path);
+        outcome
+    }
+
+    /// Asks for approval once, before the command starts, so no prompt interrupts it; then
+    /// answers reads beside it and returns the command's own exit status.
+    fn run_with_pipe(
+        context: Context,
+        project: Project,
+        path: &Path,
+        command: &[String],
+    ) -> Outcome {
+        let plan = context.keynook.plan(&project)?;
+        match context
+            .keynook
+            .access(&plan, Some(&command.join(" ")), OffsetDateTime::now_utc())
+        {
+            Access::Granted(_) => {}
+            Access::Denied => {
+                terminal::say("keynook: not approved; the command didn't run.");
+                return Err(Failure::Exit(crate::run::NO_ACCESS));
+            }
+            Access::Unavailable(reason) => {
+                terminal::say(&format!("keynook: couldn't ask for approval: {reason}."));
+                terminal::say("Approve this project for a while in a terminal: keynook allow");
+                return Err(Failure::Exit(crate::run::NO_ACCESS));
+            }
+        }
+        let served = path.to_owned();
+        // The answering thread waits for readers until the process ends; nothing joins it.
+        std::thread::spawn(move || {
+            if let Err(Failure::Error(error)) = answer_reads(&context, &project, &served) {
+                terminal::warn(&format!("keynook: {}", error.message));
+            }
+        });
+        crate::hardening::restore();
+        let status = std::process::Command::new(&command[0])
+            .args(&command[1..])
+            .status()
+            .map_err(|error| {
+                KeynookError::new(format!("Couldn't start {}: {error}", command[0]))
+            })?;
+        match crate::run::code(status) {
+            0 => Ok(()),
+            code => Err(Failure::Exit(code)),
+        }
+    }
+
+    /// Answers each program that opens `path` with the project's keys, while it's approved.
+    /// Returns only when the pipe stops working.
+    fn answer_reads(context: &Context, project: &Project, path: &Path) -> Outcome {
         loop {
             // Blocks until a program opens the file to read it.
-            let mut pipe = match std::fs::OpenOptions::new().write(true).open(&path) {
+            let mut pipe = match std::fs::OpenOptions::new().write(true).open(path) {
                 Ok(pipe) => pipe,
                 Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
                 Err(error) => {
-                    let _ = std::fs::remove_file(&path);
+                    let _ = std::fs::remove_file(path);
                     return Err(
                         KeynookError::new(format!("The pipe stopped working: {error}")).into(),
                     );
                 }
             };
-            let plan = context.keynook.plan(&project)?;
+            let plan = context.keynook.plan(project)?;
             let text = match context
                 .keynook
                 .access(&plan, Some(".env"), OffsetDateTime::now_utc())
