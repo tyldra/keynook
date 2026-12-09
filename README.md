@@ -197,13 +197,13 @@ keynook unshare OPENAI_API_KEY
 
 In the full-screen view, press `w` on a key to share or unshare it, or press `tab` in the New key panel to share a key as you add it. Shared keys show ◆ shared, and the header counts them.
 
-A shared key goes to every new terminal, and every app you open from then on, with no `keynook run`. Terminals and apps already open keep what they had until you reopen them.
+A shared key goes to every new terminal, and every app you open from then on, with no `keynook run`. Apps already open keep what they had until you reopen them; new terminal tabs pick up keys you share or change.
 
 **Share a key when** every tool needs it wherever you are, and you'd otherwise put it in your shell's startup file: an AI tool's key you use from any folder, say, or a token for a command-line tool.
 
 **Keep a key unshared when** it belongs to one project (a database password, a payment provider's key), when it can spend money or change things you care about, or when you run code you don't trust, such as a new package's install script. Any program can read a shared key, coding agents included: `echo $OPENAI_API_KEY` prints it, and nothing hides it in their output.
 
-Sharing the first key adds a marked `# >>> keynook shared keys >>>` block to your shell's startup file, which asks Keynook for the shared keys each time a terminal starts, and a login item that gives them to apps. Unsharing the last key removes both, and so does `keynook uninstall`.
+Shared keys live in your login session: a login item puts them there at each login, and Keynook updates the session as soon as you share, change, rename or delete one, so terminals and apps opened afterwards already have them. Sharing the first key also adds a marked `# >>> keynook shared keys >>>` block to your shell's startup file. When the terminal already has the current keys, the block starts no program; over SSH, or in a terminal app opened before a key changed, it asks Keynook for them. Unsharing the last key removes the block and the login item, and so does `keynook uninstall`.
 
 ## Coding agents
 

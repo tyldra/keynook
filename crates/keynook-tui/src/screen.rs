@@ -25,8 +25,9 @@ pub trait Host {
         let _ = (name, on);
         Err(KeynookError::new("Run keynook share in a terminal."))
     }
-    /// A shared key was renamed or deleted: the old name leaves terminals and apps.
-    fn shared_changed(&self, gone: &KeyName) {
+    /// A shared key changed: terminals and apps opened from now on get the new value, and a
+    /// renamed or deleted key's old name (`gone`) leaves them.
+    fn shared_changed(&self, gone: Option<&KeyName>) {
         let _ = gone;
     }
     /// Writes the agent skill, as `keynook setup` does, and says for which agents.
@@ -304,7 +305,7 @@ impl Screen {
                         Ok(_) => {
                             self.say(format!("Deleted {name}"));
                             if was_shared {
-                                host.shared_changed(&name);
+                                host.shared_changed(Some(&name));
                             }
                         }
                         Err(error) => self.fail(error),
@@ -617,6 +618,9 @@ impl Screen {
                         } else {
                             format!("Saved {name}")
                         });
+                        if !new && self.shared.contains(&name) {
+                            host.shared_changed(None);
+                        }
                         if new && share {
                             match host.share(&name, true) {
                                 Ok(_) => self.say(format!(
@@ -637,7 +641,7 @@ impl Screen {
                 Ok(new) => match keynook.rename(&old, &new) {
                     Ok(()) => {
                         if self.shared.contains(&old) {
-                            host.shared_changed(&old);
+                            host.shared_changed(Some(&old));
                         }
                         self.say(format!("Renamed {old} to {new}"));
                         self.reload(host);

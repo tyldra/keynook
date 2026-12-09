@@ -27,6 +27,18 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Action needed
+
+None. This release needs no changes from you.
+
+### Changed
+
+- **New terminals no longer wait for shared keys.** Shared keys now live in your login session, put there at login and updated as soon as one changes, so a terminal opened afterwards already has them. The block in your shell's startup file starts no program when the terminal is up to date, where it used to start Keynook to read every shared key (30–40 ms with 7 keys); it asks Keynook only over SSH, or in a terminal app opened before a key changed. Keynook also reads several keys at once, so `keynook run` and the fallback are faster with many keys.
+
+### Fixed
+
+- **Changing a shared key's value reaches new terminals and apps.** `keynook set` and editing in the full-screen view now update the login session, as sharing and unsharing already did.
+
 ## [1.2.0] - 2026-12-08
 
 **Updates now keep your coding agents' skill current, and the skill knows more of Keynook.**

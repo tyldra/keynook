@@ -48,8 +48,9 @@ impl keynook_tui::Host for Host {
         })
     }
 
-    fn shared_changed(&self, gone: &KeyName) {
-        crate::share::sync(&self.context, std::slice::from_ref(gone));
+    fn shared_changed(&self, gone: Option<&KeyName>) {
+        let gone = gone.map(std::slice::from_ref).unwrap_or_default();
+        crate::share::sync(&self.context, gone);
     }
 
     fn set_up_agents(&self) -> Result<String, KeynookError> {

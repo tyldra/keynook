@@ -63,6 +63,10 @@ impl Set {
         let value = self.input.read(&name)?;
         context.keynook.add(&name, &value, true)?;
         terminal::say(&format!("Saved {name}."));
+        if context.keynook.shared_keys().load().contains(&name) {
+            // Terminals and apps opened from now on get the new value.
+            return crate::share::report(&crate::share::sync(&context, &[]));
+        }
         Ok(())
     }
 }

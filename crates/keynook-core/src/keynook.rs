@@ -15,7 +15,7 @@ use crate::private_files::write_private;
 use crate::project::{Project, ProjectBook, ProjectEntry};
 use crate::settings::{Settings, SettingsFile};
 use crate::shared::SharedKeys;
-use crate::store::SecretStore;
+use crate::store::{SecretStore, read_all};
 use crate::{KeyName, SecretValue};
 
 pub struct Keynook {
@@ -86,13 +86,11 @@ impl Keynook {
 
     /// The shared keys that are still stored, with their values.
     pub fn shared_values(&self) -> Result<Vec<(KeyName, SecretValue)>> {
-        let mut values = Vec::new();
-        for name in self.shared_keys().load() {
-            if let Some(value) = self.value(&name)? {
-                values.push((name, value));
-            }
-        }
-        Ok(values)
+        let names: Vec<KeyName> = self.shared_keys().load().into_iter().collect();
+        Ok(read_all(self.store.as_ref(), &names)?
+            .into_iter()
+            .filter_map(|(name, value)| Some((name, value?)))
+            .collect())
     }
 
     /// Whether the full-screen view has greeted this person. The mark lives in Keynook's
@@ -265,13 +263,13 @@ impl Keynook {
 
     /// The values for `plan`'s filled needs, under the names the program reads.
     pub fn values(&self, plan: &Plan) -> Result<Vec<(KeyName, SecretValue)>> {
-        let mut values = Vec::new();
-        for need in plan.filled() {
-            if let Some(value) = self.store.value(&need.key)? {
-                values.push((need.name.clone(), value));
-            }
-        }
-        Ok(values)
+        let needs: Vec<&Need> = plan.filled().collect();
+        let keys: Vec<KeyName> = needs.iter().map(|need| need.key.clone()).collect();
+        Ok(needs
+            .iter()
+            .zip(read_all(self.store.as_ref(), &keys)?)
+            .filter_map(|(need, (_, value))| Some((need.name.clone(), value?)))
+            .collect())
     }
 
     /// Adds `name` to what `project` needs, or takes it out.

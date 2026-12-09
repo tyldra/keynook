@@ -206,7 +206,11 @@ old line
         );
         assert!(!zsh.contains("old line"), "{zsh}");
         assert!(
-            zsh.contains(&crate::shared::block(crate::shared::Shell::Zsh, "keynook")),
+            zsh.contains(&crate::shared::block(
+                crate::shared::Shell::Zsh,
+                "keynook",
+                &crate::shared::session_file(&environment)
+            )),
             "{zsh}"
         );
         assert_eq!(

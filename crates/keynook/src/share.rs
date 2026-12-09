@@ -154,7 +154,7 @@ impl SharedHelper {
         let values = context.keynook.shared_values().unwrap_or_default();
         if self.target == "session" {
             if !context.environment.is_preview() {
-                shared::set_session(&values, &SystemCommandRunner);
+                shared::publish(&context.environment, &values, &[], &SystemCommandRunner);
             }
             return Ok(());
         }
@@ -162,7 +162,8 @@ impl SharedHelper {
             return Err(Failure::usage(format!("Unknown shell: {}", self.target)));
         };
         shared::refresh_login_item(&context.environment, &context.executable);
-        print!("{}", shared::exports(shell, &values));
+        let token = shared::session_token(&context.environment);
+        print!("{}", shared::exports(shell, &values, token.as_deref()));
         Ok(())
     }
 }
