@@ -31,6 +31,9 @@ pub struct Run {
     /// Show the command's output as it is, values included.
     #[arg(long)]
     no_mask: bool,
+    /// Use this environment of the project (dev, qa, prod...) instead of its current one.
+    #[arg(long, value_name = "ENV")]
+    env: Option<String>,
     /// The command and its arguments.
     #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
     command: Vec<String>,
@@ -40,7 +43,8 @@ impl Run {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let project = context.project_here()?;
-        let mut plan = context.keynook.plan(&project)?;
+        let environment = crate::context::env_name(self.env.as_ref())?;
+        let mut plan = context.keynook.plan_in(&project, environment.as_ref())?;
         let stored = context.keynook.keys()?;
         for raw in &self.keys {
             let name = key_name(raw)?;
@@ -55,6 +59,7 @@ impl Run {
                         source: Source::Added,
                     },
                     present: true,
+                    in_environment: false,
                 });
             }
         }
@@ -81,6 +86,17 @@ impl Run {
             }
         }
         let values = context.keynook.values(&plan)?;
+        if self.no_mask {
+            // Unmasked output shows values: only a person at a terminal, after approving.
+            if !(terminal::stdin_is_terminal() && terminal::is_terminal(terminal::Stream::Out)) {
+                return Err(KeynookError::with_hint(
+                    "--no-mask works only for a person at a terminal.",
+                    "Run it in your own terminal, or leave the output masked.",
+                )
+                .into());
+            }
+            context.confirm_person("show values in this command's output")?;
+        }
         let mask = !self.no_mask && context.keynook.settings().mask;
         let status = start(&self.command, &values, mask)?;
         match code(status) {

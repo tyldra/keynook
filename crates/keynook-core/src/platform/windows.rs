@@ -69,6 +69,10 @@ fn failure(what: &str, error: KeyringError) -> KeynookError {
 }
 
 impl SecretStore for CredentialManagerStore {
+    fn within(&self, scope: &str) -> Box<dyn SecretStore> {
+        Box::new(Self::new(&format!("{}.{scope}", self.service_prefix)))
+    }
+
     fn value(&self, name: &KeyName) -> Result<Option<SecretValue>> {
         match self.entry(name)?.get_password() {
             Ok(text) => SecretValue::new(text).map(Some).map_err(|error| {

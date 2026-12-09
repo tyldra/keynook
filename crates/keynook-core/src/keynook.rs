@@ -9,10 +9,10 @@ use time::OffsetDateTime;
 use crate::approval::{Approval, Approver, Request};
 use crate::error::{KeynookError, Result};
 use crate::grants::Grants;
-use crate::needs::{self, Need};
+use crate::needs::{self, Need, Source};
 use crate::paths::KeynookEnvironment;
 use crate::private_files::write_private;
-use crate::project::{Project, ProjectBook, ProjectEntry};
+use crate::project::{EnvName, Project, ProjectBook, ProjectEntry, ProjectId};
 use crate::settings::{Settings, SettingsFile};
 use crate::shared::SharedKeys;
 use crate::store::{SecretStore, read_all};
@@ -31,6 +31,8 @@ pub struct Keynook {
 pub struct Plan {
     pub project: Project,
     pub entry: ProjectEntry,
+    /// The environment whose values come first, when the project has one.
+    pub environment: Option<EnvName>,
     pub needs: Vec<NeedState>,
 }
 
@@ -39,6 +41,8 @@ pub struct NeedState {
     pub need: Need,
     /// Whether the key that fills it is in the store.
     pub present: bool,
+    /// Whether the plan's environment fills it, rather than your own key.
+    pub in_environment: bool,
 }
 
 impl Plan {
@@ -138,7 +142,8 @@ impl Keynook {
                 format!("Replace its value with: keynook set {name}"),
             ));
         }
-        self.store.set_value(value, name)
+        self.store.set_value(value, name)?;
+        self.refresh_shells()
     }
 
     /// Renames a key, keeping its value, and points every project that used it at the new
@@ -175,7 +180,7 @@ impl Keynook {
             keys.insert(new.clone());
             shared.save(&keys)?;
         }
-        Ok(())
+        self.refresh_shells()
     }
 
     /// Deletes a key. Returns false when there was none.
@@ -187,30 +192,231 @@ impl Keynook {
         if keys.remove(name) {
             shared.save(&keys)?;
         }
+        self.refresh_shells()?;
         Ok(removed)
     }
 
-    /// What `project` needs, and which keys are there.
+    /// What `project` needs in its current environment, and which keys are there.
     pub fn plan(&self, project: &Project) -> Result<Plan> {
+        self.plan_in(project, None)
+    }
+
+    /// What `project` needs in `environment` (its current one when none), and which keys
+    /// fill it. A name the environment holds takes its value from there; any other name
+    /// from your own key, so keys that are the same everywhere are stored once.
+    pub fn plan_in(&self, project: &Project, environment: Option<&EnvName>) -> Result<Plan> {
         let entry = self.projects().load(project)?;
-        let stored: BTreeSet<KeyName> = self.keys()?.into_iter().collect();
-        let needs = needs::needs(&project.root, &entry)
+        let environment = match environment {
+            Some(wanted) if entry.environments.contains(wanted) => Some(wanted.clone()),
+            Some(wanted) => return Err(no_environment(project, wanted)),
+            None => entry.current_environment(),
+        };
+        let listed = self.store.stored_names()?;
+        let stored: BTreeSet<KeyName> = listed
+            .iter()
+            .filter_map(|name| KeyName::new(name).ok())
+            .collect();
+        let in_environment = environment
+            .as_ref()
+            .map(|env| names_under(&listed, &environment_scope(&project.id, env)))
+            .unwrap_or_default();
+        let mut list = needs::needs(&project.root, &entry);
+        for name in &in_environment {
+            if !entry.removed.contains(name) && !list.iter().any(|need| &need.name == name) {
+                list.push(Need {
+                    name: name.clone(),
+                    key: name.clone(),
+                    source: Source::Environment,
+                });
+            }
+        }
+        list.sort_by(|a, b| a.name.cmp(&b.name));
+        let needs = list
             .into_iter()
-            .map(|need| NeedState {
-                present: stored.contains(&need.key),
-                need,
+            .map(|need| {
+                let here = in_environment.contains(&need.name);
+                NeedState {
+                    present: here || stored.contains(&need.key),
+                    in_environment: here,
+                    need,
+                }
             })
             .collect();
         Ok(Plan {
             project: project.clone(),
             entry,
+            environment,
             needs,
         })
     }
 
+    fn environment_store(&self, project: &Project, environment: &EnvName) -> Box<dyn SecretStore> {
+        self.store
+            .within(&environment_scope(&project.id, environment))
+    }
+
+    /// The names stored in one of `project`'s environments.
+    pub fn environment_keys(
+        &self,
+        project: &Project,
+        environment: &EnvName,
+    ) -> Result<Vec<KeyName>> {
+        let listed = self.store.stored_names()?;
+        Ok(
+            names_under(&listed, &environment_scope(&project.id, environment))
+                .into_iter()
+                .collect(),
+        )
+    }
+
+    /// One value from an environment, for the full-screen view's hints.
+    pub fn environment_value(
+        &self,
+        project: &Project,
+        environment: &EnvName,
+        name: &KeyName,
+    ) -> Result<Option<SecretValue>> {
+        self.environment_store(project, environment).value(name)
+    }
+
+    /// Stores a value in one of `project`'s environments, which it creates when new.
+    /// Without `replace`, an existing value there is an error.
+    pub fn add_to_environment(
+        &self,
+        project: &Project,
+        environment: &EnvName,
+        name: &KeyName,
+        value: &SecretValue,
+        replace: bool,
+    ) -> Result<()> {
+        let store = self.environment_store(project, environment);
+        if !replace && store.value(name)?.is_some() {
+            return Err(KeynookError::with_hint(
+                format!("{name} is already in {} {environment}.", project.name()),
+                format!("Replace its value with: keynook set {name} --env {environment}"),
+            ));
+        }
+        store.set_value(value, name)?;
+        let book = self.projects();
+        let mut entry = book.load(project)?;
+        if entry.environments.insert(environment.clone()) {
+            book.save(project, &entry)?;
+        }
+        self.refresh_shells()
+    }
+
+    /// Deletes a value from an environment. Returns false when there was none.
+    pub fn remove_from_environment(
+        &self,
+        project: &Project,
+        environment: &EnvName,
+        name: &KeyName,
+    ) -> Result<bool> {
+        let removed = self
+            .environment_store(project, environment)
+            .remove_value(name)?;
+        self.refresh_shells()?;
+        Ok(removed)
+    }
+
+    /// Deletes an environment and every value in it. Returns how many values went.
+    pub fn remove_environment(&self, project: &Project, environment: &EnvName) -> Result<usize> {
+        let book = self.projects();
+        let mut entry = book.load(project)?;
+        if !entry.environments.contains(environment) {
+            return Err(no_environment(project, environment));
+        }
+        let keys = self.environment_keys(project, environment)?;
+        let store = self.environment_store(project, environment);
+        for name in &keys {
+            store.remove_value(name)?;
+        }
+        entry.environments.remove(environment);
+        if entry.current.as_ref() == Some(environment) {
+            entry.current = None;
+        }
+        book.save(project, &entry)?;
+        self.refresh_shells()?;
+        Ok(keys.len())
+    }
+
+    /// Deletes every project environment's values, those of projects since forgotten too,
+    /// as uninstalling does. Returns how many went.
+    pub fn remove_environment_values(&self) -> Result<usize> {
+        let mut removed = 0;
+        for item in self.store.stored_names()? {
+            let Some((scope, name)) = item
+                .strip_prefix("env.")
+                .and_then(|_| item.rsplit_once('.'))
+            else {
+                continue;
+            };
+            let Ok(name) = KeyName::new(name) else {
+                continue;
+            };
+            if self.store.within(scope).remove_value(&name)? {
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
+
+    /// Makes `environment` the one `project`'s commands and shells use.
+    pub fn switch_environment(&self, project: &Project, environment: &EnvName) -> Result<()> {
+        let book = self.projects();
+        let mut entry = book.load(project)?;
+        if !entry.environments.contains(environment) {
+            return Err(no_environment(project, environment));
+        }
+        entry.current = Some(environment.clone());
+        book.save(project, &entry)?;
+        self.refresh_shells()
+    }
+
+    /// Whether shells inside `project` load its keys.
+    pub fn set_shell(&self, project: &Project, on: bool) -> Result<()> {
+        let book = self.projects();
+        let mut entry = book.load(project)?;
+        entry.shell = on;
+        book.save(project, &entry)?;
+        self.refresh_shells()
+    }
+
+    /// Rewrites the list the shell hook reads, with a new stamp, so shells inside those
+    /// projects load their keys again at the next prompt.
+    pub fn refresh_shells(&self) -> Result<()> {
+        let roots: Vec<std::path::PathBuf> = self
+            .projects()
+            .all()
+            .into_iter()
+            .filter(|(_, entry)| entry.shell)
+            .filter_map(|(_, entry)| entry.root)
+            .collect();
+        crate::shells::write(&self.environment, &roots)
+    }
+
     /// Asks, when needed, whether `plan`'s project may read its keys, and records a yes as a
     /// grant. `command` is shown in the prompt.
+    /// A protected environment (prod) asks every time, even with approval off, and keeps
+    /// no grant.
     pub fn access(&self, plan: &Plan, command: Option<&str>, now: OffsetDateTime) -> Access {
+        if plan.environment.as_ref().is_some_and(EnvName::is_protected) {
+            let keys = plan.filled().count();
+            if keys == 0 {
+                return Access::Granted(None);
+            }
+            let request = Request {
+                project: plan_label(plan),
+                command: command.map(str::to_owned),
+                keys,
+                minutes: 0,
+            };
+            return match self.approver.approve(&request) {
+                Approval::Approved => Access::Granted(None),
+                Approval::Denied => Access::Denied,
+                Approval::Unavailable(reason) => Access::Unavailable(reason),
+            };
+        }
         let settings = self.settings();
         if !settings.approval {
             return Access::Granted(None);
@@ -244,7 +450,7 @@ impl Keynook {
         now: OffsetDateTime,
     ) -> Access {
         let request = Request {
-            project: plan.project.name(),
+            project: plan_label(plan),
             command: command.map(str::to_owned),
             keys,
             minutes,
@@ -261,14 +467,39 @@ impl Keynook {
         }
     }
 
-    /// The values for `plan`'s filled needs, under the names the program reads.
+    /// The values for `plan`'s filled needs, under the names the program reads: from its
+    /// environment where that holds the name, else from your own keys.
     pub fn values(&self, plan: &Plan) -> Result<Vec<(KeyName, SecretValue)>> {
-        let needs: Vec<&Need> = plan.filled().collect();
-        let keys: Vec<KeyName> = needs.iter().map(|need| need.key.clone()).collect();
-        Ok(needs
+        let filled: Vec<&NeedState> = plan.needs.iter().filter(|n| n.present).collect();
+        let own: Vec<KeyName> = filled
             .iter()
-            .zip(read_all(self.store.as_ref(), &keys)?)
-            .filter_map(|(need, (_, value))| Some((need.name.clone(), value?)))
+            .filter(|n| !n.in_environment)
+            .map(|n| n.need.key.clone())
+            .collect();
+        let here: Vec<KeyName> = filled
+            .iter()
+            .filter(|n| n.in_environment)
+            .map(|n| n.need.name.clone())
+            .collect();
+        let mut own = read_all(self.store.as_ref(), &own)?.into_iter();
+        let mut here = match &plan.environment {
+            Some(environment) if !here.is_empty() => read_all(
+                self.environment_store(&plan.project, environment).as_ref(),
+                &here,
+            )?,
+            _ => Vec::new(),
+        }
+        .into_iter();
+        Ok(filled
+            .iter()
+            .filter_map(|state| {
+                let (_, value) = if state.in_environment {
+                    here.next()?
+                } else {
+                    own.next()?
+                };
+                Some((state.need.name.clone(), value?))
+            })
             .collect())
     }
 
@@ -307,6 +538,43 @@ impl Keynook {
         }
         book.save(project, &entry)
     }
+}
+
+/// Where an environment's values live in the store: under the project and the environment,
+/// so two projects' prod never meet. The project part is a short hash of its identity.
+pub fn environment_scope(project: &ProjectId, environment: &EnvName) -> String {
+    use sha2::{Digest, Sha256};
+    let digest: String = Sha256::digest(project.as_str())
+        .iter()
+        .take(6)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("env.{digest}.{environment}")
+}
+
+/// The key names stored under `scope`, from a listing of the whole store.
+fn names_under(listed: &[String], scope: &str) -> BTreeSet<KeyName> {
+    let lead = format!("{scope}.");
+    listed
+        .iter()
+        .filter_map(|name| name.strip_prefix(&lead))
+        .filter_map(|name| KeyName::new(name).ok())
+        .collect()
+}
+
+/// "shop", or "shop (prod)" with an environment, for prompts.
+fn plan_label(plan: &Plan) -> String {
+    match &plan.environment {
+        Some(environment) => format!("{} ({environment})", plan.project.name()),
+        None => plan.project.name(),
+    }
+}
+
+fn no_environment(project: &Project, environment: &EnvName) -> KeynookError {
+    KeynookError::with_hint(
+        format!("{} has no {environment} environment.", project.name()),
+        format!("Create it by adding a key to it: keynook add NAME --env {environment}"),
+    )
 }
 
 fn missing(name: &KeyName, store: &str) -> KeynookError {
@@ -489,6 +757,194 @@ mod tests {
             plan.entry.key_for(&name("OPENAI_API_KEY")).as_str(),
             "OPENAI_JOB"
         );
+    }
+
+    fn env(raw: &str) -> EnvName {
+        EnvName::new(raw).unwrap()
+    }
+
+    fn secret(raw: &str) -> SecretValue {
+        SecretValue::new(raw).unwrap()
+    }
+
+    #[test]
+    fn an_environment_fills_its_names_and_the_rest_come_from_your_own_keys() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("shop");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join(".env.example"),
+            "OPENAI_API_KEY=\nDATABASE_URL=\n",
+        )
+        .unwrap();
+        let k = keynook(
+            home.path(),
+            MemoryStore::with(&[
+                ("OPENAI_API_KEY", "sk-own-123456"),
+                ("DATABASE_URL", "own-db"),
+            ]),
+            Approval::Approved,
+        );
+        let project = Project::find(&root);
+        let url = name("DATABASE_URL");
+        k.add_to_environment(
+            &project,
+            &env("development"),
+            &url,
+            &secret("postgres://dev"),
+            false,
+        )
+        .unwrap();
+        k.add_to_environment(&project, &env("qa"), &url, &secret("postgres://qa"), false)
+            .unwrap();
+        k.add_to_environment(
+            &project,
+            &env("qa"),
+            &name("QA_ONLY_TOKEN"),
+            &secret("qa-token-1"),
+            false,
+        )
+        .unwrap();
+        let read = |plan: &Plan| -> Vec<(String, String)> {
+            k.values(plan)
+                .unwrap()
+                .into_iter()
+                .map(|(n, v)| (n.to_string(), v.exposed().to_owned()))
+                .collect()
+        };
+        // dev is current without choosing, as .env.development was.
+        let dev = k.plan(&project).unwrap();
+        assert_eq!(dev.environment, Some(env("dev")));
+        assert_eq!(
+            read(&dev),
+            vec![
+                ("DATABASE_URL".into(), "postgres://dev".into()),
+                ("OPENAI_API_KEY".into(), "sk-own-123456".into()),
+            ]
+        );
+        k.switch_environment(&project, &env("qa")).unwrap();
+        let qa = k.plan(&project).unwrap();
+        assert_eq!(
+            read(&qa),
+            vec![
+                ("DATABASE_URL".into(), "postgres://qa".into()),
+                ("OPENAI_API_KEY".into(), "sk-own-123456".into()),
+                ("QA_ONLY_TOKEN".into(), "qa-token-1".into()),
+            ],
+            "a name only qa holds is still passed"
+        );
+        assert!(
+            k.plan_in(&project, Some(&env("prod"))).is_err(),
+            "an environment that doesn't exist is an error, not your own keys"
+        );
+        let own = k.keys().unwrap();
+        assert_eq!(
+            own.iter().map(KeyName::as_str).collect::<Vec<_>>(),
+            vec!["DATABASE_URL", "OPENAI_API_KEY"],
+            "environment values never show among your own keys"
+        );
+        assert_eq!(k.remove_environment(&project, &env("qa")).unwrap(), 2);
+        assert_eq!(k.plan(&project).unwrap().environment, Some(env("dev")));
+        assert_eq!(
+            k.remove_environment_values().unwrap(),
+            1,
+            "uninstalling leaves no environment value behind"
+        );
+        assert_eq!(
+            k.store.stored_names().unwrap().len(),
+            2,
+            "your own keys are separate"
+        );
+    }
+
+    #[test]
+    fn two_projects_prod_never_meet() {
+        let home = tempfile::tempdir().unwrap();
+        let (a, b) = (home.path().join("a"), home.path().join("b"));
+        std::fs::create_dir_all(&a).unwrap();
+        std::fs::create_dir_all(&b).unwrap();
+        let k = keynook(home.path(), MemoryStore::default(), Approval::Approved);
+        let (a, b) = (Project::find(&a), Project::find(&b));
+        let url = name("DATABASE_URL");
+        k.add_to_environment(&a, &env("prod"), &url, &secret("postgres://a"), false)
+            .unwrap();
+        k.add_to_environment(&b, &env("prod"), &url, &secret("postgres://b"), false)
+            .unwrap();
+        assert_eq!(
+            k.environment_value(&a, &env("prod"), &url)
+                .unwrap()
+                .unwrap()
+                .exposed(),
+            "postgres://a"
+        );
+        assert_eq!(
+            k.environment_value(&b, &env("prod"), &url)
+                .unwrap()
+                .unwrap()
+                .exposed(),
+            "postgres://b"
+        );
+    }
+
+    #[test]
+    fn prod_asks_every_time_even_with_approval_off() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("shop");
+        std::fs::create_dir_all(&root).unwrap();
+        let k = keynook(home.path(), MemoryStore::default(), Approval::Approved);
+        let mut settings = k.settings();
+        settings.approval = false;
+        k.settings_file().save(&settings).unwrap();
+        let project = Project::find(&root);
+        k.add_to_environment(
+            &project,
+            &env("prod"),
+            &name("DATABASE_URL"),
+            &secret("postgres://prod"),
+            false,
+        )
+        .unwrap();
+        let plan = k.plan_in(&project, Some(&env("prod"))).unwrap();
+        assert_eq!(
+            k.access(&plan, Some("npm start"), now()),
+            Access::Granted(None)
+        );
+        assert!(
+            k.grants().active(&project.id, now()).is_none(),
+            "a yes for prod is kept for nothing"
+        );
+        let refusing = Keynook {
+            approver: Arc::new(FixedApprover(Approval::Denied)),
+            ..k
+        };
+        assert_eq!(refusing.access(&plan, None, now()), Access::Denied);
+        let headless = Keynook {
+            approver: Arc::new(FixedApprover(Approval::Unavailable("no screen".into()))),
+            ..refusing
+        };
+        assert_eq!(
+            headless.access(&plan, None, now()),
+            Access::Unavailable("no screen".into()),
+            "with nobody to ask, prod's keys stay in"
+        );
+    }
+
+    #[test]
+    fn the_shell_list_names_projects_that_load_their_keys_and_changes_stamp() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("shop");
+        std::fs::create_dir_all(&root).unwrap();
+        let k = keynook(home.path(), MemoryStore::default(), Approval::Approved);
+        let project = Project::find(&root);
+        k.set_shell(&project, true).unwrap();
+        let (first, found) = crate::shells::find(&k.environment, &root.join("src")).unwrap();
+        assert_eq!(found, project.root);
+        k.add(&name("A_KEY"), &secret("a-value-1"), false).unwrap();
+        let (second, _) = crate::shells::find(&k.environment, &root).unwrap();
+        assert_ne!(first, second, "a key change makes shells load again");
+        assert!(crate::shells::find(&k.environment, home.path()).is_none());
+        k.set_shell(&project, false).unwrap();
+        assert!(!crate::shells::any(&k.environment));
     }
 
     #[test]

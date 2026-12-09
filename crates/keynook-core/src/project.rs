@@ -173,6 +173,16 @@ pub struct ProjectEntry {
     /// Name the program reads -> key that fills it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bindings: BTreeMap<KeyName, KeyName>,
+    /// Its environments, such as dev, qa and prod. Each holds its own values under the
+    /// names the program reads; the values live in the secret store.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub environments: BTreeSet<EnvName>,
+    /// The environment chosen with `keynook env NAME`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<EnvName>,
+    /// Whether shells inside it load its keys.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shell: bool,
 }
 
 impl ProjectEntry {
@@ -184,8 +194,90 @@ impl ProjectEntry {
             .unwrap_or_else(|| name.clone())
     }
 
+    /// The environment its keys come from: the one chosen, else dev when there is one.
+    pub fn current_environment(&self) -> Option<EnvName> {
+        if let Some(current) = self
+            .current
+            .as_ref()
+            .filter(|c| self.environments.contains(*c))
+        {
+            return Some(current.clone());
+        }
+        self.environments
+            .iter()
+            .find(|e| e.as_str() == "dev")
+            .cloned()
+    }
+
     fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.removed.is_empty() && self.bindings.is_empty()
+        self.added.is_empty()
+            && self.removed.is_empty()
+            && self.bindings.is_empty()
+            && self.environments.is_empty()
+            && self.current.is_none()
+            && !self.shell
+    }
+}
+
+/// The name of a project's environment: lowercase letters, digits, - and _, at most 32.
+/// development and production are dev and prod, as .env.development and .env.production
+/// mean the same.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EnvName(String);
+
+impl EnvName {
+    pub fn new(raw: &str) -> Result<Self> {
+        let lower = raw.trim().to_ascii_lowercase();
+        let name = match lower.as_str() {
+            "development" => "dev".to_owned(),
+            "production" => "prod".to_owned(),
+            _ => lower,
+        };
+        let valid = !name.is_empty()
+            && name.len() <= 32
+            && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+        if !valid {
+            return Err(KeynookError::new(format!(
+                "{raw} isn't an environment name. Use letters, digits, - and _, such as dev, qa or prod."
+            )));
+        }
+        Ok(Self(name))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+
+    /// Production: its keys go out only after you approve, every time, even with approval off.
+    pub fn is_protected(&self) -> bool {
+        matches!(self.0.as_str(), "prod" | "live")
+    }
+}
+
+impl std::fmt::Display for EnvName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl Serialize for EnvName {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for EnvName {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        EnvName::new(&raw).map_err(|error| serde::de::Error::custom(error.message))
     }
 }
 

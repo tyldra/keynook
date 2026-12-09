@@ -42,11 +42,16 @@ impl Scan {
         let interactive = terminal::stdin_is_terminal();
         if self.list || (!self.yes && !interactive) {
             for finding in &findings {
+                let into = finding
+                    .environment
+                    .as_ref()
+                    .map(|environment| format!(" → {environment}"))
+                    .unwrap_or_default();
                 println!(
                     "{}  {}",
                     finding.name,
                     terminal::out(
-                        &format!("{}:{}", context.display(&finding.file), finding.line),
+                        &format!("{}:{}{into}", context.display(&finding.file), finding.line),
                         Style::Dim
                     )
                 );
@@ -61,7 +66,14 @@ impl Scan {
         let mut to_share = BTreeSet::new();
         for finding in &findings {
             let place = format!("{}:{}", context.display(&finding.file), finding.line);
-            if !self.yes && !terminal::confirm(&format!("Move {} from {place}?", finding.name)) {
+            let into = finding
+                .environment
+                .as_ref()
+                .map(|environment| format!(" into {environment}"))
+                .unwrap_or_default();
+            if !self.yes
+                && !terminal::confirm(&format!("Move {} from {place}{into}?", finding.name))
+            {
                 kept += 1;
                 continue;
             }
@@ -156,6 +168,25 @@ fn share_all(context: &Context, names: BTreeSet<KeyName>) -> bool {
 /// false when another value is stored under that name.
 fn take(context: &Context, finding: &Finding) -> Result<bool, keynook_core::KeynookError> {
     let value = scan::value_of(finding)?;
+    if let Some(environment) = &finding.environment {
+        let project = context.project_here()?;
+        return match context
+            .keynook
+            .environment_value(&project, environment, &finding.name)?
+        {
+            Some(stored) => Ok(stored == value),
+            None => {
+                context.keynook.add_to_environment(
+                    &project,
+                    environment,
+                    &finding.name,
+                    &value,
+                    false,
+                )?;
+                Ok(true)
+            }
+        };
+    }
     match context.keynook.value(&finding.name)? {
         Some(stored) if stored == value => {}
         Some(_) => return Ok(false),

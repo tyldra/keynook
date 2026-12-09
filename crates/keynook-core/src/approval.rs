@@ -32,7 +32,12 @@ impl Request {
         } else {
             format!("{} keys", self.keys)
         };
-        let duration = lasting(self.minutes);
+        // A protected environment asks each time and keeps no approval.
+        let duration = if self.minutes == 0 {
+            "this once".to_owned()
+        } else {
+            lasting(self.minutes)
+        };
         match &self.command {
             Some(command) => format!(
                 "give {keys} to \"{}\" in {} {duration}",

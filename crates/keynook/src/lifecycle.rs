@@ -267,6 +267,24 @@ impl Update {
     }
 }
 
+/// Asks GitHub for the newest version now, as keynook update --check does, and says what
+/// it found; the full-screen view's settings use it.
+pub fn check_for_update(context: &Context) -> Result<String, KeynookError> {
+    let store = UpdateStore::new(&context.environment.config_directory);
+    let mut state = store.load();
+    let release = updates::latest()?;
+    state.record(&release, OffsetDateTime::now_utc());
+    let _ = store.save(&state);
+    if !is_newer(&release.version, VERSION) {
+        return Ok(format!("Keynook {VERSION} is the newest version"));
+    }
+    Ok(format!(
+        "Keynook {} is out; you have {VERSION}. {}",
+        release.version,
+        updates::installation(context).how_to_update()
+    ))
+}
+
 /// Show news from the Keynook maintainers, such as steps after a change.
 #[derive(clap::Args, Debug)]
 pub struct News {}
@@ -311,9 +329,14 @@ impl Uninstall {
             if !terminal::stdin_is_terminal() {
                 return Err(Failure::usage("Add --yes to uninstall without asking."));
             }
-            let keys = context.keynook.keys().map(|k| k.len()).unwrap_or(0);
+            let keys = context
+                .keynook
+                .store
+                .stored_names()
+                .map(|k| k.len())
+                .unwrap_or(0);
             terminal::say(&format!(
-                "This deletes your {keys} keys from the {}, the agent skill, Keynook's settings and Keynook itself.",
+                "This deletes your {keys} keys and environment values from the {}, the agent skill, Keynook's settings and Keynook itself.",
                 context.keynook.store_name
             ));
             if !terminal::confirm("Uninstall Keynook?") {
@@ -336,7 +359,7 @@ impl Uninstall {
 }
 
 /// Every step goes on when one before it fails; the failures are reported.
-fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
+pub fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
     let mut done = Vec::new();
     let mut problems = Vec::new();
     let preview = context.environment.is_preview();
@@ -391,6 +414,14 @@ fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
                     "Deleted {removed} keys from the {}.",
                     context.keynook.store_name
                 ));
+            }
+            match context.keynook.remove_environment_values() {
+                Ok(0) => {}
+                Ok(gone) => done.push(format!(
+                    "Deleted {gone} project environment values from the {}.",
+                    context.keynook.store_name
+                )),
+                Err(error) => problems.push(error.message),
             }
         }
         // Without a store (a container, a server) Keynook couldn't have stored a key there,

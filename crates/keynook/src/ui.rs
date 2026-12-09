@@ -9,6 +9,8 @@ use crate::{Failure, Outcome, clipboard, terminal};
 struct Host {
     context: Context,
     project: Option<Project>,
+    /// What uninstalling from the view did, printed once the view has closed.
+    farewell: std::cell::RefCell<Option<(Vec<String>, Vec<String>)>>,
 }
 
 impl keynook_tui::Host for Host {
@@ -56,6 +58,19 @@ impl keynook_tui::Host for Host {
     fn set_up_agents(&self) -> Result<String, KeynookError> {
         crate::lifecycle::set_up_agents(&self.context)
     }
+
+    fn shells_changed(&self) {
+        crate::share::sync_blocks(&self.context);
+    }
+
+    fn check_updates(&self) -> Result<String, KeynookError> {
+        crate::lifecycle::check_for_update(&self.context)
+    }
+
+    fn uninstall(&self) -> Result<(), KeynookError> {
+        *self.farewell.borrow_mut() = Some(crate::lifecycle::uninstall(&self.context));
+        Ok(())
+    }
 }
 
 pub fn run() -> Outcome {
@@ -65,7 +80,24 @@ pub fn run() -> Outcome {
         return crate::keys::list_names(&context);
     }
     let project = context.project_here().ok();
-    let host = Host { context, project };
+    let host = Host {
+        context,
+        project,
+        farewell: Default::default(),
+    };
     keynook_tui::run(&host)
-        .map_err(|error| Failure::from(KeynookError::new(format!("The view stopped: {error}"))))
+        .map_err(|error| Failure::from(KeynookError::new(format!("The view stopped: {error}"))))?;
+    if let Some((done, problems)) = host.farewell.take() {
+        for line in &done {
+            println!("{line}");
+        }
+        for problem in &problems {
+            terminal::warn(problem);
+        }
+        if !problems.is_empty() {
+            return Err(Failure::Exit(1));
+        }
+        println!("Keynook is uninstalled.");
+    }
+    Ok(())
 }

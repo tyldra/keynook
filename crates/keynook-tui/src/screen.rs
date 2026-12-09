@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use keynook_core::approval::duration_text;
-use keynook_core::project::Project;
+use keynook_core::project::{EnvName, Project};
 use keynook_core::settings::{CLIPBOARD_CHOICES, GRANT_CHOICES, Settings, UNTIL_REVOKED};
 use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
 use time::OffsetDateTime;
@@ -36,16 +36,28 @@ pub trait Host {
             "Run keynook setup to set up coding agents.",
         ))
     }
+    /// A project started or stopped loading its keys in shells: the shell block follows.
+    fn shells_changed(&self) {}
+    /// Looks for a newer version now, and says what it found.
+    fn check_updates(&self) -> Result<String, KeynookError> {
+        Err(KeynookError::new("Run keynook update in a terminal."))
+    }
+    /// Uninstalls Keynook, as `keynook uninstall --yes` does; the view closes after.
+    fn uninstall(&self) -> Result<(), KeynookError> {
+        Err(KeynookError::new("Run keynook uninstall in a terminal."))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
     Heading(String),
-    /// A name the project reads, and whether its key is there.
+    /// A name the project reads, and whether its key is there. `environment` names the
+    /// project environment that holds its value, when one does.
     Need {
         name: KeyName,
         key: KeyName,
         present: bool,
+        environment: Option<EnvName>,
     },
     Key(KeyName),
     Blank,
@@ -71,11 +83,13 @@ impl Row {
 pub enum Prompt {
     NewName,
     /// A value for `name`; for a new key, `share` says whether to share it once saved, which
-    /// it is unless the person keeps it private.
+    /// it is unless the person keeps it private. With `environment`, the value goes into
+    /// that environment of the project instead of your own keys.
     Value {
         name: KeyName,
         new: bool,
         share: bool,
+        environment: Option<EnvName>,
     },
     Rename(KeyName),
 }
@@ -88,7 +102,9 @@ pub enum Mode {
         prompt: Prompt,
         text: String,
     },
-    ConfirmDelete(KeyName),
+    /// Delete a key, or with an environment, its value there.
+    ConfirmDelete(KeyName, Option<EnvName>),
+    ConfirmUninstall,
     /// Share a key with every program (`share` true), or stop sharing it.
     ConfirmShare {
         name: KeyName,
@@ -135,9 +151,19 @@ pub struct Screen {
     pub agents_set_up: Option<String>,
     /// What the secret store is called here, such as "Keychain".
     pub store_name: &'static str,
+    /// The project's environment in use, and all of them.
+    pub environment: Option<EnvName>,
+    pub environments: Vec<EnvName>,
+    /// Hints for the values the environment in use holds, by name.
+    pub environment_hints: HashMap<KeyName, String>,
+    /// Those values while tab shows values.
+    pub revealed_environment: HashMap<KeyName, SecretValue>,
+    /// Whether shells inside the project load its keys.
+    pub shell: bool,
 }
 
-pub const SETTINGS_ROWS: usize = 4;
+/// Approval, its length, masking, the clipboard, shells in this project, updates, uninstall.
+pub const SETTINGS_ROWS: usize = 7;
 /// The welcome's choices: add a key, set up coding agents, go to the keys.
 pub const WELCOME_ROWS: usize = 3;
 
@@ -163,6 +189,11 @@ impl Screen {
             help: false,
             agents_set_up: None,
             store_name: host.keynook().store_name,
+            environment: None,
+            environments: Vec::new(),
+            environment_hints: HashMap::new(),
+            revealed_environment: HashMap::new(),
+            shell: false,
         };
         screen.reload(host);
         if !host.keynook().welcomed() {
@@ -206,9 +237,27 @@ impl Screen {
         let matches = |name: &KeyName| filter.is_empty() || name.as_str().contains(&filter);
         let mut rows = Vec::new();
         self.access = access_text(keynook, self.project.as_ref(), &self.settings);
+        self.environment = None;
+        self.environments.clear();
+        self.environment_hints.clear();
+        self.shell = false;
         if let Some(project) = &self.project
             && let Ok(plan) = keynook.plan(project)
         {
+            self.environment = plan.environment.clone();
+            self.environments = plan.entry.environments.iter().cloned().collect();
+            self.shell = plan.entry.shell;
+            if let Some(environment) = &plan.environment {
+                for state in plan.needs.iter().filter(|n| n.in_environment) {
+                    let hint =
+                        match keynook.environment_value(project, environment, &state.need.name) {
+                            Ok(Some(value)) => value.hint(),
+                            Ok(None) => "gone".into(),
+                            Err(_) => "can't read".into(),
+                        };
+                    self.environment_hints.insert(state.need.name.clone(), hint);
+                }
+            }
             let needs: Vec<Row> = plan
                 .needs
                 .iter()
@@ -218,6 +267,7 @@ impl Screen {
                     name: n.need.name.clone(),
                     key: n.need.key.clone(),
                     present: n.present,
+                    environment: n.in_environment.then(|| plan.environment.clone()).flatten(),
                 })
                 .collect();
             if !needs.is_empty() {
@@ -240,6 +290,7 @@ impl Screen {
         // Values on show follow an add, a change, a rename or a delete.
         if self.revealed.is_some() {
             self.revealed = Some(self.read_values(host));
+            self.revealed_environment = self.read_environment_values(host);
         }
         let selectable: Vec<usize> = self.selectable();
         self.selected = current
@@ -299,7 +350,29 @@ impl Screen {
             Mode::Browse => self.browse(key, host),
             Mode::Search => self.searching(key, host),
             Mode::Prompt { prompt, text } => self.prompting(key, prompt, text, host),
-            Mode::ConfirmDelete(name) => {
+            Mode::ConfirmDelete(name, Some(environment)) => {
+                if self.answer(key)
+                    && let Some(project) = self.project.clone()
+                {
+                    match host
+                        .keynook()
+                        .remove_from_environment(&project, &environment, &name)
+                    {
+                        Ok(_) => self.say(format!("Deleted {name} from {environment}")),
+                        Err(error) => self.fail(error),
+                    }
+                    self.reload(host);
+                }
+            }
+            Mode::ConfirmUninstall => {
+                if self.answer(key) {
+                    match host.uninstall() {
+                        Ok(()) => self.quit = true,
+                        Err(error) => self.fail(error),
+                    }
+                }
+            }
+            Mode::ConfirmDelete(name, None) => {
                 if self.answer(key) {
                     let was_shared = self.shared.contains(&name);
                     match host.keynook().remove(&name) {
@@ -414,6 +487,7 @@ impl Screen {
                             name: key,
                             new: true,
                             share: true,
+                            environment: None,
                         },
                         text: String::new(),
                     };
@@ -422,18 +496,35 @@ impl Screen {
                 None => {}
             },
             KeyCode::Char('e') => {
-                if let Some(name) = self.selected_key().cloned() {
+                if let Some(Row::Need {
+                    name,
+                    environment: Some(environment),
+                    ..
+                }) = self.selected_row().cloned()
+                {
+                    self.mode = Mode::Prompt {
+                        prompt: Prompt::Value {
+                            name,
+                            new: false,
+                            share: false,
+                            environment: Some(environment),
+                        },
+                        text: String::new(),
+                    };
+                } else if let Some(name) = self.selected_key().cloned() {
                     let new = !self.hints.contains_key(&name);
                     self.mode = Mode::Prompt {
                         prompt: Prompt::Value {
                             name,
                             new,
                             share: new,
+                            environment: None,
                         },
                         text: String::new(),
                     };
                 }
             }
+            KeyCode::Char('v') => self.next_environment(host),
             KeyCode::Char('r') => {
                 if let Some(name) = self
                     .selected_key()
@@ -447,12 +538,19 @@ impl Screen {
                 }
             }
             KeyCode::Char('d') | KeyCode::Delete => {
-                if let Some(name) = self
+                if let Some(Row::Need {
+                    name,
+                    environment: Some(environment),
+                    ..
+                }) = self.selected_row().cloned()
+                {
+                    self.mode = Mode::ConfirmDelete(name, Some(environment));
+                } else if let Some(name) = self
                     .selected_key()
                     .cloned()
                     .filter(|n| self.hints.contains_key(n))
                 {
-                    self.mode = Mode::ConfirmDelete(name);
+                    self.mode = Mode::ConfirmDelete(name, None);
                 }
             }
             KeyCode::Char('c') => self.copy(host),
@@ -468,6 +566,72 @@ impl Screen {
             }
             KeyCode::Tab => self.reveal(host),
             _ => {}
+        }
+    }
+
+    /// Makes the project's next environment the one in use.
+    fn next_environment(&mut self, host: &dyn Host) {
+        let Some(project) = self.project.clone() else {
+            return;
+        };
+        if self.environments.is_empty() {
+            self.say("No environments yet: add a key, then tab puts it in dev, qa or prod");
+            return;
+        }
+        let next = match &self.environment {
+            Some(current) => {
+                let at = self
+                    .environments
+                    .iter()
+                    .position(|e| e == current)
+                    .unwrap_or(0);
+                self.environments[(at + 1) % self.environments.len()].clone()
+            }
+            None => self.environments[0].clone(),
+        };
+        match host.keynook().switch_environment(&project, &next) {
+            Ok(()) => {
+                self.say(if next.is_protected() {
+                    format!(
+                        "{} uses {next} now; its keys go out only after you approve, each time",
+                        project.name()
+                    )
+                } else {
+                    format!("{} uses {next} now", project.name())
+                });
+                self.reload(host);
+            }
+            Err(error) => self.fail(error),
+        }
+    }
+
+    /// Where tab sends a new key next: your own key shared, then private, then each
+    /// environment of the project (dev, qa and prod always offered), then round again.
+    pub fn next_place(
+        &self,
+        share: bool,
+        environment: Option<&EnvName>,
+    ) -> (bool, Option<EnvName>) {
+        let mut choices: Vec<EnvName> = self.environments.clone();
+        if self.project.is_some() {
+            for name in ["dev", "qa", "prod"] {
+                if let Ok(name) = EnvName::new(name)
+                    && !choices.contains(&name)
+                {
+                    choices.push(name);
+                }
+            }
+        }
+        match environment {
+            None if share => (false, None),
+            None => (false, choices.first().cloned()),
+            Some(current) => {
+                let at = choices.iter().position(|e| e == current);
+                match at.and_then(|at| choices.get(at + 1)) {
+                    Some(next) => (false, Some(next.clone())),
+                    None => (true, None),
+                }
+            }
         }
     }
 
@@ -488,6 +652,25 @@ impl Screen {
     }
 
     fn value_of_selected(&mut self, host: &dyn Host) -> Option<(KeyName, SecretValue)> {
+        if let Some(Row::Need {
+            name,
+            environment: Some(environment),
+            ..
+        }) = self.selected_row().cloned()
+        {
+            let project = self.project.clone()?;
+            return match host
+                .keynook()
+                .environment_value(&project, &environment, &name)
+            {
+                Ok(Some(value)) => Some((name, value)),
+                Ok(None) => None,
+                Err(error) => {
+                    self.fail(error);
+                    None
+                }
+            };
+        }
         let name = self.selected_key().cloned()?;
         match host.keynook().value(&name) {
             Ok(Some(value)) => Some((name, value)),
@@ -507,6 +690,23 @@ impl Screen {
             return;
         }
         self.revealed = Some(self.read_values(host));
+        self.revealed_environment = self.read_environment_values(host);
+    }
+
+    /// The environment in use's values, read fresh.
+    fn read_environment_values(&self, host: &dyn Host) -> HashMap<KeyName, SecretValue> {
+        let (Some(project), Some(environment)) = (&self.project, &self.environment) else {
+            return HashMap::new();
+        };
+        self.environment_hints
+            .keys()
+            .filter_map(
+                |name| match host.keynook().environment_value(project, environment, name) {
+                    Ok(Some(value)) => Some((name.clone(), value)),
+                    _ => None,
+                },
+            )
+            .collect()
     }
 
     /// Every stored value, read fresh; one that can't be read keeps its hint.
@@ -521,9 +721,17 @@ impl Screen {
     }
 
     fn copy(&mut self, host: &dyn Host) {
-        if self
-            .selected_key()
-            .is_none_or(|n| !self.hints.contains_key(n))
+        let in_environment = matches!(
+            self.selected_row(),
+            Some(Row::Need {
+                environment: Some(_),
+                ..
+            })
+        );
+        if (!in_environment
+            && self
+                .selected_key()
+                .is_none_or(|n| !self.hints.contains_key(n)))
             || !self.unlock(host)
         {
             return;
@@ -562,13 +770,20 @@ impl Screen {
                 self.mode = Mode::Browse;
                 return;
             }
-            // A new key is shared as it's saved, unless tab keeps it private.
+            // A new key is shared as it's saved; tab keeps it private, or puts it in one of
+            // the project's environments.
             KeyCode::Tab => {
                 if let Prompt::Value {
-                    new: true, share, ..
+                    new: true,
+                    share,
+                    environment,
+                    ..
                 } = &mut prompt
                 {
-                    *share = !*share;
+                    let (next_share, next_environment) =
+                        self.next_place(*share, environment.as_ref());
+                    *share = next_share;
+                    *environment = next_environment;
                 }
             }
             KeyCode::Backspace => {
@@ -605,13 +820,34 @@ impl Screen {
                             name,
                             new: true,
                             share: true,
+                            environment: None,
                         },
                         text: String::new(),
                     }
                 }
                 Err(error) => self.fail(KeynookError::new(error.to_string())),
             },
-            Prompt::Value { name, new, share } => match SecretValue::new(text.trim()) {
+            Prompt::Value {
+                name,
+                new,
+                environment: Some(environment),
+                ..
+            } => match (SecretValue::new(text.trim()), self.project.clone()) {
+                (Ok(value), Some(project)) => {
+                    match keynook.add_to_environment(&project, &environment, &name, &value, !new) {
+                        Ok(()) => {
+                            self.say(format!("Saved {name} in {} {environment}", project.name()));
+                            self.reload(host);
+                        }
+                        Err(error) => self.fail(error),
+                    }
+                }
+                (Err(error), _) => self.fail(KeynookError::new(error.to_string())),
+                (_, None) => self.say("Open Keynook in a project to use its environments"),
+            },
+            Prompt::Value {
+                name, new, share, ..
+            } => match SecretValue::new(text.trim()) {
                 Ok(value) => match keynook.add(&name, &value, !new) {
                     Ok(()) => {
                         self.say(if new {
@@ -715,9 +951,21 @@ impl Screen {
                         }
                         settings.mask = !settings.mask;
                     }
-                    _ => {
+                    3 => {
                         settings.clipboard_seconds =
                             cycle(&CLIPBOARD_CHOICES, settings.clipboard_seconds, back)
+                    }
+                    4 => return self.toggle_shell(host),
+                    5 => {
+                        match host.check_updates() {
+                            Ok(text) => self.say(text),
+                            Err(error) => self.fail(error),
+                        }
+                        return;
+                    }
+                    _ => {
+                        self.mode = Mode::ConfirmUninstall;
+                        return;
                     }
                 }
                 match host.keynook().settings_file().save(&settings) {
@@ -729,9 +977,41 @@ impl Screen {
         }
     }
 
+    /// Turns loading the project's keys in its shells on or off; on asks the person first.
+    fn toggle_shell(&mut self, host: &dyn Host) {
+        let Some(project) = self.project.clone() else {
+            self.say("Open Keynook in a project to load its keys in its shells");
+            return;
+        };
+        let on = !self.shell;
+        if on
+            && let Err(error) =
+                host.confirm_person(&format!("load {}'s keys in its shells", project.name()))
+        {
+            self.fail(error);
+            return;
+        }
+        match host.keynook().set_shell(&project, on) {
+            Ok(()) => {
+                host.shells_changed();
+                self.shell = on;
+                self.say(if on {
+                    format!("New shells in {} load its keys", project.name())
+                } else {
+                    format!("Shells in {} no longer load its keys", project.name())
+                });
+            }
+            Err(error) => self.fail(error),
+        }
+    }
+
     /// The settings as label and value, in order.
     pub fn settings_rows(&self) -> [(&'static str, String); SETTINGS_ROWS] {
         let on = |b: bool| if b { "on".to_owned() } else { "off".to_owned() };
+        let shell = match &self.project {
+            Some(_) => on(self.shell),
+            None => "open in a project".to_owned(),
+        };
         [
             (
                 "Ask before a project reads its keys",
@@ -746,6 +1026,9 @@ impl Screen {
                 "Clear the clipboard after",
                 format!("{} seconds", self.settings.clipboard_seconds),
             ),
+            ("Shells in this project load its keys", shell),
+            ("Check for a newer version", "now".to_owned()),
+            ("Uninstall Keynook", "…".to_owned()),
         ]
     }
 }

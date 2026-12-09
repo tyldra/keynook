@@ -64,6 +64,14 @@ impl KeychainStore {
 }
 
 impl SecretStore for KeychainStore {
+    fn within(&self, scope: &str) -> Box<dyn SecretStore> {
+        Box::new(Self::new(
+            &format!("{}.{scope}", self.service_prefix),
+            &self.account,
+            Arc::clone(&self.runner),
+        ))
+    }
+
     fn value(&self, name: &KeyName) -> Result<Option<SecretValue>> {
         // -g rather than -w: -w prints any value that isn't plain ASCII as bare hex, which looks
         // the same as a value that is hex. -g marks hex with 0x.

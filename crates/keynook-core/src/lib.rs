@@ -20,6 +20,7 @@ pub mod scan;
 pub mod secret;
 pub mod settings;
 pub mod shared;
+pub mod shells;
 pub mod skills;
 pub mod store;
 pub mod updates;

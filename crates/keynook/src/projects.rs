@@ -26,6 +26,11 @@ struct StatusJson {
     root: String,
     approval: bool,
     granted_until: Option<String>,
+    /// The environment its keys come from now, if it has any.
+    environment: Option<String>,
+    environments: Vec<String>,
+    /// Whether shells inside it load its keys.
+    shell: bool,
     needs: Vec<NeedJson>,
 }
 
@@ -36,6 +41,8 @@ struct NeedJson {
     present: bool,
     secret: bool,
     from: String,
+    /// Filled from the environment rather than your own key.
+    in_environment: bool,
 }
 
 impl Status {
@@ -58,6 +65,14 @@ impl Status {
                 root: project.root.display().to_string(),
                 approval: settings.approval,
                 granted_until: until.map(keynook_core::updates::rfc3339),
+                environment: plan.environment.as_ref().map(ToString::to_string),
+                environments: plan
+                    .entry
+                    .environments
+                    .iter()
+                    .map(ToString::to_string)
+                    .collect(),
+                shell: plan.entry.shell,
                 needs: plan
                     .needs
                     .iter()
@@ -67,6 +82,7 @@ impl Status {
                         present: n.present,
                         secret: n.need.looks_secret(),
                         from: source(&n.need.source),
+                        in_environment: n.in_environment,
                     })
                     .collect(),
             };
@@ -95,6 +111,38 @@ impl Status {
             "asks before the next run".to_owned()
         };
         println!("{}", terminal::out(&access, Style::Dim));
+        if let Some(environment) = &plan.environment {
+            let others: Vec<String> = plan
+                .entry
+                .environments
+                .iter()
+                .filter(|e| *e != environment)
+                .map(ToString::to_string)
+                .collect();
+            let protected = if environment.is_protected() {
+                ", asks every time"
+            } else {
+                ""
+            };
+            let rest = if others.is_empty() {
+                String::new()
+            } else {
+                format!("  (also {})", others.join(", "))
+            };
+            println!(
+                "{}",
+                terminal::out(
+                    &format!("environment {environment}{protected}{rest}"),
+                    Style::Dim
+                )
+            );
+        }
+        if plan.entry.shell {
+            println!(
+                "{}",
+                terminal::out("shells here load these keys", Style::Dim)
+            );
+        }
         println!();
         let shown: Vec<_> = plan
             .needs
@@ -122,7 +170,15 @@ impl Status {
             } else {
                 "missing".to_owned()
             };
-            if need.key != need.name {
+            if state.in_environment {
+                detail = format!(
+                    "from {}",
+                    plan.environment
+                        .as_ref()
+                        .map(ToString::to_string)
+                        .unwrap_or_default()
+                );
+            } else if need.key != need.name {
                 detail = format!(
                     "from {}{}",
                     need.key,
@@ -154,6 +210,7 @@ fn source(source: &Source) -> String {
     match source {
         Source::File(file) => (*file).to_owned(),
         Source::Added => "keynook need".into(),
+        Source::Environment => "environment".into(),
     }
 }
 
@@ -282,6 +339,57 @@ impl Revoke {
             _ => "Ended every approval; each project asks again.",
         });
         Ok(())
+    }
+}
+
+/// Load the project here's keys in your shells while you're inside its folder.
+///
+/// on: a shell that enters the project gets its keys, from its current environment, and
+/// loses them when it leaves, so the project's own commands (npm run dev and the like) need
+/// no keynook in front. New terminals pick it up. Programs started there, coding agents
+/// included, can read those keys, as with any variable. off: stops it. Without on or off,
+/// says whether it's on.
+#[derive(clap::Args, Debug)]
+#[command(verbatim_doc_comment)]
+pub struct ShellCommand {
+    #[arg(value_parser = ["on", "off"])]
+    state: Option<String>,
+}
+
+impl ShellCommand {
+    pub fn run(&self) -> Outcome {
+        let context = Context::current();
+        let project = context.project_here()?;
+        let entry = context.keynook.projects().load(&project)?;
+        let Some(state) = &self.state else {
+            terminal::say(&if entry.shell {
+                format!("Shells inside {} load its keys.", project.name())
+            } else {
+                format!(
+                    "Shells inside {} don't load its keys. Turn it on with: keynook shell on",
+                    project.name()
+                )
+            });
+            return Ok(());
+        };
+        let on = state == "on";
+        if on && !entry.shell {
+            context.confirm_person(&format!("load {}'s keys in its shells", project.name()))?;
+        }
+        context.keynook.set_shell(&project, on)?;
+        let applied = crate::share::sync_blocks(&context);
+        if on {
+            terminal::say(&format!(
+                "Shells inside {} now load its keys, and drop them on leaving. New terminals get it; in this one, open a new tab.",
+                project.name()
+            ));
+        } else {
+            terminal::say(&format!(
+                "Shells inside {} no longer load its keys. Open shells drop them at the next prompt.",
+                project.name()
+            ));
+        }
+        crate::share::report(&applied)
     }
 }
 

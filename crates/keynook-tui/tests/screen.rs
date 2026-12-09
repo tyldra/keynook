@@ -312,7 +312,7 @@ fn delete_asks_first() {
     let mut screen = Screen::new(&host);
     select(&mut screen, &host, "OPENAI_API_KEY");
     press(&mut screen, &host, KeyCode::Char('d'));
-    assert!(matches!(screen.mode, Mode::ConfirmDelete(_)));
+    assert!(matches!(screen.mode, Mode::ConfirmDelete(..)));
     press(&mut screen, &host, KeyCode::Char('n'));
     assert!(
         host.keynook
@@ -581,12 +581,108 @@ fn tab_keeps_a_new_key_private() {
     press(&mut screen, &host, KeyCode::Tab);
     let shown = drawn(&mut screen);
     assert!(shown.contains("Share  no"), "{shown}");
-    assert!(shown.contains("tab share"), "{shown}");
+    assert!(
+        shown.contains("tab environment"),
+        "in a project, tab goes on to its environments: {shown}"
+    );
     press(&mut screen, &host, KeyCode::Enter);
     let name = KeyName::new("NEW_KEY").unwrap();
     assert!(host.keynook.value(&name).unwrap().is_some());
     assert!(!host.keynook.shared_keys().load().contains(&name));
     assert_eq!(host.asked.get(), 0, "a private key asks nothing");
+}
+
+#[test]
+fn tab_puts_a_new_key_in_an_environment_and_v_switches_between_them() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    // GH_TOKEN is missing; enter on it starts a new key for it.
+    select(&mut screen, &host, "GH_TOKEN");
+    press(&mut screen, &host, KeyCode::Enter);
+    type_text(&mut screen, &host, "dev-token-1");
+    press(&mut screen, &host, KeyCode::Tab);
+    press(&mut screen, &host, KeyCode::Tab);
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("only this project's dev"), "{shown}");
+    assert!(shown.contains("tab next environment"), "{shown}");
+    press(&mut screen, &host, KeyCode::Enter);
+    let project = host.project.clone().unwrap();
+    let token = KeyName::new("GH_TOKEN").unwrap();
+    let dev = keynook_core::project::EnvName::new("dev").unwrap();
+    assert_eq!(
+        host.keynook
+            .environment_value(&project, &dev, &token)
+            .unwrap()
+            .unwrap()
+            .exposed(),
+        "dev-token-1"
+    );
+    assert!(
+        host.keynook.value(&token).unwrap().is_none(),
+        "it isn't one of your own keys"
+    );
+    let shown = drawn(&mut screen);
+    assert!(
+        shown.contains("● dev"),
+        "the header names the environment: {shown}"
+    );
+    assert!(shown.contains("from dev"), "{shown}");
+    assert!(
+        !shown.contains("dev-token-1"),
+        "values stay hidden: {shown}"
+    );
+
+    // A second environment, then v moves to it.
+    let qa = keynook_core::project::EnvName::new("qa").unwrap();
+    host.keynook
+        .add_to_environment(
+            &project,
+            &qa,
+            &token,
+            &SecretValue::new("qa-token-1").unwrap(),
+            false,
+        )
+        .unwrap();
+    screen.reload(&host);
+    press(&mut screen, &host, KeyCode::Char('v'));
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("● qa"), "{shown}");
+    assert!(shown.contains("○ dev"), "{shown}");
+    assert_eq!(host.keynook.plan(&project).unwrap().environment, Some(qa));
+}
+
+#[test]
+fn settings_offer_project_shells_updates_and_uninstall() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('s'));
+    let shown = drawn(&mut screen);
+    for row in [
+        "Shells in this project load its keys",
+        "Check for a newer version",
+        "Uninstall Keynook",
+    ] {
+        assert!(shown.contains(row), "{row}: {shown}");
+    }
+    for _ in 0..4 {
+        press(&mut screen, &host, KeyCode::Down);
+    }
+    press(&mut screen, &host, KeyCode::Enter);
+    let project = host.project.clone().unwrap();
+    assert!(host.keynook.projects().load(&project).unwrap().shell);
+    assert_eq!(
+        host.asked.get(),
+        1,
+        "loading keys in shells asks the person"
+    );
+    press(&mut screen, &host, KeyCode::Down);
+    press(&mut screen, &host, KeyCode::Down);
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(matches!(screen.mode, Mode::ConfirmUninstall));
+    press(&mut screen, &host, KeyCode::Esc);
+    assert!(!screen.quit, "esc keeps Keynook");
 }
 
 #[test]
@@ -647,7 +743,7 @@ fn a_yes_or_no_panel_takes_only_y_and_esc_and_shakes_at_anything_else() {
     for code in [KeyCode::Enter, KeyCode::Char('n'), KeyCode::Char(' ')] {
         press(&mut screen, &host, code);
         assert!(
-            matches!(screen.mode, Mode::ConfirmDelete(_)),
+            matches!(screen.mode, Mode::ConfirmDelete(..)),
             "{code:?} leaves the panel open"
         );
         assert_eq!(screen.shake, SHAKE_FRAMES, "{code:?} shakes it");

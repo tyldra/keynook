@@ -4,6 +4,7 @@
 mod clipboard;
 mod context;
 mod envfile;
+mod envs;
 mod hardening;
 mod input;
 mod installers;
@@ -53,6 +54,8 @@ macro_rules! groups {
         "\x1b[1mUse\x1b[0m
   run        Run a command with the keys the project here reads
   status     What the project here reads, and whether it may now
+  env        Choose the project's environment: dev, qa, prod...
+  shell      Load the project's keys in shells inside it
   env-file   Serve the project's .env without writing it to disk
 
 \x1b[1mKeys\x1b[0m
@@ -109,6 +112,8 @@ struct Cli {
 enum Command {
     Run(run::Run),
     Status(projects::Status),
+    Env(envs::Env),
+    Shell(projects::ShellCommand),
     #[command(name = "env-file")]
     EnvFile(envfile::EnvFile),
     Add(keys::Add),
@@ -158,6 +163,8 @@ impl Command {
         match self {
             Self::Run(c) => c.run(),
             Self::Status(c) => c.run(),
+            Self::Env(c) => c.run(),
+            Self::Shell(c) => c.run(),
             Self::EnvFile(c) => c.run(),
             Self::Add(c) => c.run(),
             Self::Set(c) => c.run(),
@@ -216,6 +223,7 @@ impl Command {
         ) || matches!(self, Self::Status(s) if s.is_json())
             || matches!(self, Self::Share(s) if s.is_json())
             || matches!(self, Self::List(l) if l.is_json())
+            || matches!(self, Self::Env(e) if e.is_json())
     }
 }
 

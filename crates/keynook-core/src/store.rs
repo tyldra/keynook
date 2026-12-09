@@ -2,7 +2,7 @@
 //! without touching the system.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use crate::error::{KeynookError, Result};
 use crate::{KeyName, SecretValue};
@@ -16,6 +16,10 @@ pub trait SecretStore: Send + Sync {
     fn remove_value(&self, name: &KeyName) -> Result<bool>;
     /// The names of every item under this prefix, valid key names or not.
     fn stored_names(&self) -> Result<Vec<String>>;
+    /// The same store for items named `<prefix>.<scope>.<NAME>`: a project environment's
+    /// keys. A plain listing still includes them, but their names aren't key names, so they
+    /// never show up among your own keys.
+    fn within(&self, scope: &str) -> Box<dyn SecretStore>;
 }
 
 /// How many reads run at once. macOS reads through one `security` process per key, so a few
@@ -53,8 +57,10 @@ pub fn read_all(
 /// keyring does.
 #[derive(Default)]
 pub struct MemoryStore {
-    pub items: Mutex<HashMap<String, SecretValue>>,
-    pub unreadable: Mutex<HashSet<String>>,
+    pub items: Arc<Mutex<HashMap<String, SecretValue>>>,
+    pub unreadable: Arc<Mutex<HashSet<String>>>,
+    /// "" for the store itself, "<scope>." for one made by `within`.
+    scope: String,
 }
 
 impl MemoryStore {
@@ -71,24 +77,26 @@ impl MemoryStore {
     }
 }
 
+impl MemoryStore {
+    fn item(&self, name: &KeyName) -> String {
+        format!("{}{name}", self.scope)
+    }
+}
+
 impl SecretStore for MemoryStore {
     fn value(&self, name: &KeyName) -> Result<Option<SecretValue>> {
-        if self
-            .unreadable
-            .lock()
-            .expect("lock")
-            .contains(name.as_str())
-        {
+        let item = self.item(name);
+        if self.unreadable.lock().expect("lock").contains(&item) {
             return Err(KeynookError::new("locked"));
         }
-        Ok(self.items.lock().expect("lock").get(name.as_str()).cloned())
+        Ok(self.items.lock().expect("lock").get(&item).cloned())
     }
 
     fn set_value(&self, value: &SecretValue, name: &KeyName) -> Result<()> {
         self.items
             .lock()
             .expect("lock")
-            .insert(name.as_str().to_owned(), value.clone());
+            .insert(self.item(name), value.clone());
         Ok(())
     }
 
@@ -97,12 +105,27 @@ impl SecretStore for MemoryStore {
             .items
             .lock()
             .expect("lock")
-            .remove(name.as_str())
+            .remove(&self.item(name))
             .is_some())
     }
 
     fn stored_names(&self) -> Result<Vec<String>> {
-        Ok(self.items.lock().expect("lock").keys().cloned().collect())
+        Ok(self
+            .items
+            .lock()
+            .expect("lock")
+            .keys()
+            .filter_map(|item| item.strip_prefix(&self.scope))
+            .map(str::to_owned)
+            .collect())
+    }
+
+    fn within(&self, scope: &str) -> Box<dyn SecretStore> {
+        Box::new(Self {
+            items: Arc::clone(&self.items),
+            unreadable: Arc::clone(&self.unreadable),
+            scope: format!("{}{scope}.", self.scope),
+        })
     }
 }
 

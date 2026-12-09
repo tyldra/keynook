@@ -17,6 +17,9 @@ use crate::Outcome;
 pub struct EnvFile {
     /// Where the pipe goes; the project's .env by default.
     path: Option<std::path::PathBuf>,
+    /// Serve this environment of the project (dev, qa, prod...) instead of its current one.
+    #[arg(long, value_name = "ENV")]
+    env: Option<String>,
     /// The command to run while the pipe is there, after --.
     #[arg(last = true, value_name = "COMMAND")]
     command: Vec<String>,
@@ -36,7 +39,8 @@ impl EnvFile {
 #[cfg(unix)]
 impl EnvFile {
     pub fn run(&self) -> Outcome {
-        unix::serve(self.path.as_deref(), &self.command)
+        let environment = crate::context::env_name(self.env.as_ref())?;
+        unix::serve(self.path.as_deref(), &self.command, environment)
     }
 }
 
@@ -49,7 +53,7 @@ mod unix {
     use std::path::Path;
     use std::sync::OnceLock;
 
-    use keynook_core::project::Project;
+    use keynook_core::project::{EnvName, Project};
     use keynook_core::{Access, KeynookError};
     use time::OffsetDateTime;
 
@@ -73,7 +77,7 @@ mod unix {
         unsafe { libc::_exit(128 + signal) };
     }
 
-    pub fn serve(path: Option<&Path>, command: &[String]) -> Outcome {
+    pub fn serve(path: Option<&Path>, command: &[String], environment: Option<EnvName>) -> Outcome {
         let context = Context::current();
         let project = context.project_here()?;
         let path = path.map_or_else(|| project.root.join(".env"), Path::to_owned);
@@ -119,9 +123,9 @@ mod unix {
                 context.display(&path),
                 project.name()
             ));
-            return answer_reads(&context, &project, &path);
+            return answer_reads(&context, &project, &path, environment.as_ref());
         }
-        let outcome = run_with_pipe(context, project, &path, command);
+        let outcome = run_with_pipe(context, project, &path, command, environment);
         let _ = std::fs::remove_file(&path);
         outcome
     }
@@ -133,8 +137,9 @@ mod unix {
         project: Project,
         path: &Path,
         command: &[String],
+        environment: Option<EnvName>,
     ) -> Outcome {
-        let plan = context.keynook.plan(&project)?;
+        let plan = context.keynook.plan_in(&project, environment.as_ref())?;
         match context
             .keynook
             .access(&plan, Some(&command.join(" ")), OffsetDateTime::now_utc())
@@ -150,20 +155,20 @@ mod unix {
                 return Err(Failure::Exit(crate::run::NO_ACCESS));
             }
         }
+        // The command's output is masked as keynook run's is, so a value it prints shows as
+        // <NAME>. Its environment gets the same keys the file holds.
+        let values = context.keynook.values(&plan)?;
+        let mask = context.keynook.settings().mask;
         let served = path.to_owned();
         // The answering thread waits for readers until the process ends; nothing joins it.
         std::thread::spawn(move || {
-            if let Err(Failure::Error(error)) = answer_reads(&context, &project, &served) {
+            if let Err(Failure::Error(error)) =
+                answer_reads(&context, &project, &served, environment.as_ref())
+            {
                 terminal::warn(&format!("keynook: {}", error.message));
             }
         });
-        crate::hardening::restore();
-        let status = std::process::Command::new(&command[0])
-            .args(&command[1..])
-            .status()
-            .map_err(|error| {
-                KeynookError::new(format!("Couldn't start {}: {error}", command[0]))
-            })?;
+        let status = crate::run::start(command, &values, mask)?;
         match crate::run::code(status) {
             0 => Ok(()),
             code => Err(Failure::Exit(code)),
@@ -172,7 +177,12 @@ mod unix {
 
     /// Answers each program that opens `path` with the project's keys, while it's approved.
     /// Returns only when the pipe stops working.
-    fn answer_reads(context: &Context, project: &Project, path: &Path) -> Outcome {
+    fn answer_reads(
+        context: &Context,
+        project: &Project,
+        path: &Path,
+        environment: Option<&EnvName>,
+    ) -> Outcome {
         loop {
             // Blocks until a program opens the file to read it.
             let mut pipe = match std::fs::OpenOptions::new().write(true).open(path) {
@@ -185,7 +195,7 @@ mod unix {
                     );
                 }
             };
-            let plan = context.keynook.plan(project)?;
+            let plan = context.keynook.plan_in(project, environment)?;
             let text = match context
                 .keynook
                 .access(&plan, Some(".env"), OffsetDateTime::now_utc())

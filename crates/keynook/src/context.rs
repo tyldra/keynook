@@ -139,3 +139,11 @@ fn normalize(path: &Path) -> PathBuf {
 pub fn key_name(raw: &str) -> Result<KeyName, KeynookError> {
     KeyName::new(raw).map_err(|error| KeynookError::new(error.to_string()))
 }
+
+/// An environment's name from the command line, as --env gives it.
+pub fn env_name(
+    raw: Option<&String>,
+) -> Result<Option<keynook_core::project::EnvName>, KeynookError> {
+    raw.map(|raw| keynook_core::project::EnvName::new(raw))
+        .transpose()
+}

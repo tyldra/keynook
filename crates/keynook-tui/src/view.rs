@@ -146,6 +146,29 @@ fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     if let Some(project) = &screen.project {
         header.push(span(format!("  {}", project.name()), Tone::Plain));
     }
+    if let Some(environment) = &screen.environment {
+        // The one in use, then the others; prod says it asks, in words, not colour alone.
+        if environment.is_protected() {
+            header.push(span(
+                format!("  ● {environment} · asks each time"),
+                Tone::Warn,
+            ));
+        } else {
+            header.push(span(format!("  ● {environment}"), Tone::Accent));
+        }
+        let others: Vec<String> = screen
+            .environments
+            .iter()
+            .filter(|e| *e != environment)
+            .map(ToString::to_string)
+            .collect();
+        if !others.is_empty() {
+            header.push(span(format!(" ○ {}", others.join(" ")), Tone::Dim));
+        }
+    }
+    if screen.shell {
+        header.push(span("  shells load keys", Tone::Dim));
+    }
     if !screen.access.is_empty() {
         header.push(span(format!("  {}", screen.access), Tone::Dim));
     }
@@ -243,7 +266,27 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
                 vec![span("   Nothing matches.", Tone::Dim)]
             }
             Row::Empty => Vec::new(),
-            Row::Need { name, key, present } => {
+            Row::Need {
+                name,
+                key,
+                present,
+                environment: Some(environment),
+            } if *present => {
+                let mut line = vec![
+                    marker,
+                    span("● ", Tone::Good),
+                    span(format!("{:<name_width$}", name.as_str()), name_tone),
+                    span("  ", Tone::Plain),
+                ];
+                let value = line.len();
+                line.push(environment_detail(screen, name));
+                line.push(span(format!("  from {environment}"), Tone::Dim));
+                let _ = key;
+                fit_middle(line, value, width)
+            }
+            Row::Need {
+                name, key, present, ..
+            } => {
                 let (symbol, tone) = if *present {
                     ("● ", Tone::Good)
                 } else {
@@ -290,6 +333,25 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
         lines.push(line);
     }
     lines
+}
+
+/// An environment value's hint, or the value while it is on show.
+fn environment_detail(screen: &Screen, name: &keynook_core::KeyName) -> Span {
+    if let Some(value) = screen
+        .revealed
+        .as_ref()
+        .and(screen.revealed_environment.get(name))
+    {
+        return span(value.exposed(), Tone::Accent);
+    }
+    span(
+        screen
+            .environment_hints
+            .get(name)
+            .cloned()
+            .unwrap_or_default(),
+        Tone::Dim,
+    )
 }
 
 /// A key's hint, or its value while it is on show.
@@ -401,6 +463,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             if *error { Tone::Error } else { Tone::Good },
         )]];
     }
+    let environments = !screen.environments.is_empty();
     // w says what it would do to the selected key, so the footer shows its state too.
     let share = if screen
         .selected_key()
@@ -415,10 +478,13 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             &[("↑↓", "move"), ("enter", "done"), ("esc", "clear")],
             width,
         )],
-        Mode::Prompt { .. } | Mode::ConfirmDelete(_) | Mode::ConfirmShare { .. } => {
-            vec![main_hints(tab, share, width)]
+        Mode::Prompt { .. }
+        | Mode::ConfirmDelete(..)
+        | Mode::ConfirmShare { .. }
+        | Mode::ConfirmUninstall => vec![main_hints(tab, share, environments, width)],
+        Mode::Settings { .. } | Mode::Welcome { .. } => {
+            vec![main_hints(tab, share, environments, width)]
         }
-        Mode::Settings { .. } | Mode::Welcome { .. } => vec![main_hints(tab, share, width)],
         Mode::Browse if screen.help => vec![
             hints(
                 &[
@@ -434,6 +500,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             hints(
                 &[
                     ("a", "add"),
+                    ("v", "environment"),
                     ("/", "search"),
                     ("s", "settings"),
                     ("?", "fewer"),
@@ -442,11 +509,11 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
                 width,
             ),
         ],
-        Mode::Browse => vec![main_hints(tab, share, width)],
+        Mode::Browse => vec![main_hints(tab, share, environments, width)],
     }
 }
 
-fn main_hints(tab: &str, share: &str, width: usize) -> Line {
+fn main_hints(tab: &str, share: &str, environments: bool, width: usize) -> Line {
     // Two groups: on the left what acts on the selected key, on the right the rest, with
     // the room between them. Each hint has a rank: on a narrow terminal the highest go
     // first, and `?` lists everything.
@@ -457,7 +524,7 @@ fn main_hints(tab: &str, share: &str, width: usize) -> Line {
         (("d", "delete"), 7),
         (("w", share), 5),
     ];
-    let general = [
+    let mut general = vec![
         (("tab", tab), 6),
         (("a", "add"), 3),
         (("/", "search"), 10),
@@ -465,6 +532,10 @@ fn main_hints(tab: &str, share: &str, width: usize) -> Line {
         (("?", "more"), 1),
         (("q", "quit"), 0),
     ];
+    // Switching environments matters only in a project that has some.
+    if environments {
+        general.insert(2, (("v", "env"), 11));
+    }
     let all: Vec<_> = selected.iter().chain(&general).collect();
     let line = |keep: &[usize]| {
         let pick = |from: std::ops::Range<usize>| -> Vec<_> {
@@ -540,33 +611,55 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 name,
                 new: true,
                 share,
+                environment,
+            } => {
+                let not_shared = |what: String| {
+                    // As wide as the yes, so tab doesn't resize the panel.
+                    let pad = (3 + SHARE_YES.len()).saturating_sub(what.chars().count());
+                    vec![
+                        span("no", Tone::Plain),
+                        span(what, Tone::Dim),
+                        span(" ".repeat(pad), Tone::Plain),
+                    ]
+                };
+                let place = match environment {
+                    _ if *share => {
+                        vec![span("◆ yes", Tone::Accent), span(SHARE_YES, Tone::Dim)]
+                    }
+                    Some(environment) => not_shared(format!("  only this project's {environment}")),
+                    None => not_shared(SHARE_NO.to_owned()),
+                };
+                let tab = match screen.next_place(*share, environment.as_ref()) {
+                    (true, _) => "share",
+                    (false, None) => "keep private",
+                    (false, Some(_)) if environment.is_some() => "next environment",
+                    (false, Some(_)) => "environment",
+                };
+                Panel {
+                    title: "New key".into(),
+                    body: vec![
+                        field("Name", vec![span(name.to_string(), Tone::Plain)]),
+                        field("Value", typing("•".repeat(text.chars().count()))),
+                        field("Share", place),
+                    ],
+                    keys: vec![("enter", "save"), ("tab", tab), ("esc", "cancel")],
+                }
+            }
+            Prompt::Value {
+                name,
+                new: false,
+                environment: Some(environment),
+                ..
             } => Panel {
-                title: "New key".into(),
+                title: format!("Edit {name} in {environment}"),
                 body: vec![
-                    field("Name", vec![span(name.to_string(), Tone::Plain)]),
                     field("Value", typing("•".repeat(text.chars().count()))),
-                    field(
-                        "Share",
-                        if *share {
-                            vec![span("◆ yes", Tone::Accent), span(SHARE_YES, Tone::Dim)]
-                        } else {
-                            // As wide as the yes, so tab doesn't resize the panel.
-                            vec![
-                                span("no", Tone::Plain),
-                                span(SHARE_NO, Tone::Dim),
-                                span(
-                                    " ".repeat(3 + SHARE_YES.len() - SHARE_NO.len()),
-                                    Tone::Plain,
-                                ),
-                            ]
-                        },
-                    ),
+                    vec![span(
+                        format!("Replaces the value {environment} holds."),
+                        Tone::Dim,
+                    )],
                 ],
-                keys: vec![
-                    ("enter", "save"),
-                    ("tab", if *share { "keep private" } else { "share" }),
-                    ("esc", "cancel"),
-                ],
+                keys: vec![("enter", "save"), ("esc", "cancel")],
             },
             Prompt::Value {
                 name, new: false, ..
@@ -616,10 +709,35 @@ fn panel(screen: &Screen) -> Option<Panel> {
             )]],
             keys: vec![("y", "stop sharing"), ("esc", "keep")],
         }),
-        Mode::ConfirmDelete(name) => Some(Panel {
+        Mode::ConfirmDelete(name, None) => Some(Panel {
             title: format!("Delete {name}"),
             body: vec![vec![span("Its value can't be recovered.", Tone::Dim)]],
             keys: vec![("y", "delete"), ("esc", "keep")],
+        }),
+        Mode::ConfirmDelete(name, Some(environment)) => Some(Panel {
+            title: format!("Delete {name} from {environment}"),
+            body: vec![vec![span(
+                "Its value there can't be recovered; your own key stays.",
+                Tone::Dim,
+            )]],
+            keys: vec![("y", "delete"), ("esc", "keep")],
+        }),
+        Mode::ConfirmUninstall => Some(Panel {
+            title: "Uninstall Keynook".into(),
+            body: vec![
+                vec![span(
+                    format!(
+                        "Deletes every key and environment value from the {},",
+                        screen.store_name
+                    ),
+                    Tone::Dim,
+                )],
+                vec![span(
+                    "the agent skill, the shell block and Keynook itself.",
+                    Tone::Dim,
+                )],
+            ],
+            keys: vec![("y", "uninstall"), ("esc", "keep")],
         }),
         _ => None,
     }

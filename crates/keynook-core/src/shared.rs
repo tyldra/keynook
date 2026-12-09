@@ -46,7 +46,7 @@ pub fn session_token(environment: &KeynookEnvironment) -> Option<String> {
 }
 
 /// A token unlikely to repeat: it only has to differ from the last one, not be secret.
-fn new_token() -> String {
+pub(crate) fn new_token() -> String {
     use sha2::{Digest, Sha256};
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -226,8 +226,7 @@ pub fn refresh(
         let Some(shell) = shell_of(&file).filter(|_| text.contains(BEGIN)) else {
             continue;
         };
-        if let Err(error) = write_block(&file, &block(shell, &launcher, &session_file(environment)))
-        {
+        if let Err(error) = write_block(&file, &block_for(shell, &launcher, environment)) {
             problems.push(format!(
                 "Couldn't update the block in {}: {error}",
                 environment.display(&file)
@@ -250,10 +249,11 @@ fn shell_of(file: &Path) -> Option<Shell> {
     })
 }
 
-/// The marked block for `shell`'s startup file. On zsh, bash and fish it reads `session` and
-/// compares it with `KEYNOOK_SESSION` using builtins only, and runs Keynook only when they
-/// differ, so a terminal opened after login starts no process for it.
-pub fn block(shell: Shell, launcher: &str, session: &Path) -> String {
+/// The marked block for `shell`'s startup file. On zsh, bash and fish it reads the session
+/// token and compares it with `KEYNOOK_SESSION` using builtins only, and runs Keynook only
+/// when they differ, so a terminal opened after login starts no process for it. Then the hook
+/// that loads a project's keys inside its folder (see `shells`).
+pub fn block(shell: Shell, launcher: &str, session: &Path, projects: &Path) -> String {
     let session = session.to_string_lossy();
     let line = match shell {
         Shell::Zsh | Shell::Bash => {
@@ -281,7 +281,20 @@ pub fn block(shell: Shell, launcher: &str, session: &Path) -> String {
             "if (Get-Command keynook -ErrorAction SilentlyContinue) {{ {launcher} __shared powershell | Out-String | Invoke-Expression }}"
         ),
     };
-    format!("{BEGIN}\n{line}\n{END}\n")
+    match crate::shells::hook(shell, launcher, projects) {
+        Some(hook) => format!("{BEGIN}\n{line}\n{hook}\n{END}\n"),
+        None => format!("{BEGIN}\n{line}\n{END}\n"),
+    }
+}
+
+/// The block for this Keynook's own session token and project list.
+pub fn block_for(shell: Shell, launcher: &str, environment: &KeynookEnvironment) -> String {
+    block(
+        shell,
+        launcher,
+        &session_file(environment),
+        &crate::shells::file(environment),
+    )
 }
 
 /// The startup files that get the block: each shell's that exists, and the login shell's
@@ -554,6 +567,60 @@ pub struct Applied {
     pub problems: Vec<String>,
 }
 
+/// Puts the block in the startup files while it's needed (a shared key, or a project whose
+/// shells load its keys), and takes it out otherwise. `shared` says whether keys are shared.
+fn write_blocks(place: &Place, shared: bool, applied: &mut Applied) {
+    let environment = place.environment;
+    let preview = environment.is_preview();
+    let inside = |file: &Path| !preview || file.starts_with(&environment.home);
+    let launcher = launcher(environment, place.executable);
+    if !shared && !crate::shells::any(environment) {
+        for file in every_startup_file(environment, place.zdotdir) {
+            if !inside(&file) {
+                continue;
+            }
+            match remove_block(&file) {
+                Ok(true) => applied.done.push(format!(
+                    "Removed the block from {}",
+                    environment.display(&file)
+                )),
+                Ok(false) => {}
+                Err(error) => applied.problems.push(format!(
+                    "Couldn't remove the block from {}: {error}",
+                    environment.display(&file)
+                )),
+            }
+        }
+        return;
+    }
+    for (file, shell) in startup_files(environment, place.zdotdir, place.login_shell) {
+        if !inside(&file) {
+            continue;
+        }
+        match write_block(&file, &block_for(shell, &launcher, environment)) {
+            Ok(true) => applied
+                .done
+                .push(format!("Added a block to {}", environment.display(&file))),
+            Ok(false) => {}
+            Err(error) => applied.problems.push(format!(
+                "Couldn't write {}: {error}",
+                environment.display(&file)
+            )),
+        }
+    }
+}
+
+/// Brings the startup files' block in line after a project starts or stops loading its keys
+/// in shells. `shared` says whether any key is shared.
+pub fn sync_blocks(place: &Place, shared: bool) -> Applied {
+    let mut applied = Applied::default();
+    let environment = place.environment;
+    if !environment.is_preview() || environment.home_is_stand_in() {
+        write_blocks(place, shared, &mut applied);
+    }
+    applied
+}
+
 /// Makes the startup files, the login item and the login session match the shared keys.
 /// `values` are the shared keys' values; `unshared` the names to take back out of the
 /// session. A preview copy changes files only under a stand-in home folder, and never the
@@ -568,45 +635,11 @@ pub fn apply(
     let environment = place.environment;
     let preview = environment.is_preview();
     let may_change_home = !preview || environment.home_is_stand_in();
-    let launcher = launcher(environment, place.executable);
     // A preview changes files only inside its stand-in home, wherever ZDOTDIR or
     // XDG_CONFIG_HOME point.
     let inside = |file: &Path| !preview || file.starts_with(&environment.home);
     if may_change_home {
-        if values.is_empty() {
-            for file in every_startup_file(environment, place.zdotdir) {
-                if !inside(&file) {
-                    continue;
-                }
-                match remove_block(&file) {
-                    Ok(true) => applied.done.push(format!(
-                        "Removed the block from {}",
-                        environment.display(&file)
-                    )),
-                    Ok(false) => {}
-                    Err(error) => applied.problems.push(format!(
-                        "Couldn't remove the block from {}: {error}",
-                        environment.display(&file)
-                    )),
-                }
-            }
-        } else {
-            for (file, shell) in startup_files(environment, place.zdotdir, place.login_shell) {
-                if !inside(&file) {
-                    continue;
-                }
-                match write_block(&file, &block(shell, &launcher, &session_file(environment))) {
-                    Ok(true) => applied
-                        .done
-                        .push(format!("Added a block to {}", environment.display(&file))),
-                    Ok(false) => {}
-                    Err(error) => applied.problems.push(format!(
-                        "Couldn't write {}: {error}",
-                        environment.display(&file)
-                    )),
-                }
-            }
-        }
+        write_blocks(place, !values.is_empty(), &mut applied);
         if let Some(file) = login_item_file(environment).filter(|file| inside(file)) {
             if values.is_empty() {
                 if std::fs::remove_file(&file).is_ok() {
@@ -713,7 +746,12 @@ mod tests {
         let file = folder.path().join("block");
         std::fs::write(
             &file,
-            block(shell, &quote(&fake.to_string_lossy()), &session),
+            block(
+                shell,
+                &quote(&fake.to_string_lossy()),
+                &session,
+                &folder.path().join("shells"),
+            ),
         )
         .unwrap();
         let (flags, script): (&[&str], String) = match shell {
@@ -907,7 +945,12 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let file = home.path().join(".zshrc");
         std::fs::write(&file, "export EDITOR=vim\nalias ll=ls\n").unwrap();
-        let text = block(Shell::Zsh, "keynook", &home.path().join("session"));
+        let text = block(
+            Shell::Zsh,
+            "keynook",
+            &home.path().join("session"),
+            &home.path().join("shells"),
+        );
         assert!(write_block(&file, &text).unwrap());
         assert!(
             !write_block(&file, &text).unwrap(),
@@ -926,7 +969,12 @@ mod tests {
 
     #[test]
     fn the_0x_clean_up_never_takes_the_block_for_its_own() {
-        let text = block(Shell::Zsh, "keynook", Path::new("/c/session"));
+        let text = block(
+            Shell::Zsh,
+            "keynook",
+            Path::new("/c/session"),
+            Path::new("/c/shells"),
+        );
         assert!(!text.contains(crate::legacy::BEGIN));
         assert!(!text.contains(crate::legacy::END));
     }

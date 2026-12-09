@@ -9,8 +9,10 @@ Where Keynook keeps things on each system, everything it adds to your computer, 
   - **Linux:** items in the Secret Service's default collection (your login keyring), labelled `Keynook: NAME`, reached over D-Bus.
   - **Windows:** generic credentials in Credential Manager, kept on this computer only.
 
+  A project environment's values are items too, named `keynook.env.<project>.<environment>.NAME`, where `<project>` is a short hash of the project's identity; they never show among your own keys.
+
   The store is the only list of keys: Keynook keeps no file of names.
-- **Projects.** A project is the folder that holds `.git` (a worktree's `.git` file counts). Its identity is its `origin` remote, normalised so `git@github.com:o/r.git` and `https://github.com/o/r` match, or its path when it has no remote. What you change for a project (`need`, `use`) goes in `~/.config/keynook/projects/`, one file per project named by a hash of its identity, never in the project.
+- **Projects.** A project is the folder that holds `.git` (a worktree's `.git` file counts). Its identity is its `origin` remote, normalised so `git@github.com:o/r.git` and `https://github.com/o/r` match, or its path when it has no remote. What you change for a project (`need`, `use`, its environments, the current one, whether its shells load its keys) goes in `~/.config/keynook/projects/`, one file per project named by a hash of its identity, never in the project.
 - **Approvals** are in `grants.json`: each project's identity and when its approval ends. Nothing else.
 - **Settings** are in `settings.json`: whether to ask, how long an approval lasts, masking, and how long the clipboard keeps a value. An empty `welcomed` file records that the full-screen view has shown its welcome.
 - **The agent skill** is a `SKILL.md` in each agent's skills folder, or once in `~/.agents/skills/keynook/` with links for the agents that don't read that folder. `skills.json` records exactly what `keynook setup` wrote, so uninstall removes only that.
@@ -29,7 +31,7 @@ Approval starts off: `keynook run` hands a project its keys without asking, and 
 
 The prompt names the project, the command and the number of keys. When no prompt can be shown and Keynook runs in a terminal, it asks there instead; with neither, the command doesn't run and `keynook run` exits with status 77. A project with no keys to hand out never asks.
 
-With approval on, these go through the same prompt, so a program asking for keys can't do them for itself: approving a project for longer (`allow`), turning approval or masking off, approvals until revoked, `--no-mask`, `get`, `copy`, sharing, and showing or copying a value in the full-screen view. With it off, none of them ask.
+A project's `prod` environment asks every time its keys go out, even with approval off, and keeps no approval. With approval on, these go through the same prompt, so a program asking for keys can't do them for itself: approving a project for longer (`allow`), turning approval or masking off, approvals until revoked, `--no-mask`, `get`, `copy`, loading a project's keys in its shells, sharing, and showing or copying a value in the full-screen view. With it off, none of them ask.
 
 ## Updates
 
@@ -53,14 +55,16 @@ A new version cleans up after older ones by itself. Keynook keeps the version th
 
 | What | macOS | Linux | Windows |
 | --- | --- | --- | --- |
-| Your keys | Login Keychain items named `keynook.NAME` | Secret Service items for `keynook.NAME` | Credential Manager entries named `keynook.NAME` |
+| Your keys and environment values | Login Keychain items named `keynook.NAME` and `keynook.env.…` | Secret Service items for `keynook.NAME` and `keynook.env.…` | Credential Manager entries named `keynook.NAME` and `keynook.env.…` |
 | Projects, approvals, settings, update state, the install script's receipt and cached messages | `~/.config/keynook/` | `~/.config/keynook/` | `%APPDATA%\keynook\` |
 | The agent skill | `SKILL.md` in the skills folder of each agent you have, or in `~/.agents/skills/keynook/` with links | The same | The same, with copies instead of links |
-| While a key is shared | A `# >>> keynook shared keys >>>` block in `~/.zshrc` (or `~/.bash_profile`, or `~/.config/fish/conf.d/keynook.fish`), `~/Library/LaunchAgents/keynook.shared.plist`, and the shared keys and `KEYNOOK_SESSION` in the login session | The block in `~/.zshrc`, `~/.bashrc` or `~/.config/fish/conf.d/keynook.fish`, `~/.config/autostart/keynook-shared.desktop`, and the shared keys and `KEYNOOK_SESSION` in the systemd user session | The block in your PowerShell profile |
+| While a key is shared, or a project's shells load its keys | A `# >>> keynook shared keys >>>` block in `~/.zshrc` (or `~/.bash_profile`, or `~/.config/fish/conf.d/keynook.fish`), `~/Library/LaunchAgents/keynook.shared.plist`, and the shared keys and `KEYNOOK_SESSION` in the login session | The block in `~/.zshrc`, `~/.bashrc` or `~/.config/fish/conf.d/keynook.fish`, `~/.config/autostart/keynook-shared.desktop`, and the shared keys and `KEYNOOK_SESSION` in the systemd user session | The block in your PowerShell profile |
 | The program | `brew uninstall keynook` for a Homebrew install, or the `keynook` file you installed | `brew`, `apt-get`, `dnf`, `apk` or `pacman` for those installs, or the `keynook` file you installed | `scoop uninstall` for a Scoop install, once `keynook` has ended; or the `keynook.exe` you installed, with its folder and its `Path` entry when nothing else is in it |
 | Where the package manager got it | The `tyldra/tools` tap, when nothing else installed comes from it | The tap, or Tyldra's repository (its entry, signing key and downloaded lists), when no other Tyldra package is installed | The Scoop bucket, when nothing else installed comes from it |
 
 Sharing a key (`keynook share NAME`) adds the block and the login item; unsharing the last shared key removes them. The shared keys live in the login session: the login item puts them there at each login, and Keynook updates the session at once when you share, change, rename or delete a shared key. Each update also sets `KEYNOOK_SESSION` to a new token and saves it in `session` in Keynook's folder. The block compares the two with the shell's own commands, and asks `keynook` for the shared keys only when they differ: over SSH, in a terminal app opened before the login item ran, or after a key changed. No value is written to any file. On Windows, which has no login session Keynook uses, the block asks `keynook` each time PowerShell starts. Apps already open keep what they had.
+
+While a project's shells load its keys (`keynook shell on`), the block also defines a function the shell runs before each prompt, and `shells` in Keynook's folder lists those projects' folders with a stamp. The function matches the current folder against that list with the shell's own commands and asks `keynook` only on entering or leaving one, or after a key or the environment changed (the stamp). Turning the last one off removes the block when no key is shared either.
 
 `keynook env-file` also makes a named pipe at a project's `.env` while it runs, and a `/.env` line in that project's `.git/info/exclude`; the pipe goes when it stops, or when the command it runs (`keynook env-file -- <command>`) ends.
 
