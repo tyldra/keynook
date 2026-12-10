@@ -706,7 +706,11 @@ fn profile_values_stay_on_the_profiles_page() {
         "the header names the default profile as a chip: {}",
         text(header)
     );
-    assert!(text(header).contains("default  dev "), "{}", text(header));
+    assert!(
+        text(header).ends_with("profiles  dev     "),
+        "{}",
+        text(header)
+    );
     let shown = drawn(&mut screen);
     assert!(
         !shown.contains("GH_TOKEN"),
@@ -1407,6 +1411,11 @@ fn brackets_change_the_default_profile() {
     }
     let mut screen = Screen::new(&host);
     assert_eq!(chips(&mut screen), ["dev"]);
+    let bar = text(&render(&mut screen, 100, 30)[1]);
+    assert!(
+        bar.ends_with("profiles  dev   qa     "),
+        "every profile shows, the default as a chip: {bar}"
+    );
     press(&mut screen, &host, KeyCode::Char(']'));
     assert_eq!(chips(&mut screen), ["qa"]);
     let shown = drawn(&mut screen);

@@ -146,8 +146,8 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     }
 }
 
-/// The pages, the one on show bright; on the right the project's default profile, and a
-/// warning while values show.
+/// The pages, the one on show bright; on the right the project's profiles, the default as
+/// a chip, and a warning while values show. A narrow window keeps only the default.
 fn page_bar(screen: &Screen, width: usize) -> Line {
     let mut left = vec![span("    ", Tone::Plain)];
     for (index, page) in Page::ALL.iter().enumerate() {
@@ -173,13 +173,29 @@ fn page_bar(screen: &Screen, width: usize) -> Line {
     if screen.revealed.is_some() {
         right.push(span("values showing   ", Tone::Warn));
     }
-    if let Some(profile) = screen
+    if let Some(default) = screen
         .environment
         .as_ref()
         .filter(|_| screen.page != Page::Settings)
     {
-        right.push(span("default ", Tone::Dim));
-        right.push(span(format!(" {profile} "), Tone::Chip));
+        let mut every = vec![span("profiles ", Tone::Dim)];
+        for (index, profile) in screen.environments.iter().enumerate() {
+            if index > 0 {
+                every.push(span(" ", Tone::Plain));
+            }
+            let tone = if profile == default {
+                Tone::Chip
+            } else {
+                Tone::Dim
+            };
+            every.push(span(format!(" {profile} "), tone));
+        }
+        if width_of(&left) + width_of(&right) + width_of(&every) + 8 <= width {
+            right.extend(every);
+        } else {
+            right.push(span("default ", Tone::Dim));
+            right.push(span(format!(" {default} "), Tone::Chip));
+        }
     }
     right.push(span("    ", Tone::Plain));
     spread(width, left, right)
