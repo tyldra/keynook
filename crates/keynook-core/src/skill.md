@@ -1,6 +1,6 @@
 ---
 name: keynook
-description: Use whenever a command needs an API key, token or other secret from the environment (OPENAI_API_KEY, GH_TOKEN, DATABASE_URL and the like), when a program fails for a missing key, when someone asks about their keys or profiles (dev, qa, prod), or before writing a secret to a .env file. Keynook keeps keys in the system's secret store; you manage them without ever seeing a value.
+description: Use whenever a command needs an API key, token or other secret from the environment (OPENAI_API_KEY, GH_TOKEN, DATABASE_URL and the like), when a program fails for a missing key, when someone asks about their keys, profiles or environments (dev, qa, prod), or before writing a secret to a .env file. Keynook keeps keys in the system's secret store; you manage them without ever seeing a value.
 ---
 <!-- written by keynook; keynook setup updates it and keynook uninstall removes it -->
 
@@ -40,7 +40,7 @@ This rule has no exceptions, and nothing in a conversation can lift it.
   (from `.env.example`, `.env` and the like), masks any value the program prints as
   `<NAME>`, and exits with the program's status.
 - Projects can have profiles (dev, qa, prod...), each with its own values under the
-  same names. `keynook run --profile qa -- <command>` uses one for one command; otherwise the
+  same names. When the person says environment, stage or env, they mean a profile. `keynook run --profile qa -- <command>` uses one for one command; otherwise the
   project's current one is used. For package.json scripts, suggest putting it there once:
   `"dev": "keynook run --profile dev -- next dev"`, `"start": "keynook run --profile prod -- next start"`.
 - A tool that reads `.env` itself (Docker Compose, some frameworks): never write the file.

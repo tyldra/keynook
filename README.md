@@ -184,7 +184,7 @@ keynook use DATABASE_URL DATABASE_URL_SHOP
 
 ## Profiles: dev, qa, prod
 
-A project can have profiles, each with its own values under the same names, the way `.env.development`, `.env.qa` and `.env.production` would, without the files:
+A project can have profiles, each with its own values under the same names, the way `.env.development`, `.env.qa` and `.env.production` would, without the files. Profiles are what Vercel or Doppler call environments:
 
 ```sh
 cd ~/code/shop
