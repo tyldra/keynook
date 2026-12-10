@@ -121,10 +121,14 @@ trap 'exit 143' TERM
 tricky="it's \"q\" \$HOME \\b #x"
 unicode="ключ ✓ $version"
 # value <NAME> [run options]: the value a command started by keynook run sees.
+# The value a command gets. --no-mask needs a person at a terminal, so the command writes
+# it to a file instead of the masked output.
 value() {
   local name=$1
   shift
-  kn run "$@" --no-mask -- sh -c "printf %s \"\$$name\""
+  rm -f "$work/value"
+  kn run "$@" -- sh -c "printf %s \"\$$name\" > '$work/value'" || return
+  cat "$work/value" 2>/dev/null
 }
 
 echo "e2e: $(basename "$archive") on $system, prefix $KEYNOOK_SERVICE_PREFIX"
@@ -145,9 +149,10 @@ expect_has "it keeps the 0.x clipboard setting" "$(kn settings)" "30 seconds"
 # Approval asks a person; this folder is throwaway.
 printf '{"approval": false}\n' >"$KEYNOOK_CONFIG_DIR/settings.json"
 
-printf '%s' "$tricky" | kn add E2E_TRICKY >/dev/null 2>&1
-printf '%s' "$unicode" | kn add E2E_UNICODE >/dev/null 2>&1
-printf 'work-value-123456' | kn add E2E_WORK >/dev/null 2>&1
+# Private, so the share test below starts with no shared key; a new key is shared by default.
+printf '%s' "$tricky" | kn add E2E_TRICKY --private >/dev/null 2>&1
+printf '%s' "$unicode" | kn add E2E_UNICODE --private >/dev/null 2>&1
+printf 'work-value-123456' | kn add E2E_WORK --private >/dev/null 2>&1
 if printf 'x' | kn add E2E_TRICKY >/dev/null 2>&1; then fail "add replaced a key"; fi
 ok "add won't replace a key"
 expect_eq "run --key passes a value with quotes and \$" "$(value E2E_TRICKY -k E2E_TRICKY)" "$tricky"
@@ -237,6 +242,10 @@ if [ "$system" != windows ]; then
   expect_has "a new shell gets a shared key" "$(HOME="$agents" kn __shared zsh)" "export E2E_RENAMED="
   HOME="$agents" SHELL=/bin/zsh kn unshare E2E_RENAMED >/dev/null 2>&1 || fail "unshare"
   expect_lacks "unsharing the last key removes the block" "$(cat "$agents/.zshrc")" "keynook shared keys"
+  # A project whose shells load its keys keeps the block until uninstall.
+  mkdir -p "$work/shell-project"
+  (cd "$work/shell-project" && HOME="$agents" SHELL=/bin/zsh kn shell on >/dev/null 2>&1) || fail "shell on: $(cd "$work/shell-project" && HOME="$agents" SHELL=/bin/zsh kn shell on 2>&1)"
+  expect_has "shell on adds the hook to the block" "$(cat "$agents/.zshrc")" "__keynook_here"
 fi
 [ ! -e "$agents/.cursor" ] || fail "setup made a folder for an agent that isn't installed"
 ok "setup makes nothing for agents that aren't installed"
@@ -284,7 +293,12 @@ fi
 
 # A preview copy's uninstall: its keys, its folder and the skill it wrote; never the program.
 expect_has "uninstall without a terminal asks for one, for the backup" "$(kn uninstall --yes 2>&1)" "backup"
-kn uninstall --yes --no-backup >/dev/null 2>&1 || fail "uninstall: $(kn uninstall --yes --no-backup 2>&1)"
+uhome=$HOME
+[ "$system" = windows ] || uhome=$agents
+HOME="$uhome" SHELL=/bin/zsh kn uninstall --yes --no-backup >/dev/null 2>&1 || fail "uninstall: $(HOME="$uhome" kn uninstall --yes --no-backup 2>&1)"
+if [ "$system" != windows ]; then
+  expect_lacks "uninstall removes the block a project's shells kept" "$(cat "$agents/.zshrc")" "keynook"
+fi
 [ ! -e "$KEYNOOK_CONFIG_DIR" ] || fail "uninstall left $KEYNOOK_CONFIG_DIR"
 ok "uninstall removes Keynook's folder"
 [ ! -e "$agents/.claude/skills/keynook" ] || fail "uninstall left the skill"

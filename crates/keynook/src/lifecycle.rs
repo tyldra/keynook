@@ -412,10 +412,16 @@ pub fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
         );
         problems.extend(moved.problems);
     }
-    // Shared keys: the startup-file block, the login item and the login session.
+    // Shared keys and project shells: the startup-file block, the login item and the
+    // login session. The block stays while any project's shells load its keys, so that
+    // list goes first.
+    let shells = keynook_core::shells::any(&context.environment);
+    if let Err(error) = keynook_core::shells::write(&context.environment, &[]) {
+        problems.push(error.message);
+    }
     let shared: Vec<KeyName> = context.keynook.shared_keys().load().into_iter().collect();
     let file = context.keynook.shared_keys();
-    if !shared.is_empty() && file.save(&Default::default()).is_ok() {
+    if (shells || !shared.is_empty()) && file.save(&Default::default()).is_ok() {
         let taken_down = crate::share::sync(context, &shared);
         done.extend(taken_down.done);
         problems.extend(taken_down.problems);

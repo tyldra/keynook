@@ -19,6 +19,9 @@ use crate::{KeyName, SecretValue};
 pub const STATE: &str = "__KEYNOOK_HERE";
 /// The names it loaded, space-separated, so leaving takes exactly those out again.
 pub const NAMES: &str = "__KEYNOOK_HERE_NAMES";
+/// What the shell recorded before this run of the hook, handed to Keynook only for the run,
+/// so it knows the shell has just entered a project.
+pub const FROM: &str = "__KEYNOOK_FROM";
 
 pub fn file(environment: &KeynookEnvironment) -> PathBuf {
     environment.config_directory.join("shells")
@@ -132,13 +135,13 @@ pub fn hook(shell: Shell, launcher: &str, list: &Path) -> Option<String> {
                 "case \";${PROMPT_COMMAND-};\" in *\";__keynook_here;\"*) ;; *) PROMPT_COMMAND=\"__keynook_here${PROMPT_COMMAND:+;$PROMPT_COMMAND}\" ;; esac"
             };
             Some(format!(
-                "__keynook_here() {{\n  local __s __r __m=\n  {{ while read -r __s __r; do\n      [ -n \"$__r\" ] || continue\n      case \"$PWD/\" in \"$__r\"/*) __m=\"$__r:$__s\"; break ;; esac\n    done < {list}; }} 2>/dev/null\n  [ \"$__m\" = \"${{{STATE}-}}\" ] && return 0\n  export {STATE}=\"$__m\"\n{guard}  eval \"$({launcher} __shared here {name})\"\n}}\n{register}",
+                "__keynook_here() {{\n  local __s __r __m= __p=\"${{{STATE}-}}\"\n  {{ while read -r __s __r; do\n      [ -n \"$__r\" ] || continue\n      case \"$PWD/\" in \"$__r\"/*) __m=\"$__r:$__s\"; break ;; esac\n    done < {list}; }} 2>/dev/null\n  [ \"$__m\" = \"$__p\" ] && return 0\n  export {STATE}=\"$__m\"\n{guard}  eval \"$({FROM}=\"$__p\" {launcher} __shared here {name})\"\n}}\n{register}",
                 list = quote(&list),
                 name = shell.name(),
             ))
         }
         Shell::Fish => Some(format!(
-            "function __keynook_here --on-event fish_prompt\n    set -l m\n    if test -r {list}\n        while read -l s r\n            test -n \"$r\"; or continue\n            if test (string sub -l (string length -- \"$r/\") -- \"$PWD/\") = \"$r/\"\n                set m \"$r:$s\"\n                break\n            end\n        end < {list}\n    end\n    test \"$m\" = \"${STATE}\"; and return 0\n    set -gx {STATE} \"$m\"\n    {launcher} __shared here fish | source\nend",
+            "function __keynook_here --on-event fish_prompt\n    set -l m\n    if test -r {list}\n        while read -l s r\n            test -n \"$r\"; or continue\n            if test (string sub -l (string length -- \"$r/\") -- \"$PWD/\") = \"$r/\"\n                set m \"$r:$s\"\n                break\n            end\n        end < {list}\n    end\n    set -l p \"${STATE}\"\n    test \"$m\" = \"$p\"; and return 0\n    set -gx {STATE} \"$m\"\n    env {FROM}=\"$p\" {launcher} __shared here fish | source\nend",
             list = fish_quote(&list),
         )),
         Shell::PowerShell => None,
@@ -198,7 +201,9 @@ mod tests {
     /// Runs the hook in a real shell through a few folder changes, with a stand-in for
     /// Keynook that counts its runs. Says how many times it ran after each step.
     #[cfg(unix)]
-    fn hook_runs(shell: Shell, program: &str) -> Option<Vec<usize>> {
+    /// How many times the hook ran Keynook after each step, and the stamp the shell had
+    /// recorded before each run.
+    fn hook_runs(shell: Shell, program: &str) -> Option<(Vec<usize>, Vec<String>)> {
         use std::os::unix::fs::PermissionsExt;
         if std::process::Command::new(program)
             .arg("-c")
@@ -214,10 +219,15 @@ mod tests {
         let list = folder.path().join("shells");
         std::fs::write(&list, format!("stamp1 {}\n", project.display())).unwrap();
         let count = folder.path().join("count");
+        let froms = folder.path().join("froms");
         let fake = folder.path().join("keynook");
         std::fs::write(
             &fake,
-            format!("#!/bin/sh\necho x >> '{}'\n", count.display()),
+            format!(
+                "#!/bin/sh\necho x >> '{}'\necho \"${{{FROM}-}}\" >> '{}'\n",
+                count.display(),
+                froms.display()
+            ),
         )
         .unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
@@ -247,24 +257,38 @@ mod tests {
             .output()
             .unwrap();
         let text = String::from_utf8_lossy(&output.stdout);
-        Some(
-            text.split_whitespace()
-                .map(|n| n.parse().unwrap_or(0))
-                .collect(),
-        )
+        let runs = text
+            .split_whitespace()
+            .map(|n| n.parse().unwrap_or(0))
+            .collect();
+        let froms = std::fs::read_to_string(&froms)
+            .unwrap_or_default()
+            .lines()
+            .map(|line| {
+                line.rsplit_once(':')
+                    .map_or("", |(_, stamp)| stamp)
+                    .to_owned()
+            })
+            .collect();
+        Some((runs, froms))
     }
 
     #[cfg(unix)]
     #[test]
     fn the_hook_asks_keynook_only_on_entering_leaving_or_a_change() {
         for (shell, program) in [(Shell::Zsh, "zsh"), (Shell::Bash, "bash")] {
-            let Some(runs) = hook_runs(shell, program) else {
+            let Some((runs, froms)) = hook_runs(shell, program) else {
                 continue;
             };
             assert_eq!(
                 runs,
                 vec![1, 1, 1, 2, 3, 3],
                 "{program}: enter, stay, move inside, restamp, leave, stay out"
+            );
+            assert_eq!(
+                froms,
+                vec!["", "stamp1", "stamp2"],
+                "{program}: Keynook hears where the shell was, so it knows when it entered"
             );
         }
     }

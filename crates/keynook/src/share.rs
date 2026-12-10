@@ -209,7 +209,7 @@ fn here(context: &Context, shell: Shell) -> String {
         .split_whitespace()
         .filter_map(|name| KeyName::new(name).ok())
         .collect();
-    let previous_root = std::env::var(shells::STATE)
+    let previous_root = std::env::var(shells::FROM)
         .ok()
         .and_then(|state| state.rsplit_once(':').map(|(root, _)| root.to_owned()));
     let (state, values) = match shells::find(&context.environment, &folder) {
