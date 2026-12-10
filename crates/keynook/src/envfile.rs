@@ -1,21 +1,28 @@
 //! `keynook env-file`: a `.env` that is never written to disk.
 
 use crate::Outcome;
+use crate::context::Context;
+use crate::terminal;
 
-/// Serve the project's keys as a .env file that never touches the disk.
+/// Serve the project's .env files without writing them to disk.
 ///
-/// Puts a named pipe at the project's .env (or PATH) and answers each read with the
-/// project's names and values while it is approved. Tools that read .env themselves
-/// (frameworks, Docker Compose) work unchanged. macOS and Linux.
+/// on: from now on its .env, and a .env.<profile> for each profile (.env.dev, .env.qa,
+/// .env.prod; dev and prod also as .env.development and .env.production), are always
+/// there, served by Keynook in the background. Tools that read them (Next.js, Vite,
+/// node --env-file, dotenv, Docker Compose) get that profile's values with nothing in front
+/// of the command. .env holds the keys the project reads that no profile fills. off: stops
+/// it and removes them. macOS and Linux.
+///
+/// With a PATH or a command instead, it serves one file only while it runs:
 ///
 ///   keynook env-file -- docker compose up
 ///
 /// With a command after --, the pipe is there while the command runs and goes when it
-/// ends, so one terminal does it all. Without one, it serves until you press Ctrl-C.
+/// ends. Without one, it serves until you press Ctrl-C.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct EnvFile {
-    /// Where the pipe goes; the project's .env by default.
+    /// on or off; or where the pipe goes, the project's .env by default.
     path: Option<std::path::PathBuf>,
     /// Serve this profile of the project (dev, qa, prod...) instead of its current one.
     #[arg(long, alias = "env", value_name = "PROFILE")]
@@ -25,9 +32,104 @@ pub struct EnvFile {
     command: Vec<String>,
 }
 
+impl EnvFile {
+    /// `on` or `off`, with no command.
+    fn state(&self) -> Option<bool> {
+        if !self.command.is_empty() {
+            return None;
+        }
+        match self.path.as_deref().and_then(std::path::Path::to_str) {
+            Some("on") => Some(true),
+            Some("off") => Some(false),
+            _ => None,
+        }
+    }
+}
+
+/// Turns serving the project's profiles as .env files on or off.
+fn turn(on: bool) -> Outcome {
+    use keynook_core::env_files;
+    use keynook_core::platform::command::SystemCommandRunner;
+
+    let context = Context::current();
+    let project = context.project_here()?;
+    if !cfg!(unix) {
+        return Err(keynook_core::KeynookError::with_hint(
+            "Windows has no named pipes in the file system, so Keynook can't serve .env files here.",
+            "Start the program with: keynook run -- <command>",
+        )
+        .into());
+    }
+    let environment = &context.environment;
+    let preview = environment.is_preview() && !environment.home_is_stand_in();
+    if on {
+        context.confirm_person(&format!(
+            "serve {}'s profiles as .env files",
+            project.name()
+        ))?;
+        context.keynook.set_env_files(&project, true)?;
+        let entry = context.keynook.projects().load(&project)?;
+        let kept = env_files::real_files(&project.root, &entry);
+        let served: Vec<String> = env_files::files(&entry)
+            .into_iter()
+            .map(|(file, _)| file)
+            .filter(|file| !kept.contains(file))
+            .collect();
+        let launcher = keynook_core::shared::login_launcher(environment, &context.executable);
+        if preview {
+            terminal::say(
+                "A preview copy doesn't start the background server. Run it in another terminal:",
+            );
+            terminal::say(&format!("  {launcher} __serve"));
+        } else {
+            env_files::start_service(environment, &launcher, &SystemCommandRunner, false)?;
+        }
+        terminal::say(&format!(
+            "{} now has {}, served by Keynook with nothing on disk. Tools that read them get their values; a new profile adds its own.",
+            project.name(),
+            served.join(", ")
+        ));
+        for file in kept {
+            terminal::dim(&format!(
+                "Left {file} alone: it's a real file. Move its values with keynook scan, then delete it."
+            ));
+        }
+        return Ok(());
+    }
+    context.keynook.set_env_files(&project, false)?;
+    let entry = context.keynook.projects().load(&project)?;
+    let mut problems = Vec::new();
+    if !env_files::any(environment) && !preview {
+        // The server removes its pipes as it stops.
+        problems = env_files::stop_service(environment, &SystemCommandRunner);
+    }
+    // A running server removes them within a moment; any left go here.
+    for _ in 0..30 {
+        let left = env_files::files(&entry)
+            .iter()
+            .any(|(file, _)| env_files::is_pipe(&project.root.join(file)));
+        if !left {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    env_files::remove_pipes(&project.root, &entry);
+    terminal::say(&format!(
+        "{} no longer serves its profiles as .env files.",
+        project.name()
+    ));
+    for problem in problems {
+        terminal::warn(&problem);
+    }
+    Ok(())
+}
+
 #[cfg(not(unix))]
 impl EnvFile {
     pub fn run(&self) -> Outcome {
+        if let Some(on) = self.state() {
+            return turn(on);
+        }
         Err(keynook_core::KeynookError::with_hint(
             "Windows has no named pipes in the file system, so Keynook can't serve a .env file here.",
             "Start the program with: keynook run -- <command>",
@@ -39,10 +141,16 @@ impl EnvFile {
 #[cfg(unix)]
 impl EnvFile {
     pub fn run(&self) -> Outcome {
+        if let Some(on) = self.state() {
+            return turn(on);
+        }
         let environment = crate::context::env_name(self.profile.as_ref())?;
         unix::serve(self.path.as_deref(), &self.command, environment)
     }
 }
+
+#[cfg(unix)]
+pub(crate) use unix::exclude_from_git;
 
 #[cfg(unix)]
 #[allow(unsafe_code)]
@@ -201,11 +309,7 @@ mod unix {
                 .access(&plan, Some(".env"), OffsetDateTime::now_utc())
             {
                 Access::Granted(_) => {
-                    let mut text = String::new();
-                    for (name, value) in context.keynook.values(&plan)? {
-                        text.push_str(&format!("{name}={}\n", quoted(value.exposed())));
-                    }
-                    text
+                    keynook_core::env_files::render(&context.keynook.values(&plan)?)
                 }
                 Access::Denied | Access::Unavailable(_) => {
                     terminal::dim("A read wasn't approved; it got an empty file.");
@@ -214,22 +318,15 @@ mod unix {
             };
             // A reader that closed early is its own business.
             let _ = pipe.write_all(text.as_bytes());
+            drop(pipe);
+            // Lets the reader reach the end and close before the pipe opens again, so it gets
+            // one copy.
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
     }
 
-    /// Double quotes, with the characters .env readers treat specially escaped.
-    fn quoted(value: &str) -> String {
-        format!(
-            "\"{}\"",
-            value
-                .replace('\\', "\\\\")
-                .replace('"', "\\\"")
-                .replace('$', "\\$")
-        )
-    }
-
     /// Keeps the pipe out of `git status` without touching the project's .gitignore.
-    fn exclude_from_git(root: &Path, path: &Path) {
+    pub fn exclude_from_git(root: &Path, path: &Path) {
         let Ok(relative) = path.strip_prefix(root) else {
             return;
         };

@@ -42,6 +42,7 @@ None. This release needs no changes from you.
 - **Encrypted backups.** `keynook backup` saves every key, profile value and project setting in one file locked with a passphrase you choose, in age's format, and `keynook restore` puts them back, on this or another computer. `keynook uninstall` saves one to your Downloads folder before it deletes anything.
 - **Settings in the full-screen view** now load this project's keys in its shells, check for a newer version, make a backup and uninstall Keynook.
 - **`keynook env-file` runs your command too.** `keynook env-file -- docker compose up` serves the project's `.env` from a pipe while the command runs and removes it when the command ends, so one terminal is enough and no pipe is left behind. It asks for approval once, before the command starts, and exits with the command's own status.
+- **Profiles as .env files, with no command in front.** `keynook env-file on` keeps the project's `.env` and a `.env.<profile>` file for each profile (dev and prod also as `.env.development` and `.env.production`), answered from Keynook with nothing written to disk. Tools pick the profile by the file they already read, so `npm run dev` with `next dev` gets dev, `next build` gets prod and `node --env-file=.env.qa` gets qa, with package.json scripts left as they were and several profiles running at once. A small background service answers the files and sleeps in between; `keynook env-file off` removes them. macOS and Linux.
 
 ### Changed
 

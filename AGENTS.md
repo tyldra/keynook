@@ -92,9 +92,9 @@ Run `./scripts/check.sh` once before saying the work is done.
 
 | Path | Contents |
 | --- | --- |
-| `crates/keynook-core/` | The rules: `Keynook` (`keynook.rs`, one owner for keys, plans, access and approval), `project` (finding a project and its `ProjectBook` entry), `needs` (names from a project's files), `grants`, `settings`, `approval` (the `Approver` trait), `mask`, `scan`, `skills` (the agent skill, `skill/`: `SKILL.md` and its `references/`), `legacy` (`RETIRED`: what older versions made) and `upgrade`, `remote_config`. `src/platform/` holds each system's secret store and approval prompt; `store.rs` the trait and the in-memory store tests use |
+| `crates/keynook-core/` | The rules: `Keynook` (`keynook.rs`, one owner for keys, plans, access and approval), `project` (finding a project and its `ProjectBook` entry), `needs` (names from a project's files), `grants`, `settings`, `approval` (the `Approver` trait), `mask`, `scan`, `skills` (the agent skill, `skill/`: `SKILL.md` and its `references/`), `legacy` (`RETIRED`: what older versions made) and `upgrade`, `remote_config`, `env_files` (profiles as .env files: their names, the server's list and its service). `src/platform/` holds each system's secret store and approval prompt; `store.rs` the trait and the in-memory store tests use |
 | `crates/keynook-tui/` | The full-screen view plain `keynook` opens: state and keys (`screen.rs`), lines to draw (`view.rs`), the terminal (`terminal.rs`); tests in `tests/screen.rs` |
-| `crates/keynook/` | The command-line interface: argument parsing, terminal input and output. `run.rs` runs commands with keys, `projects.rs` the project commands, `lifecycle.rs` setup, doctor, update, the clean-up after older versions and uninstall; `ui.rs` wires the full-screen view |
+| `crates/keynook/` | The command-line interface: argument parsing, terminal input and output. `run.rs` runs commands with keys, `projects.rs` the project commands, `lifecycle.rs` setup, doctor, update, the clean-up after older versions and uninstall; `envfile.rs` the `.env` pipes and `serve.rs` the server that keeps them; `ui.rs` wires the full-screen view |
 | `scripts/` | `check.sh`, `ci-scope.sh`, `lint-platforms.sh`, `with-test-keyring.sh`, `install.sh`, and the release scripts: `package.sh` (this system's release archive), `e2e-test.sh` (uses an archive end to end), `formula.sh` and `check-formula.sh` (Homebrew formula), `version.sh`, `release-notes.sh`, `credits.sh` (checks a version's changelog credits), `remote-config.swift` (signs `app.json` after an edit: `swift scripts/remote-config.swift sign <feed checkout>/app.json`, key in the maintainer's login Keychain), `sign-release.sh` (signs a published release for updates; the release workflow's `feed` job runs it once the maintainer approves the run's `feed` environment, and a request to release a version covers that approval; the first release after 1.0.0 is also signed once into `feed/app.json` on `main`, see `feed/README.md`) |
 | `feed/` | `app.json` and its signature for versions up to 1.0.0; newer ones read the `feed` branch, where messages, flags, values and the release copies may install live. Pushing there publishes, so only when the user asks. See `feed/README.md` |
 | `.github/` | Workflows, issue forms and the pull request template |
@@ -109,7 +109,8 @@ Run `./scripts/check.sh` once before saying the work is done.
   `exposed` only where the value must leave the process; never put it in an
   error, a log or test output.
 - Values reach `/usr/bin/security` on stdin, never in its arguments.
-- Nothing is written into a project except while `env-file` runs. What a
+- Nothing is written into a project except the pipes `env-file` serves: while it
+  runs, or with `keynook env-file on` until it's turned off. What a
   person changes for a project lives in its `ProjectBook` entry.
 - Keys leave Keynook only through `Keynook::access`, which asks the
   `Approver`. Anything that widens access or shows a value (approval off,

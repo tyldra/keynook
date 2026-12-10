@@ -146,6 +146,18 @@ impl Status {
                 terminal::out("shells here load these keys", Style::Dim)
             );
         }
+        if plan.entry.files {
+            let kept = keynook_core::env_files::real_files(&project.root, &plan.entry);
+            let files: Vec<String> = keynook_core::env_files::files(&plan.entry)
+                .into_iter()
+                .map(|(file, _)| file)
+                .filter(|file| !kept.contains(file))
+                .collect();
+            println!(
+                "{}",
+                terminal::out(&format!("served as {}", files.join(" ")), Style::Dim)
+            );
+        }
         println!();
         let shown: Vec<_> = plan
             .needs

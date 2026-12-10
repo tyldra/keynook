@@ -183,6 +183,9 @@ pub struct ProjectEntry {
     /// Whether shells inside it load its keys.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub shell: bool,
+    /// Whether its profiles are served as .env files (`keynook env-file on`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub files: bool,
 }
 
 impl ProjectEntry {
@@ -216,6 +219,7 @@ impl ProjectEntry {
             && self.environments.is_empty()
             && self.current.is_none()
             && !self.shell
+            && !self.files
     }
 }
 

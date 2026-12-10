@@ -426,6 +426,31 @@ pub fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
         done.extend(taken_down.done);
         problems.extend(taken_down.problems);
     }
+    // Profiles served as .env files: the server removes its pipes as it stops; any left go too.
+    let served: Vec<_> = context
+        .keynook
+        .projects()
+        .all()
+        .into_iter()
+        .filter(|(_, entry)| entry.files)
+        .collect();
+    if let Err(error) = keynook_core::env_files::write_list(&context.environment, "") {
+        problems.push(error.message);
+    }
+    if !preview || context.environment.home_is_stand_in() {
+        problems.extend(keynook_core::env_files::stop_service(
+            &context.environment,
+            &SystemCommandRunner,
+        ));
+    }
+    if !served.is_empty() {
+        for (_, entry) in &served {
+            if let Some(root) = &entry.root {
+                keynook_core::env_files::remove_pipes(root, entry);
+            }
+        }
+        done.push("Stopped serving profiles as .env files and removed their pipes.".into());
+    }
     let installer = Installer::new(
         &context.environment.home,
         &context.environment.config_directory,

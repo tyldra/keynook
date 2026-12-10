@@ -14,6 +14,7 @@ mod profiles;
 mod projects;
 mod run;
 mod scan;
+mod serve;
 mod settings;
 mod share;
 mod terminal;
@@ -156,6 +157,9 @@ enum Command {
     /// What the shell block and the login item run.
     #[command(name = "__shared", hide = true)]
     Shared(share::SharedHelper),
+    /// What the .env file service runs.
+    #[command(name = "__serve", hide = true)]
+    Serve(serve::Serve),
     #[command(name = "__check-updates", hide = true)]
     CheckUpdates,
     /// Removes what older versions left; the update runs it with the new program.
@@ -205,6 +209,7 @@ impl Command {
             }
             Self::Clipboard(c) => c.run(),
             Self::Shared(c) => c.run(),
+            Self::Serve(c) => c.run(),
             Self::CheckUpdates => updates::check_now().map_err(Failure::from),
             // upgrade_if_due already ran before this command.
             Self::Upgrade => Ok(()),
@@ -226,6 +231,7 @@ impl Command {
                 | Self::Uninstall(_)
                 | Self::Clipboard(_)
                 | Self::Shared(_)
+                | Self::Serve(_)
                 | Self::Completions { .. }
         ) || matches!(self, Self::Status(s) if s.is_json())
             || matches!(self, Self::Share(s) if s.is_json())
@@ -249,7 +255,10 @@ fn main() {
     if !uninstalling
         && !matches!(
             command,
-            Command::Clipboard(_) | Command::Shared(_) | Command::Completions { .. }
+            Command::Clipboard(_)
+                | Command::Shared(_)
+                | Command::Serve(_)
+                | Command::Completions { .. }
         )
     {
         lifecycle::upgrade_if_due(&Context::current());

@@ -230,6 +230,28 @@ if [ "$system" != windows ]; then
   serving=
   [ ! -e .env ] || fail "env-file left the pipe"
   ok "env-file removes the pipe when stopped"
+
+  # env-file on: a preview starts no service, so the server runs here by hand.
+  kn env-file on >/dev/null 2>&1 || fail "env-file on: $(kn env-file on 2>&1)"
+  kn profile e2eqa --new >/dev/null 2>&1
+  "$program" __serve >/dev/null 2>&1 &
+  serving=$!
+  waited=0
+  until [ -p .env.e2eqa ] && [ -p .env ]; do
+    sleep 0.2
+    waited=$((waited + 1))
+    [ "$waited" -lt 50 ] || fail "env-file on made no pipes"
+  done
+  expect_has "env-file on serves .env" "$(within 10 cat .env)" 'E2E_WORK="work-value-123456"'
+  expect_has "env-file on serves each profile" "$(within 10 cat .env.e2eqa)" 'E2E_WORK="work-value-123456"'
+  expect_has "status says the files are served" "$(kn status 2>&1)" ".env.e2eqa"
+  kn env-file off >/dev/null 2>&1 || fail "env-file off: $(kn env-file off 2>&1)"
+  [ ! -e .env.e2eqa ] && [ ! -e .env ] || fail "env-file off left a pipe"
+  ok "env-file off removes the pipes"
+  kill -TERM "$serving"
+  wait "$serving" 2>/dev/null || true
+  serving=
+  kn profile e2eqa --remove --yes >/dev/null 2>&1
 else
   skip "env-file (no named pipes in the Windows file system)"
 fi

@@ -364,6 +364,7 @@ impl Keynook {
             return Ok(false);
         }
         book.save(project, &entry)?;
+        self.refresh_env_files()?;
         Ok(true)
     }
 
@@ -505,6 +506,39 @@ impl Keynook {
     }
 
     /// Whether shells inside `project` load its keys.
+    /// Serves the project's profiles as .env files, or stops.
+    pub fn set_env_files(&self, project: &Project, on: bool) -> Result<()> {
+        let book = self.projects();
+        let mut entry = book.load(project)?;
+        entry.files = on;
+        book.save(project, &entry)?;
+        self.refresh_env_files()
+    }
+
+    /// Rewrites the list the .env file server reads, when a project or profile changed.
+    pub fn refresh_env_files(&self) -> Result<()> {
+        let projects: Vec<(std::path::PathBuf, Vec<EnvName>)> = self
+            .projects()
+            .all()
+            .into_iter()
+            .filter(|(_, entry)| entry.files)
+            .filter_map(|(_, entry)| Some((entry.root?, entry.environments.into_iter().collect())))
+            .collect();
+        crate::env_files::write_list(&self.environment, &crate::env_files::list_text(&projects))
+    }
+
+    /// What one of the project's .env files holds: with a profile, everything a command run
+    /// with it gets; without, `.env`, the keys it reads that no profile fills.
+    pub fn env_file_plan(&self, project: &Project, profile: Option<&EnvName>) -> Result<Plan> {
+        if profile.is_some() {
+            return self.plan_in(project, profile);
+        }
+        let mut plan = self.plan_in(project, None)?;
+        plan.needs.retain(|n| !n.in_environment);
+        plan.environment = None;
+        Ok(plan)
+    }
+
     pub fn set_shell(&self, project: &Project, on: bool) -> Result<()> {
         let book = self.projects();
         let mut entry = book.load(project)?;
@@ -516,6 +550,7 @@ impl Keynook {
     /// Rewrites the list the shell hook reads, with a new stamp, so shells inside those
     /// projects load their keys again at the next prompt.
     pub fn refresh_shells(&self) -> Result<()> {
+        self.refresh_env_files()?;
         let roots: Vec<std::path::PathBuf> = self
             .projects()
             .all()
@@ -898,6 +933,65 @@ mod tests {
 
     fn secret(raw: &str) -> SecretValue {
         SecretValue::new(raw).unwrap()
+    }
+
+    #[test]
+    fn served_env_files_follow_the_profiles_and_env_holds_only_your_own_keys() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("shop");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join(".env.example"),
+            "DATABASE_URL=\nOPENAI_API_KEY=\n",
+        )
+        .unwrap();
+        let k = keynook(
+            home.path(),
+            MemoryStore::with(&[("OPENAI_API_KEY", "sk-own-123456")]),
+            Approval::Approved,
+        );
+        let project = Project::find(&root);
+        let list = || {
+            std::fs::read_to_string(crate::env_files::list_file(&k.environment)).unwrap_or_default()
+        };
+        k.set_env_files(&project, true).unwrap();
+        assert_eq!(list(), format!("{}\t\n", project.root.display()));
+        k.create_environment(&project, &env("qa")).unwrap();
+        assert_eq!(
+            list(),
+            format!("{}\tqa\n", project.root.display()),
+            "a new, empty profile"
+        );
+        k.add_to_environment(
+            &project,
+            &env("dev"),
+            &name("DATABASE_URL"),
+            &secret("postgres://dev"),
+            false,
+        )
+        .unwrap();
+        assert_eq!(list(), format!("{}\tdev qa\n", project.root.display()));
+        k.rename_environment(&project, &env("qa"), &env("staging"))
+            .unwrap();
+        assert_eq!(list(), format!("{}\tdev staging\n", project.root.display()));
+        let names = |plan: &Plan| -> Vec<String> {
+            k.values(plan)
+                .unwrap()
+                .into_iter()
+                .map(|(n, _)| n.to_string())
+                .collect()
+        };
+        let env_file = k.env_file_plan(&project, None).unwrap();
+        assert_eq!(env_file.environment, None);
+        assert_eq!(
+            names(&env_file),
+            vec!["OPENAI_API_KEY"],
+            ".env leaves profile values out"
+        );
+        let dev = k.env_file_plan(&project, Some(&env("dev"))).unwrap();
+        assert_eq!(names(&dev), vec!["DATABASE_URL", "OPENAI_API_KEY"]);
+        k.set_env_files(&project, false).unwrap();
+        assert_eq!(list(), "", "no project serves its files");
     }
 
     #[test]

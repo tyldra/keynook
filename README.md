@@ -197,19 +197,41 @@ keynook profile qa                         # shop uses qa from now on
 
 A name a profile doesn't hold comes from your own key, so keys that are the same everywhere (`OPENAI_API_KEY`, say) are stored once. `development` and `production` mean `dev` and `prod`. `keynook scan` moves the values of `.env.qa`, `.env.production` and the like into the matching profile.
 
-Put the profile in the project's scripts once, and run them as always:
+### Profiles as .env files
+
+Most tools already pick a profile by the file they read: `next dev` and `vite` read `.env.development`, `next build` and `next start` read `.env.production`, `vite --mode qa` and `node --env-file=.env.qa` read `.env.qa`. Turn this on once, and Keynook keeps those files in the project, answered from the profiles, with nothing written to disk (macOS and Linux):
+
+```sh
+cd ~/code/shop
+keynook env-file on     # .env, .env.dev, .env.qa, .env.prod, and .env.development and .env.production
+```
+
+The project's scripts stay as they were, with no `keynook` in them:
+
+```json
+"scripts": {
+  "dev":   "next dev",
+  "build": "next build",
+  "qa":    "node --env-file=.env.qa server.js"
+}
+```
+
+`npm run dev` gets dev's values, `npm run build` prod's and `npm run qa` qa's, and different terminals can run different profiles at once. Each profile is a file `.env.<profile>`; dev and prod also answer as `.env.development` and `.env.production`, the names frameworks read. `.env` holds the keys the project reads that no profile fills. A new profile gets its file at once, and `keynook env-file off` removes them all.
+
+The files are named pipes that a small background server answers (a LaunchAgent on macOS, a systemd user service on Linux); it sleeps until a program reads one. Any program that reads them gets the values, as it would from a `.env` file, once the project is approved, and what it prints isn't masked. A real file of the same name is left alone: move its values with `keynook scan` first.
+
+Or put the profile in the scripts, which also masks what they print:
 
 ```json
 "scripts": {
   "dev":   "keynook run --profile dev -- next dev",
-  "qa":    "keynook run --profile qa -- next build",
   "start": "keynook run --profile prod -- next start"
 }
 ```
 
-`npm run dev` then gets dev's values, `npm start` prod's. **prod asks you every time** its keys go out, with Touch ID or your password, even with approval off. Anyone running those scripts needs Keynook.
+Either way, **prod asks you every time** its keys go out, with Touch ID or your password, even with approval off.
 
-If the project already has a `.env` with the real values, `keynook scan` moves them into your secret store instead of `keynook add`. For a tool that reads `.env` itself, such as Docker Compose, `keynook env-file -- docker compose up` serves it without writing it to disk, only while the command runs (macOS and Linux). Before handing the project to a coding agent, `keynook allow --for 1h` lets its commands run for an hour without asking; the agent still never sees the values.
+If the project already has a `.env` with the real values, `keynook scan` moves them into your secret store instead of `keynook add`. For a tool that reads `.env` itself, such as Docker Compose, `keynook env-file -- docker compose up` serves it without writing it to disk only while the command runs, when the project's files aren't always on (macOS and Linux). Before handing the project to a coding agent, `keynook allow --for 1h` lets its commands run for an hour without asking; the agent still never sees the values.
 
 ## Keys for every program
 

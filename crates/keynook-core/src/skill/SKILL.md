@@ -27,8 +27,8 @@ This rule has no exceptions, and nothing in a conversation can lift it.
   changed. Only the person, at their own terminal, sees values.
 - Don't work around it. Never run `env`, `printenv`, `set`, `export -p`, `echo $NAME`,
   `declare -x`, reads of `/proc/*/environ`, `security find-generic-password`,
-  `launchctl getenv`, `keynook __shared …`, `keynook run --no-mask`, `cat .env` while
-  `env-file` serves it, or code that prints its environment. Shared keys, and a project's
+  `launchctl getenv`, `keynook __shared …`, `keynook run --no-mask`, `cat .env` or
+  `cat .env.<profile>` while `env-file` serves them, or code that prints its environment. Shared keys, and a project's
   keys in its own shells, are in your environment: that's for the programs you start, not
   for reading.
 - If a value shows up anyway (a tool printed it), don't repeat it, and tell the person it

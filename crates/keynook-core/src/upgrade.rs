@@ -90,6 +90,17 @@ impl Upgrade<'_> {
             self.zdotdir,
             self.executable,
         ));
+        // The .env file server, started again so it runs this version.
+        let may_change_home = !self.environment.is_preview() || self.environment.home_is_stand_in();
+        let service = crate::env_files::service_file(self.environment).filter(|f| f.exists());
+        if may_change_home && service.is_some() {
+            let launcher = crate::shared::login_launcher(self.environment, self.executable);
+            if let Err(error) =
+                crate::env_files::start_service(self.environment, &launcher, self.runner, true)
+            {
+                moved.problems.push(error.message);
+            }
+        }
 
         if moved.problems.is_empty() {
             let folder = &self.environment.config_directory;

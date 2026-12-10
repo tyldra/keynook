@@ -16,6 +16,12 @@
   Run `keynook env-file -- <command>` (add `--profile NAME` for a profile): `.env` is a
   pipe there only while the command runs, and the command's output is masked. Not on
   Windows.
+- With `keynook env-file on` (the person's choice), the project's `.env` and
+  `.env.<profile>` files (`.env.dev`, `.env.qa`, `.env.prod`, `.env.development`,
+  `.env.production`) are pipes Keynook answers. Run the project's commands as they are
+  (`npm run dev`, `node --env-file=.env.qa server.js`): the tool reads the file that picks
+  its profile. Never read those files yourself, never write real ones in their place, and
+  don't turn it on or off unless the person asks. `keynook status` says whether it's on.
 - Exit status 77 means not approved. The person approves with Touch ID, Windows Hello or
   the device password when the prompt shows; `prod` and `live` ask every time, even with
   approval off. If no prompt can show, ask them to run `keynook allow --for 1h` in their
