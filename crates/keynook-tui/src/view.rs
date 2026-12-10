@@ -566,6 +566,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
                     ("tab", tab),
                     ("enter", "use or copy"),
                     ("e", "edit"),
+                    ("r", "rename"),
                     ("d", "delete"),
                     ("a", "add key"),
                 ],
@@ -639,12 +640,18 @@ fn page_hints(screen: &Screen, tab: &str, share: &str, width: usize) -> Line {
         Some(Row::Profile { current: false, .. }) => &[
             (("enter", "use"), 4),
             (("a", "add key"), 5),
+            (("r", "rename"), 10),
             (("d", "delete"), 7),
         ],
-        Some(Row::Profile { .. }) => &[(("a", "add key"), 5), (("d", "delete"), 7)],
+        Some(Row::Profile { .. }) => &[
+            (("a", "add key"), 5),
+            (("r", "rename"), 10),
+            (("d", "delete"), 7),
+        ],
         Some(Row::ProfileKey { .. }) => &[
             (("enter", "copy"), 4),
             (("e", "edit"), 8),
+            (("r", "rename"), 10),
             (("d", "delete"), 7),
             (("a", "add"), 5),
         ],
@@ -713,15 +720,63 @@ struct Panel {
 
 const LABEL: usize = 7;
 
-// What each answer to the New key panel's Share means. "◆ yes" is three columns wider than
-// "no", so the no line takes those back as padding.
-const SHARE_YES: &str = "  every new terminal and app gets it";
-const SHARE_NO: &str = "  only through keynook run";
-
 fn field(label: &str, value: Vec<Span>) -> Line {
     let mut line = vec![span(format!("{label:<LABEL$}"), Tone::Dim)];
     line.extend(value);
     line
+}
+
+/// The New key panel on your keys: every place the key can go in a row, ● on the chosen
+/// one, and what that means under it.
+fn new_key_panel(
+    screen: &Screen,
+    name: Vec<Span>,
+    value: Vec<Span>,
+    (share, place): (bool, Option<&crate::screen::Place>),
+    enter: &'static str,
+) -> Panel {
+    let chosen = place.map(|p| &p.profile);
+    let means = |share: bool, profile: Option<&keynook_core::project::EnvName>| match profile {
+        _ if share => "every new terminal and app gets it".to_owned(),
+        Some(profile) => format!("only this project's {profile}, under this name"),
+        None => "only through keynook run".to_owned(),
+    };
+    let places = screen.places();
+    let mut row = Vec::new();
+    for (index, (s, p)) in places.iter().enumerate() {
+        if index > 0 {
+            row.push(span("  ", Tone::Plain));
+        }
+        let label = match p {
+            _ if *s => "shared".to_owned(),
+            Some(profile) => profile.to_string(),
+            None => "private".to_owned(),
+        };
+        if *s == share && p.as_ref() == chosen {
+            row.push(span(format!("● {label}"), Tone::Accent));
+        } else {
+            row.push(span(format!("○ {label}"), Tone::Dim));
+        }
+    }
+    // As wide as the longest meaning, so tab doesn't resize the panel.
+    let width = places
+        .iter()
+        .map(|(s, p)| means(*s, p.as_ref()).chars().count())
+        .max()
+        .unwrap_or(0);
+    Panel {
+        title: "New key".into(),
+        body: vec![
+            field("Name", name),
+            field("Value", value),
+            field("Where", row),
+            field(
+                "",
+                vec![span(format!("{:<width$}", means(share, chosen)), Tone::Dim)],
+            ),
+        ],
+        keys: vec![("enter", enter), ("tab", "place"), ("esc", "cancel")],
+    }
 }
 
 /// The project's profiles in a row, ● on the one a new key goes in.
@@ -754,18 +809,11 @@ fn profile_key_panel(
         line.extend(spans);
         line
     };
-    let mut body = vec![
+    let body = vec![
         field("Name", name),
         field("Value", value),
         field("Profile", profile_choice(screen, place)),
     ];
-    if place.profile.is_protected() {
-        body.push(Vec::new());
-        body.push(vec![span(
-            format!("{} asks you every time its keys go out.", place.profile),
-            Tone::Warn,
-        )]);
-    }
     let mut keys = vec![("enter", enter)];
     if screen.profiles_of(&place.project).len() > 1 {
         keys.push(("tab", "profile"));
@@ -785,13 +833,26 @@ fn typing(text: String) -> Vec<Span> {
 fn panel(screen: &Screen) -> Option<Panel> {
     match &screen.mode {
         Mode::Prompt { prompt, text } => Some(match prompt {
-            Prompt::NewName => Panel {
-                title: "New key".into(),
+            Prompt::NewName { share, place } => new_key_panel(
+                screen,
+                typing(text.clone()),
+                vec![span("next", Tone::Dim)],
+                (*share, place.as_ref()),
+                "next",
+            ),
+            Prompt::RenameProfileKey(place, old) => Panel {
+                title: format!("Rename {old} in {}", place.profile),
+                body: vec![field("To", typing(text.clone()))],
+                keys: vec![("enter", "rename"), ("esc", "cancel")],
+            },
+            Prompt::RenameProfile(place) => Panel {
+                title: format!("Rename the {} profile", place.profile),
                 body: vec![
-                    field("Name", typing(text.clone())),
-                    field("Value", vec![span("next", Tone::Dim)]),
+                    field("To", typing(text.clone())),
+                    Vec::new(),
+                    vec![span("Its values move with it.", Tone::Dim)],
                 ],
-                keys: vec![("enter", "next"), ("esc", "cancel")],
+                keys: vec![("enter", "rename"), ("esc", "cancel")],
             },
             Prompt::Value {
                 name,
@@ -810,48 +871,13 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 new: true,
                 share,
                 place,
-            } => {
-                let not_shared = |what: String| {
-                    // As wide as the yes, so tab doesn't resize the panel.
-                    let pad = (3 + SHARE_YES.len()).saturating_sub(what.chars().count());
-                    vec![
-                        span("no", Tone::Plain),
-                        span(what, Tone::Dim),
-                        span(" ".repeat(pad), Tone::Plain),
-                    ]
-                };
-                let shown = match place {
-                    _ if *share => {
-                        vec![span("◆ yes", Tone::Accent), span(SHARE_YES, Tone::Dim)]
-                    }
-                    Some(place) if screen.project.as_ref() == Some(&place.project) => {
-                        not_shared(format!("  only this project's {}", place.profile))
-                    }
-                    Some(place) => not_shared(format!(
-                        "  only {}'s {}",
-                        place.project.name(),
-                        place.profile
-                    )),
-                    None => not_shared(SHARE_NO.to_owned()),
-                };
-                let profile = place.as_ref().map(|p| &p.profile);
-                let tab = match screen.next_place(*share, profile) {
-                    (true, _) => "share",
-                    (false, None) => "keep private",
-                    (false, Some(_)) if profile.is_some() => "next profile",
-                    (false, Some(_)) => "profile",
-                };
-                let keys = vec![("enter", "save"), ("tab", tab), ("esc", "cancel")];
-                Panel {
-                    title: "New key".into(),
-                    body: vec![
-                        field("Name", vec![span(name.to_string(), Tone::Plain)]),
-                        field("Value", typing("•".repeat(text.chars().count()))),
-                        field("Share", shown),
-                    ],
-                    keys,
-                }
-            }
+            } => new_key_panel(
+                screen,
+                vec![span(name.to_string(), Tone::Plain)],
+                typing("•".repeat(text.chars().count())),
+                (*share, place.as_ref()),
+                "save",
+            ),
             Prompt::Value {
                 name,
                 new: false,

@@ -283,9 +283,9 @@ With approval on, an agent can't approve itself: approving, turning approval off
 | `↑` `↓`, or `j` `k` | Move |
 | enter, or `c` | Copy the selected value; the clipboard clears itself. On a missing key, add its value |
 | tab | Show or hide every value |
-| `a`, `e`, `r`, `d` | Add a key, give it a new value, rename it, delete it (asks first). In New key, tab chooses where it goes: shared, private, or one of the project's profiles |
+| `a`, `e`, `r`, `d` | Add a key, give it a new value, rename it, delete it (asks first). New key lists where it can go, shared, private or one of the project's profiles, and tab or shift-tab chooses |
 | `w` | Share the selected key with every terminal and app, or stop sharing it |
-| `p` | Switch to the Profiles page: each project, its profiles and the values in each. Enter uses a profile or copies a value; `a` adds a value to the selected profile (tab picks another of the project's profiles), `e` changes one, `d` deletes a value or a whole profile (asks first), `n` makes a profile. `p` or esc goes back to your keys |
+| `p` | Switch to the Profiles page: each project, its profiles and the values in each. Enter uses a profile or copies a value; `a` adds a value to the selected profile (tab picks another of the project's profiles), `e` changes one, `r` renames a value or a profile, `d` deletes a value or a whole profile (asks first), `n` makes a profile. `p` or esc goes back to your keys |
 | `/` | Search |
 | `s` | Settings, loading this project's keys in its shells, checking for a newer version, and uninstalling |
 | `?` | Every key it takes |

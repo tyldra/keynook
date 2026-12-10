@@ -146,7 +146,11 @@ pub enum Page {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Prompt {
-    NewName,
+    /// A new key's name, and where it will go: shared, private, or a profile.
+    NewName {
+        share: bool,
+        place: Option<Place>,
+    },
     /// A value for `name`; for a new key, `share` says whether to share it once saved, which
     /// it is unless the person keeps it private. With `place`, the value goes into that
     /// profile instead of your own keys.
@@ -161,6 +165,10 @@ pub enum Prompt {
     NewProfile(Project),
     /// The name of a new value for a profile.
     NewProfileKey(Place),
+    /// A new name for a value in a profile.
+    RenameProfileKey(Place, KeyName),
+    /// A new name for a profile.
+    RenameProfile(Place),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -628,7 +636,10 @@ impl Screen {
             KeyCode::Enter | KeyCode::Char(' ') => match selected {
                 0 => {
                     self.mode = Mode::Prompt {
-                        prompt: Prompt::NewName,
+                        prompt: Prompt::NewName {
+                            share: true,
+                            place: None,
+                        },
                         text: String::new(),
                     }
                 }
@@ -667,7 +678,10 @@ impl Screen {
             KeyCode::Char('s') => self.mode = Mode::Settings { selected: 0 },
             KeyCode::Char('a') => {
                 self.mode = Mode::Prompt {
-                    prompt: Prompt::NewName,
+                    prompt: Prompt::NewName {
+                        share: true,
+                        place: None,
+                    },
                     text: String::new(),
                 }
             }
@@ -828,6 +842,21 @@ impl Screen {
                 _ => {}
             },
             KeyCode::Char('c') => self.copy(host),
+            KeyCode::Char('r') => match row {
+                Some(Row::ProfileKey { place, name, .. }) => {
+                    self.mode = Mode::Prompt {
+                        text: name.to_string(),
+                        prompt: Prompt::RenameProfileKey(place, name),
+                    }
+                }
+                Some(Row::Profile { place, .. }) => {
+                    self.mode = Mode::Prompt {
+                        text: place.profile.to_string(),
+                        prompt: Prompt::RenameProfile(place),
+                    }
+                }
+                _ => {}
+            },
             KeyCode::Char('e') => {
                 if let Some(Row::ProfileKey { place, name, .. }) = row {
                     self.mode = Mode::Prompt {
@@ -904,34 +933,43 @@ impl Screen {
         }
     }
 
-    /// Where tab sends a new key next: your own key shared, then private, then each
-    /// profile of the project (dev, qa and prod always offered), then round again.
+    /// Where a new key can go, in the order tab moves through them: your own key shared,
+    /// then private, then each profile of the project (dev, qa and prod always offered).
+    pub fn places(&self) -> Vec<(bool, Option<EnvName>)> {
+        let mut places = vec![(true, None), (false, None)];
+        if self.project.is_some() {
+            let mut profiles: Vec<EnvName> = self.environments.clone();
+            for name in ["dev", "qa", "prod"] {
+                if let Ok(name) = EnvName::new(name)
+                    && !profiles.contains(&name)
+                {
+                    profiles.push(name);
+                }
+            }
+            places.extend(profiles.into_iter().map(|p| (false, Some(p))));
+        }
+        places
+    }
+
+    /// The place after (or with `back`, before) the one given, round again.
     pub fn next_place(
         &self,
         share: bool,
         environment: Option<&EnvName>,
+        back: bool,
     ) -> (bool, Option<EnvName>) {
-        let mut choices: Vec<EnvName> = self.environments.clone();
-        if self.project.is_some() {
-            for name in ["dev", "qa", "prod"] {
-                if let Ok(name) = EnvName::new(name)
-                    && !choices.contains(&name)
-                {
-                    choices.push(name);
-                }
-            }
-        }
-        match environment {
-            None if share => (false, None),
-            None => (false, choices.first().cloned()),
-            Some(current) => {
-                let at = choices.iter().position(|e| e == current);
-                match at.and_then(|at| choices.get(at + 1)) {
-                    Some(next) => (false, Some(next.clone())),
-                    None => (true, None),
-                }
-            }
-        }
+        let places = self.places();
+        let at = places
+            .iter()
+            .position(|(s, p)| *s == share && p.as_ref() == environment)
+            .unwrap_or(0);
+        let count = places.len();
+        let next = if back {
+            (at + count - 1) % count
+        } else {
+            (at + 1) % count
+        };
+        places[next].clone()
     }
 
     fn unlock(&mut self, host: &dyn Host) -> bool {
@@ -1105,17 +1143,21 @@ impl Screen {
                 }
             }
             // A new key is shared as it's saved; tab keeps it private, or puts it in one of
-            // the project's profiles.
-            KeyCode::Tab => {
-                if let Prompt::Value {
+            // the project's profiles, and shift-tab goes back.
+            KeyCode::Tab | KeyCode::BackTab => {
+                if let Prompt::NewName { share, place }
+                | Prompt::Value {
                     new: true,
                     share,
                     place,
                     ..
                 } = &mut prompt
                 {
-                    let (next_share, next) =
-                        self.next_place(*share, place.as_ref().map(|p| &p.profile));
+                    let (next_share, next) = self.next_place(
+                        *share,
+                        place.as_ref().map(|p| &p.profile),
+                        key.code == KeyCode::BackTab,
+                    );
                     *share = next_share;
                     *place = next.and_then(|profile| {
                         self.project
@@ -1130,7 +1172,7 @@ impl Screen {
             KeyCode::Char(c) if !c.is_control() => {
                 let c = match prompt {
                     Prompt::Value { .. } => c,
-                    Prompt::NewProfile(_) => c.to_ascii_lowercase(),
+                    Prompt::NewProfile(_) | Prompt::RenameProfile(_) => c.to_ascii_lowercase(),
                     _ => c.to_ascii_uppercase(),
                 };
                 text.push(c);
@@ -1192,8 +1234,8 @@ impl Screen {
                 }
                 Err(error) => self.fail(KeynookError::new(error.to_string())),
             },
-            Prompt::NewName => match KeyName::new(text.trim()) {
-                Ok(name) if self.hints.contains_key(&name) => {
+            Prompt::NewName { share, place } => match KeyName::new(text.trim()) {
+                Ok(name) if place.is_none() && self.hints.contains_key(&name) => {
                     self.say(format!("{name} is already here; press e to change it"))
                 }
                 Ok(name) => {
@@ -1201,13 +1243,51 @@ impl Screen {
                         prompt: Prompt::Value {
                             name,
                             new: true,
-                            share: true,
-                            place: None,
+                            share,
+                            place,
                         },
                         text: String::new(),
                     }
                 }
                 Err(error) => self.fail(KeynookError::new(error.to_string())),
+            },
+            Prompt::RenameProfileKey(place, old) => match KeyName::new(text.trim()) {
+                Ok(new) if new == old => {}
+                Ok(new) => {
+                    match keynook.rename_in_environment(&place.project, &place.profile, &old, &new)
+                    {
+                        Ok(()) => {
+                            self.say(format!("Renamed {old} to {new} in {}", place.profile));
+                            self.reload(host);
+                            self.select_row(&Row::ProfileKey {
+                                place,
+                                name: new,
+                                hint: String::new(),
+                            });
+                        }
+                        Err(error) => self.fail(error),
+                    }
+                }
+                Err(error) => self.fail(KeynookError::new(error.to_string())),
+            },
+            Prompt::RenameProfile(place) => match EnvName::new(text.trim()) {
+                Ok(new) if new == place.profile => {}
+                Ok(new) => match keynook.rename_environment(&place.project, &place.profile, &new) {
+                    Ok(()) => {
+                        self.say(format!("Renamed {} to {new}", place.profile));
+                        self.reload(host);
+                        self.select_row(&Row::Profile {
+                            place: Place {
+                                project: place.project,
+                                profile: new,
+                            },
+                            keys: 0,
+                            current: false,
+                        });
+                    }
+                    Err(error) => self.fail(error),
+                },
+                Err(error) => self.fail(error),
             },
             Prompt::Value {
                 name,

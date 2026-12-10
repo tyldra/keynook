@@ -568,8 +568,12 @@ fn a_new_key_is_shared_as_it_is_saved() {
     let mut screen = Screen::new(&host);
     type_new_key(&mut screen, &host, "NEW_KEY");
     let shown = drawn(&mut screen);
-    assert!(shown.contains("Share  ◆ yes"), "{shown}");
-    assert!(shown.contains("tab keep private"), "{shown}");
+    assert!(shown.contains("Where  ● shared  ○ private"), "{shown}");
+    assert!(
+        shown.contains("every new terminal and app gets it"),
+        "{shown}"
+    );
+    assert!(shown.contains("tab place"), "{shown}");
     press(&mut screen, &host, KeyCode::Enter);
     let name = KeyName::new("NEW_KEY").unwrap();
     assert!(host.keynook.value(&name).unwrap().is_some());
@@ -585,9 +589,9 @@ fn tab_keeps_a_new_key_private() {
     type_new_key(&mut screen, &host, "NEW_KEY");
     press(&mut screen, &host, KeyCode::Tab);
     let shown = drawn(&mut screen);
-    assert!(shown.contains("Share  no"), "{shown}");
+    assert!(shown.contains("○ shared  ● private"), "{shown}");
     assert!(
-        shown.contains("tab profile"),
+        shown.contains("○ dev  ○ qa  ○ prod"),
         "in a project, tab goes on to its profiles: {shown}"
     );
     press(&mut screen, &host, KeyCode::Enter);
@@ -610,7 +614,7 @@ fn tab_puts_a_new_key_in_a_profile() {
     press(&mut screen, &host, KeyCode::Tab);
     let shown = drawn(&mut screen);
     assert!(shown.contains("only this project's dev"), "{shown}");
-    assert!(shown.contains("tab next profile"), "{shown}");
+    assert!(shown.contains("● dev"), "{shown}");
     press(&mut screen, &host, KeyCode::Enter);
     let project = host.project.clone().unwrap();
     let token = KeyName::new("GH_TOKEN").unwrap();
@@ -637,6 +641,40 @@ fn tab_puts_a_new_key_in_a_profile() {
         !shown.contains("dev-token-1"),
         "values stay hidden: {shown}"
     );
+}
+
+#[test]
+fn new_key_lists_every_place_and_shift_tab_goes_back() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('a'));
+    let shown = drawn(&mut screen);
+    assert!(
+        shown.contains("Where  ● shared  ○ private  ○ dev  ○ qa  ○ prod"),
+        "every place, already while naming it: {shown}"
+    );
+    type_text(&mut screen, &host, "db_url");
+    // Back from shared goes round to the last profile.
+    press(&mut screen, &host, KeyCode::BackTab);
+    assert!(drawn(&mut screen).contains("○ qa  ● prod"));
+    press(&mut screen, &host, KeyCode::Enter);
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("○ qa  ● prod"), "the place stays: {shown}");
+    assert!(shown.contains("only this project's prod"), "{shown}");
+    type_text(&mut screen, &host, "postgres://prod-1");
+    press(&mut screen, &host, KeyCode::Enter);
+    let project = host.project.clone().unwrap();
+    let name = KeyName::new("DB_URL").unwrap();
+    assert_eq!(
+        host.keynook
+            .environment_value(&project, &EnvName::new("prod").unwrap(), &name)
+            .unwrap()
+            .unwrap()
+            .exposed(),
+        "postgres://prod-1"
+    );
+    assert!(host.keynook.value(&name).unwrap().is_none());
 }
 
 /// Moves to the first row `wanted` takes, from the top.
@@ -734,7 +772,7 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
     let shown = drawn(&mut screen);
     assert!(shown.contains("New key in app"), "{shown}");
     assert!(shown.contains("○ dev  ● prod"), "{shown}");
-    assert!(shown.contains("prod asks you every time"), "{shown}");
+    assert!(!shown.contains("prod asks you every time"), "{shown}");
     type_text(&mut screen, &host, "new_key");
     press(&mut screen, &host, KeyCode::Tab);
     assert!(drawn(&mut screen).contains("● dev  ○ prod"));
@@ -763,10 +801,20 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
     type_text(&mut screen, &host, "changed-2");
     press(&mut screen, &host, KeyCode::Enter);
     assert_eq!(stored("NEW_KEY").as_deref(), Some("changed-2"));
-    press(&mut screen, &host, KeyCode::Char('d'));
-    assert!(drawn(&mut screen).contains("Delete NEW_KEY from prod"));
-    press(&mut screen, &host, KeyCode::Char('y'));
+    // r renames it, keeping its value.
+    press(&mut screen, &host, KeyCode::Char('r'));
+    assert!(drawn(&mut screen).contains("Rename NEW_KEY in prod"));
+    for _ in 0.."NEW_KEY".len() {
+        press(&mut screen, &host, KeyCode::Backspace);
+    }
+    type_text(&mut screen, &host, "renamed");
+    press(&mut screen, &host, KeyCode::Enter);
     assert_eq!(stored("NEW_KEY"), None);
+    assert_eq!(stored("RENAMED").as_deref(), Some("changed-2"));
+    press(&mut screen, &host, KeyCode::Char('d'));
+    assert!(drawn(&mut screen).contains("Delete RENAMED from prod"));
+    press(&mut screen, &host, KeyCode::Char('y'));
+    assert_eq!(stored("RENAMED"), None);
 
     // Another project's value copies after the person approves.
     select_row(
@@ -796,6 +844,29 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
             .is_some_and(|row| is_profile(row, "blog", "staging"))
     );
     assert!(drawn(&mut screen).contains("no keys · a to add one"));
+
+    // r on a profile renames it; the project's values go with it.
+    select_row(&mut screen, &host, |row| is_profile(row, "blog", "qa"));
+    press(&mut screen, &host, KeyCode::Char('r'));
+    assert!(drawn(&mut screen).contains("Rename the qa profile"));
+    press(&mut screen, &host, KeyCode::Backspace);
+    press(&mut screen, &host, KeyCode::Backspace);
+    type_text(&mut screen, &host, "Beta");
+    press(&mut screen, &host, KeyCode::Enter);
+    let blog_profiles = host.keynook.projects().load(&blog).unwrap();
+    assert!(blog_profiles.environments.contains(&profile("beta")));
+    assert!(!blog_profiles.environments.contains(&profile("qa")));
+    assert!(
+        host.keynook
+            .environment_value(&blog, &profile("beta"), &key("BLOG_KEY"))
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        screen
+            .selected_row()
+            .is_some_and(|row| is_profile(row, "blog", "beta"))
+    );
 
     // tab shows every value on the page, and the header says so.
     press(&mut screen, &host, KeyCode::Tab);
@@ -975,9 +1046,12 @@ fn tab_keeps_the_new_key_panel_still_and_its_keys_centred() {
         (top, keys)
     };
     let (before, keys) = frame(&mut screen);
-    assert!(drawn(&mut screen).contains("◆ yes"), "new keys are shared");
+    assert!(
+        drawn(&mut screen).contains("● shared"),
+        "new keys are shared"
+    );
     press(&mut screen, &host, KeyCode::Tab);
-    assert!(drawn(&mut screen).contains("Share  no"));
+    assert!(drawn(&mut screen).contains("● private"));
     let (after, _) = frame(&mut screen);
     assert_eq!(before, after, "tab doesn't move or resize the panel");
     // Inside the panel's edges, as much room left of the keys as right of them.

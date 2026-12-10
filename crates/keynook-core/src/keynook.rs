@@ -342,6 +342,75 @@ impl Keynook {
         Ok(true)
     }
 
+    /// Renames a value in one of `project`'s profiles.
+    pub fn rename_in_environment(
+        &self,
+        project: &Project,
+        environment: &EnvName,
+        old: &KeyName,
+        new: &KeyName,
+    ) -> Result<()> {
+        let store = self.environment_store(project, environment);
+        let Some(value) = store.value(old)? else {
+            return Err(KeynookError::new(format!(
+                "{} {environment} has no {old}.",
+                project.name()
+            )));
+        };
+        if store.value(new)?.is_some() {
+            return Err(KeynookError::new(format!(
+                "{new} is already in {} {environment}.",
+                project.name()
+            )));
+        }
+        store.set_value(&value, new)?;
+        store.remove_value(old)?;
+        self.refresh_shells()
+    }
+
+    /// Renames one of `project`'s profiles, its values with it. A project that used it
+    /// uses it under the new name.
+    pub fn rename_environment(
+        &self,
+        project: &Project,
+        old: &EnvName,
+        new: &EnvName,
+    ) -> Result<()> {
+        let book = self.projects();
+        let mut entry = book.load(project)?;
+        if !entry.environments.contains(old) {
+            return Err(no_environment(project, old));
+        }
+        if entry.environments.contains(new) {
+            return Err(KeynookError::new(format!(
+                "{} already has {new}.",
+                project.name()
+            )));
+        }
+        // Copy every value before the old ones go, so a failure leaves the profile whole.
+        let names = self.environment_keys(project, old)?;
+        let (from, to) = (
+            self.environment_store(project, old),
+            self.environment_store(project, new),
+        );
+        for name in &names {
+            if let Some(value) = from.value(name)? {
+                to.set_value(&value, name)?;
+            }
+        }
+        let was_current = entry.current_environment().as_ref() == Some(old);
+        entry.environments.remove(old);
+        entry.environments.insert(new.clone());
+        if was_current {
+            entry.current = Some(new.clone());
+        }
+        book.save(project, &entry)?;
+        for name in &names {
+            from.remove_value(name)?;
+        }
+        self.refresh_shells()
+    }
+
     /// Deletes a value from a profile. Returns false when there was none.
     pub fn remove_from_environment(
         &self,
