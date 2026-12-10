@@ -1144,6 +1144,37 @@ fn the_bottom_line_groups_the_selected_keys_actions_apart_from_the_rest() {
 }
 
 #[test]
+fn a_value_that_cant_be_read_shows_so_and_the_others_still_show() {
+    let home = tempfile::tempdir().unwrap();
+    let mut host = host(home.path(), true);
+    let store = MemoryStore::with(&[
+        ("OPENAI_API_KEY", VALUE),
+        ("STRIPE_KEY", "rk_test_1234567890"),
+    ]);
+    store.unreadable.lock().unwrap().insert("STRIPE_KEY".into());
+    host.keynook.store = Arc::new(store);
+    let mut screen = Screen::new(&host);
+    let lines: Vec<String> = render(&mut screen, 120, 30).iter().map(text).collect();
+    let row = |name: &str| {
+        lines
+            .iter()
+            .find(|line| line.contains(name))
+            .unwrap_or_else(|| panic!("no row for {name}: {lines:#?}"))
+            .clone()
+    };
+    assert!(
+        row("STRIPE_KEY").contains("can't read"),
+        "{}",
+        row("STRIPE_KEY")
+    );
+    assert!(
+        !row("OPENAI_API_KEY").contains("can't read"),
+        "{}",
+        row("OPENAI_API_KEY")
+    );
+}
+
+#[test]
 fn a_long_value_shortens_in_the_middle_and_keeps_its_row_whole() {
     let home = tempfile::tempdir().unwrap();
     let mut host = host(home.path(), true);

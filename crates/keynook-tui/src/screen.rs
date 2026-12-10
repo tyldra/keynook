@@ -294,17 +294,7 @@ impl Screen {
                 Vec::new()
             }
         };
-        self.hints = keys
-            .iter()
-            .map(|key| {
-                let hint = match keynook.value(key) {
-                    Ok(Some(value)) => value.hint(),
-                    Ok(None) => "gone".into(),
-                    Err(_) => "can't read".into(),
-                };
-                (key.clone(), hint)
-            })
-            .collect();
+        self.hints = hints(&keys, keynook.values_of(&keys), |key| keynook.value(key));
         self.shared = keynook.shared_keys().load();
         let filter = self.search.to_uppercase();
         let matches = |name: &KeyName| filter.is_empty() || name.as_str().contains(&filter);
@@ -430,12 +420,11 @@ impl Screen {
                         continue;
                     }
                 };
-                for name in names {
-                    let hint = match keynook.environment_value(&project, profile, &name) {
-                        Ok(Some(value)) => value.hint(),
-                        Ok(None) => "gone".into(),
-                        Err(_) => "can't read".into(),
-                    };
+                let read = keynook.environment_values(&project, profile, &names);
+                let hints: Vec<(KeyName, String)> = hints(&names, read, |name| {
+                    keynook.environment_value(&project, profile, name)
+                });
+                for (name, hint) in hints {
                     rows.push(Row::ProfileKey {
                         place: place.clone(),
                         name,
@@ -1424,6 +1413,33 @@ fn cycle(choices: &[u32], current: u32, back: bool) -> u32 {
         (Some(i), false) => choices[(i + 1) % choices.len()],
         (Some(i), true) => choices[(i + choices.len() - 1) % choices.len()],
         (None, _) => choices[0],
+    }
+}
+
+/// Each key's hint, from values read all at once. When that fails, each is read on its own,
+/// so one unreadable value shows as "can't read" without hiding the rest.
+fn hints<T>(
+    keys: &[KeyName],
+    read: Result<Vec<(KeyName, Option<SecretValue>)>, KeynookError>,
+    one: impl Fn(&KeyName) -> Result<Option<SecretValue>, KeynookError>,
+) -> T
+where
+    T: FromIterator<(KeyName, String)>,
+{
+    let hint = |value: Result<Option<SecretValue>, KeynookError>| match value {
+        Ok(Some(value)) => value.hint(),
+        Ok(None) => "gone".into(),
+        Err(_) => "can't read".into(),
+    };
+    match read {
+        Ok(read) => read
+            .into_iter()
+            .map(|(key, value)| (key, hint(Ok(value))))
+            .collect(),
+        Err(_) => keys
+            .iter()
+            .map(|key| (key.clone(), hint(one(key))))
+            .collect(),
     }
 }
 

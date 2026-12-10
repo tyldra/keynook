@@ -23,8 +23,16 @@ pub struct Platform {
     pub store_name: &'static str,
 }
 
-/// The pieces for the system this runs on.
+/// The pieces for the system this runs on, its store's listing kept for a moment.
 pub fn current(environment: &KeynookEnvironment) -> Platform {
+    let platform = system(environment);
+    Platform {
+        store: Arc::new(crate::store::CachedListing::new(platform.store)),
+        ..platform
+    }
+}
+
+fn system(environment: &KeynookEnvironment) -> Platform {
     #[cfg(target_os = "macos")]
     return macos::platform(environment);
     #[cfg(target_os = "linux")]

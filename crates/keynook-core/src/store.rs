@@ -3,6 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use crate::error::{KeynookError, Result};
 use crate::{KeyName, SecretValue};
@@ -31,12 +32,19 @@ pub fn read_all(
     store: &dyn SecretStore,
     names: &[KeyName],
 ) -> Result<Vec<(KeyName, Option<SecretValue>)>> {
-    let mut values = Vec::with_capacity(names.len());
-    for chunk in names.chunks(PARALLEL_READS) {
+    let reads: Vec<(&dyn SecretStore, &KeyName)> = names.iter().map(|name| (store, name)).collect();
+    Ok(names.iter().cloned().zip(read_each(&reads)?).collect())
+}
+
+/// The value of each name in its store, in order, read a few at a time across stores, so a
+/// project's own keys and its profile's values come in one round. The first error wins.
+pub fn read_each(reads: &[(&dyn SecretStore, &KeyName)]) -> Result<Vec<Option<SecretValue>>> {
+    let mut values = Vec::with_capacity(reads.len());
+    for chunk in reads.chunks(PARALLEL_READS) {
         let read: Vec<Result<Option<SecretValue>>> = std::thread::scope(|scope| {
             let reads: Vec<_> = chunk
                 .iter()
-                .map(|name| scope.spawn(move || store.value(name)))
+                .map(|&(store, name)| scope.spawn(move || store.value(name)))
                 .collect();
             reads
                 .into_iter()
@@ -46,11 +54,80 @@ pub fn read_all(
                 })
                 .collect()
         });
-        for (name, value) in chunk.iter().zip(read) {
-            values.push((name.clone(), value?));
+        for value in read {
+            values.push(value?);
         }
     }
     Ok(values)
+}
+
+/// A listing, and when it was made.
+type Listing = Arc<Mutex<Option<(Instant, Vec<String>)>>>;
+
+/// How long a listing is reused.
+const LISTING_LASTS: Duration = Duration::from_secs(2);
+
+/// A store that keeps its listing for a moment. Listing the macOS Keychain dumps every item
+/// in it, and one command can list several times (once per profile, say). Any write through
+/// it, or through a store made by its `within`, forgets the listing at once; a change made
+/// elsewhere shows within two seconds.
+pub struct CachedListing {
+    inner: Arc<dyn SecretStore>,
+    listing: Listing,
+    /// Whether this is the store itself, whose listing is kept, or one made by `within`.
+    root: bool,
+}
+
+impl CachedListing {
+    pub fn new(inner: Arc<dyn SecretStore>) -> Self {
+        Self {
+            inner,
+            listing: Arc::new(Mutex::new(None)),
+            root: true,
+        }
+    }
+
+    fn forget(&self) {
+        *self.listing.lock().expect("lock") = None;
+    }
+}
+
+impl SecretStore for CachedListing {
+    fn value(&self, name: &KeyName) -> Result<Option<SecretValue>> {
+        self.inner.value(name)
+    }
+
+    fn set_value(&self, value: &SecretValue, name: &KeyName) -> Result<()> {
+        self.forget();
+        self.inner.set_value(value, name)
+    }
+
+    fn remove_value(&self, name: &KeyName) -> Result<bool> {
+        self.forget();
+        self.inner.remove_value(name)
+    }
+
+    fn stored_names(&self) -> Result<Vec<String>> {
+        if !self.root {
+            return self.inner.stored_names();
+        }
+        if let Some((at, names)) = self.listing.lock().expect("lock").as_ref()
+            && at.elapsed() < LISTING_LASTS
+        {
+            return Ok(names.clone());
+        }
+        let names = self.inner.stored_names()?;
+        *self.listing.lock().expect("lock") = Some((Instant::now(), names.clone()));
+        Ok(names)
+    }
+
+    fn within(&self, scope: &str) -> Box<dyn SecretStore> {
+        Box::new(Self {
+            inner: Arc::from(self.inner.within(scope)),
+            listing: Arc::clone(&self.listing),
+            root: false,
+        })
+    }
 }
 
 /// A store kept in memory, for tests. Names in `unreadable` fail to read, as a locked
@@ -132,6 +209,82 @@ impl SecretStore for MemoryStore {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Counts listings, to see which reach the store.
+    struct Counting(MemoryStore, Arc<Mutex<usize>>);
+
+    impl SecretStore for Counting {
+        fn value(&self, name: &KeyName) -> Result<Option<SecretValue>> {
+            self.0.value(name)
+        }
+        fn set_value(&self, value: &SecretValue, name: &KeyName) -> Result<()> {
+            self.0.set_value(value, name)
+        }
+        fn remove_value(&self, name: &KeyName) -> Result<bool> {
+            self.0.remove_value(name)
+        }
+        fn stored_names(&self) -> Result<Vec<String>> {
+            *self.1.lock().unwrap() += 1;
+            self.0.stored_names()
+        }
+        fn within(&self, scope: &str) -> Box<dyn SecretStore> {
+            Box::new(Counting(
+                MemoryStore {
+                    items: Arc::clone(&self.0.items),
+                    unreadable: Arc::clone(&self.0.unreadable),
+                    scope: format!("{}{scope}.", self.0.scope),
+                },
+                Arc::clone(&self.1),
+            ))
+        }
+    }
+
+    #[test]
+    fn a_listing_is_reused_until_anything_is_written() {
+        let listings = Arc::new(Mutex::new(0));
+        let store = CachedListing::new(Arc::new(Counting(
+            MemoryStore::with(&[("A_KEY", "one-value")]),
+            Arc::clone(&listings),
+        )));
+        let value = SecretValue::new("two-value").unwrap();
+        assert_eq!(store.stored_names().unwrap(), vec!["A_KEY"]);
+        assert_eq!(store.stored_names().unwrap(), vec!["A_KEY"]);
+        assert_eq!(*listings.lock().unwrap(), 1, "the second listing is kept");
+        store.set_value(&value, &names(&["B_KEY"])[0]).unwrap();
+        let mut listed = store.stored_names().unwrap();
+        listed.sort();
+        assert_eq!(listed, vec!["A_KEY", "B_KEY"], "a write is seen at once");
+        store
+            .within("env.shop.qa")
+            .set_value(&value, &names(&["C_KEY"])[0])
+            .unwrap();
+        assert!(
+            store
+                .stored_names()
+                .unwrap()
+                .contains(&"env.shop.qa.C_KEY".to_owned()),
+            "so is a write to a profile"
+        );
+        assert_eq!(*listings.lock().unwrap(), 3);
+    }
+
+    #[test]
+    fn reads_across_stores_come_back_in_order() {
+        let store = MemoryStore::with(&[("A_KEY", "own-value"), ("env.qa.A_KEY", "qa-value")]);
+        let qa = store.within("env.qa");
+        let a = &names(&["A_KEY"])[0];
+        let read = read_each(&[
+            (&store, a),
+            (qa.as_ref(), a),
+            (&store, &names(&["NONE"])[0]),
+        ])
+        .unwrap();
+        let read: Vec<Option<&str>> = read
+            .iter()
+            .map(|v| v.as_ref().map(|v| v.exposed()))
+            .collect();
+        assert_eq!(read, vec![Some("own-value"), Some("qa-value"), None]);
+    }
 
     fn names(raw: &[&str]) -> Vec<KeyName> {
         raw.iter().map(|name| KeyName::new(name).unwrap()).collect()

@@ -47,6 +47,7 @@ None. This release needs no changes from you.
 
 ### Changed
 
+- **Faster.** The full-screen view opens in less than half the time, reading every key's hint at once; `keynook run` starts about 30 ms sooner; and `keynook profile` lists every profile with one look at the secret store instead of one per profile.
 - **A calmer, clearer list.** The selected row has a cyan rail and its name and details stand out while the rest stay dim, instead of a grey bar; the profile in use shows as a small tag in the header, a key filled from another shows `→ KEY`, and the hints line up in one column. Panels and Settings take the same look: a rail on each title, red on the ones that delete, and on or off marked with ● and ○.
 - **The agent skill is a folder.** A short `SKILL.md` holds the rules agents always need, and points to reference files for running programs, managing keys and profiles without a terminal, and fixing problems, so agents read only what a task needs. It knows every new command. Updates bring it, and uninstall removes it, as before.
 

@@ -45,7 +45,12 @@ impl Run {
         let project = context.project_here()?;
         let environment = crate::context::env_name(self.profile.as_ref())?;
         let mut plan = context.keynook.plan_in(&project, environment.as_ref())?;
-        let stored = context.keynook.keys()?;
+        // Listing the store costs a moment; only -k needs it.
+        let stored = if self.keys.is_empty() {
+            Vec::new()
+        } else {
+            context.keynook.keys()?
+        };
         for raw in &self.keys {
             let name = key_name(raw)?;
             if !stored.contains(&name) {

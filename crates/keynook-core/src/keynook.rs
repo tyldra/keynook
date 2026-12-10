@@ -330,6 +330,21 @@ impl Keynook {
         self.environment_store(project, environment).value(name)
     }
 
+    /// Several of your own values at once, read in parallel, for showing their hints.
+    pub fn values_of(&self, names: &[KeyName]) -> Result<Vec<(KeyName, Option<SecretValue>)>> {
+        read_all(self.store.as_ref(), names)
+    }
+
+    /// Several values from one of `project`'s profiles at once, read in parallel.
+    pub fn environment_values(
+        &self,
+        project: &Project,
+        environment: &EnvName,
+        names: &[KeyName],
+    ) -> Result<Vec<(KeyName, Option<SecretValue>)>> {
+        read_all(self.environment_store(project, environment).as_ref(), names)
+    }
+
     /// Stores a value in one of `project`'s profiles, which it creates when new.
     /// Without `replace`, an existing value there is an error.
     pub fn add_to_environment(
@@ -647,24 +662,31 @@ impl Keynook {
             .filter(|n| n.in_environment)
             .map(|n| n.need.name.clone())
             .collect();
-        let mut own = read_all(self.store.as_ref(), &own)?.into_iter();
-        let mut here = match &plan.environment {
-            Some(environment) if !here.is_empty() => read_all(
-                self.environment_store(&plan.project, environment).as_ref(),
-                &here,
-            )?,
-            _ => Vec::new(),
+        let profile = match &plan.environment {
+            Some(environment) if !here.is_empty() => {
+                Some(self.environment_store(&plan.project, environment))
+            }
+            _ => None,
+        };
+        // Own keys and the profile's values in one round of reads.
+        let mut reads: Vec<(&dyn SecretStore, &KeyName)> =
+            own.iter().map(|name| (self.store.as_ref(), name)).collect();
+        if let Some(store) = &profile {
+            reads.extend(here.iter().map(|name| (store.as_ref(), name)));
         }
-        .into_iter();
+        let read = crate::store::read_each(&reads)?;
+        let (own_values, here_values) = read.split_at(own.len());
+        let mut own = own_values.iter();
+        let mut here = here_values.iter();
         Ok(filled
             .iter()
             .filter_map(|state| {
-                let (_, value) = if state.in_environment {
+                let value = if state.in_environment {
                     here.next()?
                 } else {
                     own.next()?
                 };
-                Some((state.need.name.clone(), value?))
+                Some((state.need.name.clone(), value.clone()?))
             })
             .collect())
     }
