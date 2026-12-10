@@ -285,7 +285,7 @@ A terminal that enters `~/code/shop` (or a folder in it) gets the project's keys
 
 Agents use the same commands you do, with no server to configure. `keynook setup` writes a short skill that tells them how:
 
-- look first with `keynook status --json`, which names what the project reads, what's missing with the command that adds it (`add_with`), its profile, and the .env files Keynook serves;
+- look first with `keynook status --json`, which names what the project reads, what's missing with the command that adds it (`add_with`), its default profile (`--profile NAME` for another), and the .env files Keynook serves;
 - run programs with `keynook run -- <command>` (`--profile qa` for a profile), or as they are when Keynook serves the project's .env files, never by reading a key;
 - manage keys and profiles without a terminal: `status`, `list`, `profile` (`--all` for every project), `share` and `settings` with `--json`, `add` and `set` (a dialog asks you for the value), `rename` (also in a profile), `profile NAME` and `--new`, `--rename`, `doctor`, and deleting only when you ask;
 - serve a tool's `.env` with `keynook env-file -- <command>` instead of writing one, and leave `env-file on`, `shell on`, `allow` and settings to you;
@@ -350,7 +350,7 @@ In a pipe or a script, plain `keynook` prints the names instead.
 | Command | What it does |
 | --- | --- |
 | `keynook run -- CMD` | Run a command with the keys the project here needs, after approval. `--profile NAME` uses a profile; `-k NAME` adds a key; `--no-mask` shows values in the output (a person at a terminal only) |
-| `keynook status` | What the project here reads, which key fills each name, and whether it's approved. `--json` for scripts and agents; it never holds a value |
+| `keynook status` | What the project here reads, which key fills each name, and whether it's approved. `--profile NAME` for another profile; `--json` for scripts and agents, with Keynook's version; it never holds a value |
 | `keynook profile [NAME]` | List the project's profiles, or make one the default. `--new` makes an empty one, `--rename NEW` renames one with its values, `--remove` deletes one and its values; `--all` lists every project's; `--json` for scripts |
 | `keynook shell on\|off` | Load the project's keys in shells while they're inside it |
 | `keynook env-file -- <command>` | Run a command with the project's `.env` served from a named pipe, so tools that read `.env` themselves work without the values on disk; the pipe goes when the command ends. Without a command, serves until Ctrl-C (macOS and Linux) |
@@ -387,7 +387,7 @@ To remove Keynook and everything it added, your keys included, run `keynook unin
 
 ### Backups
 
-`keynook backup` saves your keys, every project's profile values, which keys are shared and what you set for each project in one file, encrypted with a passphrase you choose, and only you can read the file. `keynook restore <file>` puts them back on this or another computer; a key you already have keeps its current value, and Keynook lists it. Both ask for approval and need you at a terminal, so a coding agent can't make or open one.
+`keynook backup` saves your keys, every project's profile values, which keys are shared and what you set for each project in one file, encrypted with a passphrase you choose, and only you can read the file. `keynook restore <file>` puts them back on this or another computer; a key you already have keeps its current value, and Keynook lists it. Both ask for approval. Run by a coding agent, a system dialog asks you for the passphrase, so the agent can start a backup or a restore when you ask but never learns the passphrase.
 
 The file is in [age](https://age-encryption.org)'s passphrase format, so `age -d` opens it without Keynook too; inside is JSON. Keep the passphrase somewhere safe: without it, nobody can open the file.
 

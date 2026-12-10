@@ -176,6 +176,7 @@ expect_eq "it doesn't get other keys" "$(value E2E_TRICKY)" ""
 status=$(kn status --json)
 expect_has "status --json lists what the project reads" "$status" '"E2E_WORK"'
 expect_lacks "status --json holds no value" "$status" "work-value"
+expect_has "status --json says the version" "$status" '"version"'
 expect_has "status names a missing key" "$(kn status 2>&1)" "E2E_MISSING_KEY"
 kn need E2E_UNICODE >/dev/null 2>&1
 expect_eq "need adds a key to the project" "$(value E2E_UNICODE)" "$unicode"
@@ -250,6 +251,7 @@ if [ "$system" != windows ]; then
   expect_has "env-file on serves each profile" "$(within 10 cat .env.e2eqa)" 'E2E_WORK="work-value-123456"'
   expect_has "status says the files are served" "$(kn status 2>&1)" ".env.e2eqa"
   expect_has "status --json lists the served files" "$(kn status --json)" '"env_files"'
+  expect_has "status --profile shows that profile" "$(kn status --json --profile e2eqa)" '"profile": "e2eqa"'
   expect_has "doctor sees the files served" "$(kn doctor 2>&1)" "Serving .env files"
   kn env-file off >/dev/null 2>&1 || fail "env-file off: $(kn env-file off 2>&1)"
   [ ! -e .env.e2eqa ] && [ ! -e .env ] || fail "env-file off left a pipe"

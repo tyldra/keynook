@@ -145,6 +145,12 @@ impl EnvFile {
             return turn(on);
         }
         let environment = crate::context::env_name(self.profile.as_ref())?;
+        if self.command.is_empty() && !terminal::stdin_is_terminal() {
+            // A program running commands, such as a coding agent, would wait here for good.
+            terminal::warn(
+                "Serving until stopped. To run a command with it: keynook env-file -- <command>; to keep the files: keynook env-file on",
+            );
+        }
         unix::serve(self.path.as_deref(), &self.command, environment)
     }
 }

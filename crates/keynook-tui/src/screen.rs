@@ -586,14 +586,11 @@ impl Screen {
                     self.reload(host);
                 }
             }
-            Mode::Help => {
-                if matches!(
-                    key.code,
-                    KeyCode::Esc | KeyCode::Char('?' | 'q') | KeyCode::Enter
-                ) {
-                    self.mode = Mode::Browse;
-                }
-            }
+            Mode::Help => match key.code {
+                KeyCode::Char('q') => self.quit = true,
+                KeyCode::Esc | KeyCode::Char('?') | KeyCode::Enter => self.mode = Mode::Browse,
+                _ => {}
+            },
             Mode::ConfirmRemoveProfile(place, _) => {
                 if self.answer(key) {
                     match host

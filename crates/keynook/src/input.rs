@@ -56,16 +56,38 @@ impl ValueInput {
 }
 
 /// Asks the person for the value in a system dialog, so an agent can ask for a key it
-/// lacks without ever seeing it. The value comes back on the dialog's standard output.
+/// lacks without ever seeing it.
 fn dialog(name: &KeyName) -> Result<String, KeynookError> {
     let message = format!("Paste the value for {name}. It goes straight into your secret store.");
+    ask_hidden(&message, name.as_str(), "Save").map_err(|error| match error {
+        Asked::Cancelled => KeynookError::new("Cancelled; nothing saved."),
+        Asked::NoDesktop => KeynookError::with_hint(
+            "Nothing to read the value from: no terminal, no input and no desktop to ask in.",
+            format!("Pipe it in, or run in a terminal: keynook add {name}"),
+        ),
+        Asked::Failed(error) => error,
+    })
+}
+
+/// Why a dialog gave nothing back.
+pub enum Asked {
+    Cancelled,
+    /// No terminal and no desktop: nowhere to ask.
+    NoDesktop,
+    Failed(KeynookError),
+}
+
+/// Asks the person for hidden text in a system dialog, for when a program without a
+/// terminal, such as a coding agent, started Keynook: the answer goes from the person to
+/// Keynook and never through the program. It comes back on the dialog's standard output.
+pub fn ask_hidden(message: &str, label: &str, button: &str) -> Result<String, Asked> {
     let (program, arguments): (&str, Vec<String>) = if cfg!(target_os = "macos") {
         (
             "/usr/bin/osascript",
             vec![
                 "-e".into(),
                 format!(
-                    "text returned of (display dialog \"{}\" default answer \"\" with hidden answer with title \"Keynook\" buttons {{\"Cancel\", \"Save\"}} default button \"Save\")",
+                    "text returned of (display dialog \"{}\" default answer \"\" with hidden answer with title \"Keynook\" buttons {{\"Cancel\", \"{button}\"}} default button \"{button}\")",
                     message.replace('"', "'")
                 ),
             ],
@@ -77,7 +99,7 @@ fn dialog(name: &KeyName) -> Result<String, KeynookError> {
                 "-NoProfile".into(),
                 "-Command".into(),
                 format!(
-                    "$c = Get-Credential -UserName '{name}' -Message '{}'; if ($c) {{ $c.GetNetworkCredential().Password }}",
+                    "$c = Get-Credential -UserName '{label}' -Message '{}'; if ($c) {{ $c.GetNetworkCredential().Password }}",
                     message.replace('\'', "''")
                 ),
             ],
@@ -88,22 +110,29 @@ fn dialog(name: &KeyName) -> Result<String, KeynookError> {
     {
         (
             "zenity",
-            vec!["--password".into(), "--title=Keynook".into()],
+            vec![
+                "--password".into(),
+                "--title=Keynook".into(),
+                format!("--text={message}"),
+            ],
         )
     } else {
-        return Err(KeynookError::with_hint(
-            "Nothing to read the value from: no terminal, no input and no desktop to ask in.",
-            format!("Pipe it in, or run in a terminal: keynook add {name}"),
-        ));
+        return Err(Asked::NoDesktop);
     };
     let output = Command::new(program)
         .args(&arguments)
         .stdin(Stdio::null())
         .stderr(Stdio::null())
         .output()
-        .map_err(|error| KeynookError::new(format!("Couldn't show the dialog: {error}")))?;
+        .map_err(|error| {
+            Asked::Failed(KeynookError::new(format!(
+                "Couldn't show the dialog: {error}"
+            )))
+        })?;
     if !output.status.success() {
-        return Err(KeynookError::new("Cancelled; nothing saved."));
+        return Err(Asked::Cancelled);
     }
-    String::from_utf8(output.stdout).map_err(|_| KeynookError::new("The value isn't text."))
+    let text = String::from_utf8(output.stdout)
+        .map_err(|_| Asked::Failed(KeynookError::new("The answer isn't text.")))?;
+    Ok(text.trim_end_matches(['\r', '\n']).to_owned())
 }

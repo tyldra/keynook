@@ -18,17 +18,24 @@ pub struct Status {
     /// As JSON, for scripts and agents. Never holds a value.
     #[arg(long)]
     json: bool,
+    /// What a profile of the project (dev, qa, prod...) would give, instead of its default.
+    #[arg(long, value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 #[derive(Serialize)]
 struct StatusJson {
+    /// This copy of Keynook's version.
+    version: &'static str,
     project: String,
     root: String,
     approval: bool,
     granted_until: Option<String>,
-    /// The profile its keys come from now, if it has any.
+    /// The profile these needs are for: the one asked for, or else the default.
     #[serde(rename = "profile")]
     environment: Option<String>,
+    /// What plain keynook run and the project's shells use.
+    default_profile: Option<String>,
     #[serde(rename = "profiles")]
     environments: Vec<String>,
     /// Whether shells inside it load its keys.
@@ -61,7 +68,8 @@ impl Status {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let project = context.project_here()?;
-        let plan = context.keynook.plan(&project)?;
+        let wanted = crate::context::env_name(self.profile.as_ref())?;
+        let plan = context.keynook.plan_in(&project, wanted.as_ref())?;
         let settings = context.keynook.settings();
         let until = context
             .keynook
@@ -69,6 +77,8 @@ impl Status {
             .active(&project.id, OffsetDateTime::now_utc());
         if self.json {
             let json = StatusJson {
+                version: env!("CARGO_PKG_VERSION"),
+                default_profile: plan.entry.current_environment().map(|e| e.to_string()),
                 project: project.name(),
                 root: project.root.display().to_string(),
                 approval: settings.approval,
@@ -134,10 +144,11 @@ impl Status {
             } else {
                 ""
             };
-            let rest = if others.is_empty() {
-                String::new()
-            } else {
-                format!("  (also {})", others.join(", "))
+            let default = plan.entry.current_environment();
+            let rest = match default {
+                Some(default) if default != *environment => format!("  (the default is {default})"),
+                _ if others.is_empty() => String::new(),
+                _ => format!("  (also {})", others.join(", ")),
             };
             println!(
                 "{}",

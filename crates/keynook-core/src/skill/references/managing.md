@@ -6,9 +6,10 @@ before working on it; `keynook profile --all --json` gives each project's folder
 
 ## Look first
 
-- `keynook status --json`: the project, its folder, `approval` and `granted_until`, its
-  current `profile` and `profiles`, `shell`, `env_files`, and `needs`: each name it reads
-  with `present`, `in_profile` and, when missing, `add_with`.
+- `keynook status --json`: Keynook's `version`, the project, its folder, `approval` and
+  `granted_until`, its `default_profile` and `profiles`, `shell`, `env_files`, and `needs`:
+  each name it reads with `present`, `in_profile` and, when missing, `add_with`.
+  `--profile qa` gives the needs for qa instead (`profile` names which one).
 - `keynook list --json`: the person's own keys. `--profile qa` lists a profile's names.
 - `keynook profile --json`: the project's profiles, the default one (`current`) and the names in each.
 - `keynook profile --all --json`: every project that has profiles, with its folder.
@@ -31,8 +32,9 @@ before working on it; `keynook profile --all --json` gives each project's folder
 - `keynook add NAME --profile qa` stores a value in the project's qa profile, which is
   made with its first key; `keynook set NAME --profile qa` replaces one.
 - `keynook rename OLD NEW --profile qa` renames a value in that profile.
-- `keynook profile qa` makes qa the project's default profile: what plain `keynook run` and its shells get. Every profile stays usable by name.
-- `keynook profile staging --new` makes an empty profile without switching to it.
+- `keynook profile qa` makes qa the project's default profile: what plain `keynook run`,
+  `.env` and its shells get. Every profile stays usable by name, several at once.
+- `keynook profile staging --new` makes an empty profile without making it the default.
 - `keynook profile qa --rename staging` renames a profile; its values move with it.
 - `dev`, `qa`, `prod` are the usual names; `development` and `production` mean `dev`
   and `prod`. `prod` and `live` ask the person every time their keys go out.
@@ -65,6 +67,19 @@ before working on it; `keynook profile --all --json` gives each project's folder
 - `keynook update --check` says whether a newer version is out. `keynook update` installs
   it and `keynook update --auto on|off` sets updating by itself: only when the person asks.
 - `keynook setup` writes this skill for the coding agents installed here.
+- `keynook --version` (or `version` in `status --json`) is this copy's version.
+
+## Backups
+
+Only when the person asks for one.
+
+- `keynook backup` saves every key, profile value, shared key and project setting in one
+  encrypted file in their Downloads folder; `--to FILE` puts it elsewhere. A system dialog
+  asks the person for the passphrase, twice; you never see it. Never ask for it in chat,
+  and never read or open the file.
+- `keynook restore FILE` puts a backup back; a dialog asks the person for its passphrase.
+  Keys they already have keep their value and are listed.
+- Exit status 1 with "Cancelled" means the person closed the dialog: don't retry.
 
 ## Deleting
 
@@ -75,5 +90,6 @@ can't be recovered.
 
 ## The person's own view
 
-Plain `keynook` opens a full-screen view for the person: their keys, and with `p` every
-project's profiles. Mention it when they want to look around themselves; don't open it.
+Plain `keynook` opens a full-screen view for the person: their keys, with `p` every
+project's profiles and with `s` the settings, including a backup and the version they
+have. Mention it when they want to look around themselves; don't open it.

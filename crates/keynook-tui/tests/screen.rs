@@ -1404,6 +1404,9 @@ fn question_mark_lists_every_key_in_a_panel() {
     }
     press(&mut screen, &host, KeyCode::Char('?'));
     assert_eq!(screen.mode, Mode::Browse);
+    press(&mut screen, &host, KeyCode::Char('?'));
+    press(&mut screen, &host, KeyCode::Char('q'));
+    assert!(screen.quit, "q quits from the list of keys too");
 }
 
 #[test]

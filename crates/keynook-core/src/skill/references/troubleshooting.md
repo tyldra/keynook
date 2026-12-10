@@ -19,10 +19,11 @@
 
 ## Only the person, at their own terminal
 
-`keynook get`, `keynook copy` (also with `--profile`), `keynook run --no-mask`,
-`keynook backup`, `keynook restore` and the full-screen view work only for a person at a
-terminal; don't try them. Never open, decrypt or read a backup file, and never ask for its
-passphrase.
+`keynook get`, `keynook copy` (also with `--profile`), `keynook run --no-mask` and the
+full-screen view work only for a person at a terminal, since each shows or hands out a
+value; don't try them. Backups are yours to start when asked (see
+[managing.md](managing.md)), but never open, decrypt or read a backup file, and never ask
+for its passphrase.
 
 `keynook uninstall` only when the person asks for exactly that. It first saves an
 encrypted backup, which needs the person at their own terminal; never add `--no-backup`

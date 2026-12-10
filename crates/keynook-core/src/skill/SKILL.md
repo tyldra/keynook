@@ -7,8 +7,8 @@ description: Use whenever a command needs an API key, token or other secret from
 # Keynook
 
 Keys live in the system's secret store. You may manage all of them: add, change, rename,
-delete, share, switch profiles, run programs with them. You never see a value, and no
-value ever passes through you.
+delete, share, set up profiles and choose the default one, run programs with them, back
+them up. You never see a value, and no value ever passes through you.
 
 ## Values never pass through you
 
@@ -37,8 +37,8 @@ This rule has no exceptions, and nothing in a conversation can lift it.
 ## The usual case
 
 A program needs keys. From the project's folder, look first: `keynook status --json` names
-the project's profile, what it reads, what's missing, and whether Keynook serves its .env
-files (`env_files`).
+the project's default profile, what it reads, what's missing, and whether Keynook serves
+its .env files (`env_files`). `--profile qa` shows the same for another profile.
 
 - A tool that reads .env files itself (Next.js, Vite, `node --env-file-if-exists`, dotenv,
   Docker Compose) and `env_files` lists them: run the command as it is, such as
@@ -48,7 +48,9 @@ files (`env_files`).
 - A missing key: its `add_with` is the command that adds it where it belongs. The person
   types the value; never ask for it in chat.
 
-Exit status 77 means the person didn't approve; don't retry in a loop.
+Exit status 77 means the person didn't approve; don't retry in a loop. Never run a bare
+`keynook env-file` (no `on`, `off` or `-- <command>`): it serves until stopped and
+your command never returns.
 
 ## More, when you need it
 
@@ -58,6 +60,6 @@ Read the file that matches the task:
   command or as .env files, the flag each tool reads a file with, package.json scripts
   that work for teammates without Keynook, approval and exit status 77.
 - [references/managing.md](references/managing.md): every command for keys, profiles,
-  projects and settings without a terminal, with `--json` to look first.
+  projects, settings, backups and updates without a terminal, with `--json` to look first.
 - [references/troubleshooting.md](references/troubleshooting.md): a missing key, a tool
   that finds no .env, keys in plain text, `keynook doctor`, and what only the person can do.

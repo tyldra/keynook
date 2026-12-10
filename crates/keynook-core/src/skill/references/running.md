@@ -1,8 +1,9 @@
 # Running programs with keys
 
-Look first: `keynook status --json` from the project's folder names its profile
-(`profile`), its profiles (`profiles`), the .env files Keynook serves (`env_files`) and each
-name it reads, with `add_with` on a missing one.
+Look first: `keynook status --json` from the project's folder names its default profile
+(`default_profile`), its profiles (`profiles`), the .env files Keynook serves (`env_files`)
+and each name it reads, with `add_with` on a missing one. `keynook status --json --profile qa`
+shows what qa would give.
 
 ## keynook run
 
@@ -18,7 +19,8 @@ name it reads, with `add_with` on a missing one.
   names. When the person says environment, stage or env, they mean a profile. A name a
   profile doesn't hold comes from the person's own key of that name.
 - `keynook run --profile qa -- <command>` uses one for one command; without it the
-  project's default profile is used.
+  project's default profile is used. Every profile can run at the same time, each in its
+  own command; the default only fills in when none is named.
 - `prod` and `live` ask the person every time their keys go out, even with approval off.
 
 ## Profiles as .env files
@@ -65,7 +67,8 @@ when the file is missing, so the script works for teammates without Keynook too:
 ## A tool that reads .env, files not served
 
 Never write the file. Run `keynook env-file -- <command>`: `.env` is a pipe there only
-while the command runs, and the command's output is masked. Add `--profile NAME` for a
+while the command runs, and the command's output is masked. Always give the command:
+`keynook env-file` without one serves until stopped and never returns. Add `--profile NAME` for a
 profile, and a path for another file name:
 `keynook env-file --profile qa .env.qa -- node --env-file=.env.qa server.js`.
 Not on Windows; use `keynook run` there.
