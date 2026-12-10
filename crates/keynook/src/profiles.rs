@@ -1,4 +1,4 @@
-//! `keynook env`: a project's environments, such as dev, qa and prod.
+//! `keynook profile`: a project's profiles, such as dev, qa and prod.
 
 use serde::Serialize;
 
@@ -6,22 +6,25 @@ use crate::context::{Context, env_name};
 use crate::terminal::{self, Style};
 use crate::{Failure, Outcome};
 
-/// The project here's environments (dev, qa, prod...), each with its own values.
+/// The project here's profiles (dev, qa, prod...), each with its own values.
 ///
 /// Without a name, lists them with the current one marked. With one, makes it current:
 /// keynook run, env-file and shells inside the project use it from then on, and
-/// keynook run --env NAME uses another for one command. A name an environment doesn't hold
+/// keynook run --profile NAME uses another for one command. A name a profile doesn't hold
 /// comes from your own key of that name, so keys that are the same everywhere live once.
 ///
-/// Add values with: keynook add NAME --env ENV. prod asks you every time its keys go out,
-/// even with approval off.
+/// Add values with: keynook add KEY --profile qa, or start an empty one with --new.
+/// prod asks you every time its keys go out, even with approval off.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
-pub struct Env {
+pub struct Profile {
     name: Option<String>,
-    /// Delete this environment and every value in it.
+    /// Delete this profile and every value in it.
     #[arg(long, requires = "name")]
     remove: bool,
+    /// Make this profile, empty, without switching to it.
+    #[arg(long, requires = "name", conflicts_with = "remove")]
+    new: bool,
     /// Don't ask before deleting.
     #[arg(long, short)]
     yes: bool,
@@ -34,6 +37,7 @@ pub struct Env {
 struct Listed {
     project: String,
     current: Option<String>,
+    #[serde(rename = "profiles")]
     environments: Vec<ListedEnvironment>,
 }
 
@@ -46,7 +50,7 @@ struct ListedEnvironment {
     keys: Vec<String>,
 }
 
-impl Env {
+impl Profile {
     pub fn is_json(&self) -> bool {
         self.json
     }
@@ -57,6 +61,17 @@ impl Env {
         let Some(environment) = env_name(self.name.as_ref())? else {
             return self.list(&context, &project);
         };
+        if self.new {
+            if !context.keynook.create_environment(&project, &environment)? {
+                terminal::say(&format!("{} already has {environment}.", project.name()));
+                return Ok(());
+            }
+            terminal::say(&format!(
+                "Made {environment} for {}. Put keys in with: keynook add NAME --profile {environment}",
+                project.name()
+            ));
+            return Ok(());
+        }
         if self.remove {
             let keys = context.keynook.environment_keys(&project, &environment)?;
             if !self.yes {
@@ -124,7 +139,7 @@ impl Env {
         }
         if listed.is_empty() {
             terminal::say(&format!(
-                "{} has no environments; its keys are your own. Add one with: keynook add NAME --env dev",
+                "{} has no profiles; its keys are your own. Add one with: keynook add NAME --profile dev",
                 project.name()
             ));
             return Ok(());
@@ -154,7 +169,7 @@ impl Env {
         }
         if current.is_none() {
             terminal::dim(
-                "None is current, so commands use your own keys. Choose one with: keynook env NAME",
+                "None is current, so commands use your own keys. Choose one with: keynook profile NAME",
             );
         }
         Ok(())

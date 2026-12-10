@@ -26,8 +26,10 @@ struct StatusJson {
     root: String,
     approval: bool,
     granted_until: Option<String>,
-    /// The environment its keys come from now, if it has any.
+    /// The profile its keys come from now, if it has any.
+    #[serde(rename = "profile")]
     environment: Option<String>,
+    #[serde(rename = "profiles")]
     environments: Vec<String>,
     /// Whether shells inside it load its keys.
     shell: bool,
@@ -41,7 +43,8 @@ struct NeedJson {
     present: bool,
     secret: bool,
     from: String,
-    /// Filled from the environment rather than your own key.
+    /// Filled from the profile rather than your own key.
+    #[serde(rename = "in_profile")]
     in_environment: bool,
 }
 
@@ -132,7 +135,7 @@ impl Status {
             println!(
                 "{}",
                 terminal::out(
-                    &format!("environment {environment}{protected}{rest}"),
+                    &format!("profile {environment}{protected}{rest}"),
                     Style::Dim
                 )
             );
@@ -210,7 +213,7 @@ fn source(source: &Source) -> String {
     match source {
         Source::File(file) => (*file).to_owned(),
         Source::Added => "keynook need".into(),
-        Source::Environment => "environment".into(),
+        Source::Environment => "profile".into(),
     }
 }
 
@@ -344,7 +347,7 @@ impl Revoke {
 
 /// Load the project here's keys in your shells while you're inside its folder.
 ///
-/// on: a shell that enters the project gets its keys, from its current environment, and
+/// on: a shell that enters the project gets its keys, from its current profile, and
 /// loses them when it leaves, so the project's own commands (npm run dev and the like) need
 /// no keynook in front. New terminals pick it up. Programs started there, coding agents
 /// included, can read those keys, as with any variable. off: stops it. Without on or off,

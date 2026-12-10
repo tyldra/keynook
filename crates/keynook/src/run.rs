@@ -31,9 +31,9 @@ pub struct Run {
     /// Show the command's output as it is, values included.
     #[arg(long)]
     no_mask: bool,
-    /// Use this environment of the project (dev, qa, prod...) instead of its current one.
-    #[arg(long, value_name = "ENV")]
-    env: Option<String>,
+    /// Use this profile of the project (dev, qa, prod...) instead of its current one.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
     /// The command and its arguments.
     #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
     command: Vec<String>,
@@ -43,7 +43,7 @@ impl Run {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let project = context.project_here()?;
-        let environment = crate::context::env_name(self.env.as_ref())?;
+        let environment = crate::context::env_name(self.profile.as_ref())?;
         let mut plan = context.keynook.plan_in(&project, environment.as_ref())?;
         let stored = context.keynook.keys()?;
         for raw in &self.keys {

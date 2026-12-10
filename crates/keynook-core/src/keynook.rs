@@ -31,7 +31,7 @@ pub struct Keynook {
 pub struct Plan {
     pub project: Project,
     pub entry: ProjectEntry,
-    /// The environment whose values come first, when the project has one.
+    /// The profile whose values come first, when the project has one.
     pub environment: Option<EnvName>,
     pub needs: Vec<NeedState>,
 }
@@ -41,7 +41,7 @@ pub struct NeedState {
     pub need: Need,
     /// Whether the key that fills it is in the store.
     pub present: bool,
-    /// Whether the plan's environment fills it, rather than your own key.
+    /// Whether the plan's profile fills it, rather than your own key.
     pub in_environment: bool,
 }
 
@@ -196,13 +196,13 @@ impl Keynook {
         Ok(removed)
     }
 
-    /// What `project` needs in its current environment, and which keys are there.
+    /// What `project` needs in its current profile, and which keys are there.
     pub fn plan(&self, project: &Project) -> Result<Plan> {
         self.plan_in(project, None)
     }
 
-    /// What `project` needs in `environment` (its current one when none), and which keys
-    /// fill it. A name the environment holds takes its value from there; any other name
+    /// What `project` needs in `profile` (its current one when none), and which keys
+    /// fill it. A name the profile holds takes its value from there; any other name
     /// from your own key, so keys that are the same everywhere are stored once.
     pub fn plan_in(&self, project: &Project, environment: Option<&EnvName>) -> Result<Plan> {
         let entry = self.projects().load(project)?;
@@ -255,7 +255,7 @@ impl Keynook {
             .within(&environment_scope(&project.id, environment))
     }
 
-    /// The names stored in one of `project`'s environments.
+    /// The names stored in one of `project`'s profiles.
     pub fn environment_keys(
         &self,
         project: &Project,
@@ -269,7 +269,7 @@ impl Keynook {
         )
     }
 
-    /// One value from an environment, for the full-screen view's hints.
+    /// One value from a profile, for the full-screen view's hints.
     pub fn environment_value(
         &self,
         project: &Project,
@@ -279,7 +279,7 @@ impl Keynook {
         self.environment_store(project, environment).value(name)
     }
 
-    /// Stores a value in one of `project`'s environments, which it creates when new.
+    /// Stores a value in one of `project`'s profiles, which it creates when new.
     /// Without `replace`, an existing value there is an error.
     pub fn add_to_environment(
         &self,
@@ -293,7 +293,7 @@ impl Keynook {
         if !replace && store.value(name)?.is_some() {
             return Err(KeynookError::with_hint(
                 format!("{name} is already in {} {environment}.", project.name()),
-                format!("Replace its value with: keynook set {name} --env {environment}"),
+                format!("Replace its value with: keynook set {name} --profile {environment}"),
             ));
         }
         store.set_value(value, name)?;
@@ -305,7 +305,18 @@ impl Keynook {
         self.refresh_shells()
     }
 
-    /// Deletes a value from an environment. Returns false when there was none.
+    /// Makes an empty profile for `project`. Returns false when it has one by that name.
+    pub fn create_environment(&self, project: &Project, environment: &EnvName) -> Result<bool> {
+        let book = self.projects();
+        let mut entry = book.load(project)?;
+        if !entry.environments.insert(environment.clone()) {
+            return Ok(false);
+        }
+        book.save(project, &entry)?;
+        Ok(true)
+    }
+
+    /// Deletes a value from a profile. Returns false when there was none.
     pub fn remove_from_environment(
         &self,
         project: &Project,
@@ -319,7 +330,7 @@ impl Keynook {
         Ok(removed)
     }
 
-    /// Deletes an environment and every value in it. Returns how many values went.
+    /// Deletes a profile and every value in it. Returns how many values went.
     pub fn remove_environment(&self, project: &Project, environment: &EnvName) -> Result<usize> {
         let book = self.projects();
         let mut entry = book.load(project)?;
@@ -340,7 +351,7 @@ impl Keynook {
         Ok(keys.len())
     }
 
-    /// Deletes every project environment's values, those of projects since forgotten too,
+    /// Deletes every project profile's values, those of projects since forgotten too,
     /// as uninstalling does. Returns how many went.
     pub fn remove_environment_values(&self) -> Result<usize> {
         let mut removed = 0;
@@ -361,7 +372,7 @@ impl Keynook {
         Ok(removed)
     }
 
-    /// Makes `environment` the one `project`'s commands and shells use.
+    /// Makes `profile` the one `project`'s commands and shells use.
     pub fn switch_environment(&self, project: &Project, environment: &EnvName) -> Result<()> {
         let book = self.projects();
         let mut entry = book.load(project)?;
@@ -397,7 +408,7 @@ impl Keynook {
 
     /// Asks, when needed, whether `plan`'s project may read its keys, and records a yes as a
     /// grant. `command` is shown in the prompt.
-    /// A protected environment (prod) asks every time, even with approval off, and keeps
+    /// A protected profile (prod) asks every time, even with approval off, and keeps
     /// no grant.
     pub fn access(&self, plan: &Plan, command: Option<&str>, now: OffsetDateTime) -> Access {
         if plan.environment.as_ref().is_some_and(EnvName::is_protected) {
@@ -468,7 +479,7 @@ impl Keynook {
     }
 
     /// The values for `plan`'s filled needs, under the names the program reads: from its
-    /// environment where that holds the name, else from your own keys.
+    /// profile where that holds the name, else from your own keys.
     pub fn values(&self, plan: &Plan) -> Result<Vec<(KeyName, SecretValue)>> {
         let filled: Vec<&NeedState> = plan.needs.iter().filter(|n| n.present).collect();
         let own: Vec<KeyName> = filled
@@ -540,7 +551,7 @@ impl Keynook {
     }
 }
 
-/// Where an environment's values live in the store: under the project and the environment,
+/// Where a profile's values live in the store: under the project and the profile,
 /// so two projects' prod never meet. The project part is a short hash of its identity.
 pub fn environment_scope(project: &ProjectId, environment: &EnvName) -> String {
     use sha2::{Digest, Sha256};
@@ -562,7 +573,7 @@ fn names_under(listed: &[String], scope: &str) -> BTreeSet<KeyName> {
         .collect()
 }
 
-/// "shop", or "shop (prod)" with an environment, for prompts.
+/// "shop", or "shop (prod)" with a profile, for prompts.
 fn plan_label(plan: &Plan) -> String {
     match &plan.environment {
         Some(environment) => format!("{} ({environment})", plan.project.name()),
@@ -572,8 +583,8 @@ fn plan_label(plan: &Plan) -> String {
 
 fn no_environment(project: &Project, environment: &EnvName) -> KeynookError {
     KeynookError::with_hint(
-        format!("{} has no {environment} environment.", project.name()),
-        format!("Create it by adding a key to it: keynook add NAME --env {environment}"),
+        format!("{} has no {environment} profile.", project.name()),
+        format!("Create it by adding a key to it: keynook add NAME --profile {environment}"),
     )
 }
 
@@ -835,20 +846,20 @@ mod tests {
         );
         assert!(
             k.plan_in(&project, Some(&env("prod"))).is_err(),
-            "an environment that doesn't exist is an error, not your own keys"
+            "a profile that doesn't exist is an error, not your own keys"
         );
         let own = k.keys().unwrap();
         assert_eq!(
             own.iter().map(KeyName::as_str).collect::<Vec<_>>(),
             vec!["DATABASE_URL", "OPENAI_API_KEY"],
-            "environment values never show among your own keys"
+            "profile values never show among your own keys"
         );
         assert_eq!(k.remove_environment(&project, &env("qa")).unwrap(), 2);
         assert_eq!(k.plan(&project).unwrap().environment, Some(env("dev")));
         assert_eq!(
             k.remove_environment_values().unwrap(),
             1,
-            "uninstalling leaves no environment value behind"
+            "uninstalling leaves no profile value behind"
         );
         assert_eq!(
             k.store.stored_names().unwrap().len(),

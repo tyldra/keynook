@@ -339,7 +339,7 @@ impl Uninstall {
                 .map(|k| k.len())
                 .unwrap_or(0);
             terminal::say(&format!(
-                "This deletes your {keys} keys and environment values from the {}, the agent skill, Keynook's settings and Keynook itself.",
+                "This deletes your {keys} keys and profile values from the {}, the agent skill, Keynook's settings and Keynook itself.",
                 context.keynook.store_name
             ));
             if !terminal::confirm("Uninstall Keynook?") {
@@ -454,7 +454,7 @@ pub fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
             match context.keynook.remove_environment_values() {
                 Ok(0) => {}
                 Ok(gone) => done.push(format!(
-                    "Deleted {gone} project environment values from the {}.",
+                    "Deleted {gone} project profile values from the {}.",
                     context.keynook.store_name
                 )),
                 Err(error) => problems.push(error.message),

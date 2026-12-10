@@ -25,17 +25,17 @@ pub struct Add {
     /// New keys are shared already; kept so scripts written for 1.x still run.
     #[arg(long, hide = true, conflicts_with = "private")]
     share: bool,
-    /// Store it in an environment of the project here (dev, qa, prod...), not as your own
-    /// key. The environment is created with its first key.
-    #[arg(long, value_name = "ENV", conflicts_with_all = ["private", "share"])]
-    env: Option<String>,
+    /// Store it in a profile of the project here (dev, qa, prod...), not as your own
+    /// key. The profile is created with its first key.
+    #[arg(long, alias = "env", value_name = "PROFILE", conflicts_with_all = ["private", "share"])]
+    profile: Option<String>,
 }
 
 impl Add {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let name = key_name(&self.name)?;
-        if let Some(environment) = env_name(self.env.as_ref())? {
+        if let Some(environment) = env_name(self.profile.as_ref())? {
             let project = context.project_here()?;
             if context
                 .keynook
@@ -44,7 +44,7 @@ impl Add {
             {
                 return Err(KeynookError::with_hint(
                     format!("{name} is already in {} {environment}.", project.name()),
-                    format!("Replace its value with: keynook set {name} --env {environment}"),
+                    format!("Replace its value with: keynook set {name} --profile {environment}"),
                 )
                 .into());
             }
@@ -53,7 +53,7 @@ impl Add {
                 .keynook
                 .add_to_environment(&project, &environment, &name, &value, false)?;
             terminal::say(&format!(
-                "Added {name} to {} {environment}. Commands there get it with that environment.",
+                "Added {name} to {} {environment}. Commands there get it with that profile.",
                 project.name()
             ));
             return Ok(());
@@ -81,16 +81,16 @@ pub struct Set {
     name: String,
     #[command(flatten)]
     input: ValueInput,
-    /// Change it in an environment of the project here (dev, qa, prod...).
-    #[arg(long, value_name = "ENV")]
-    env: Option<String>,
+    /// Change it in a profile of the project here (dev, qa, prod...).
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 impl Set {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let name = key_name(&self.name)?;
-        if let Some(environment) = env_name(self.env.as_ref())? {
+        if let Some(environment) = env_name(self.profile.as_ref())? {
             let project = context.project_here()?;
             let value = self.input.read(&name)?;
             context
@@ -166,9 +166,9 @@ pub struct Remove {
     /// Don't ask first.
     #[arg(long, short)]
     yes: bool,
-    /// Delete it from an environment of the project here, not your own key.
-    #[arg(long, value_name = "ENV")]
-    env: Option<String>,
+    /// Delete it from a profile of the project here, not your own key.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 impl Remove {
@@ -185,7 +185,7 @@ impl Remove {
                 return Err(Failure::Exit(1));
             }
         }
-        if let Some(environment) = env_name(self.env.as_ref())? {
+        if let Some(environment) = env_name(self.profile.as_ref())? {
             let project = context.project_here()?;
             if context
                 .keynook
@@ -222,9 +222,9 @@ pub struct List {
     /// Names only, as JSON, for scripts and agents.
     #[arg(long)]
     json: bool,
-    /// The names in an environment of the project here instead.
-    #[arg(long, value_name = "ENV")]
-    env: Option<String>,
+    /// The names in a profile of the project here instead.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -239,7 +239,7 @@ impl List {
 
     pub fn run(&self) -> Outcome {
         let context = Context::current();
-        let keys = match env_name(self.env.as_ref())? {
+        let keys = match env_name(self.profile.as_ref())? {
             Some(environment) => {
                 let project = context.project_here()?;
                 context.keynook.environment_keys(&project, &environment)?
@@ -264,7 +264,7 @@ impl List {
             return Ok(());
         }
         let width = keys.iter().map(|k| k.as_str().len()).max().unwrap_or(0);
-        let show_hints = self.env.is_none() && terminal::is_terminal(terminal::Stream::Out);
+        let show_hints = self.profile.is_none() && terminal::is_terminal(terminal::Stream::Out);
         for key in &keys {
             if show_hints {
                 let hint = match context.keynook.value(key) {

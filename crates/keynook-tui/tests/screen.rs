@@ -587,8 +587,8 @@ fn tab_keeps_a_new_key_private() {
     let shown = drawn(&mut screen);
     assert!(shown.contains("Share  no"), "{shown}");
     assert!(
-        shown.contains("tab environment"),
-        "in a project, tab goes on to its environments: {shown}"
+        shown.contains("tab profile"),
+        "in a project, tab goes on to its profiles: {shown}"
     );
     press(&mut screen, &host, KeyCode::Enter);
     let name = KeyName::new("NEW_KEY").unwrap();
@@ -598,7 +598,7 @@ fn tab_keeps_a_new_key_private() {
 }
 
 #[test]
-fn tab_puts_a_new_key_in_an_environment_and_v_switches_between_them() {
+fn tab_puts_a_new_key_in_a_profile() {
     let home = tempfile::tempdir().unwrap();
     let host = host(home.path(), true);
     let mut screen = Screen::new(&host);
@@ -610,7 +610,7 @@ fn tab_puts_a_new_key_in_an_environment_and_v_switches_between_them() {
     press(&mut screen, &host, KeyCode::Tab);
     let shown = drawn(&mut screen);
     assert!(shown.contains("only this project's dev"), "{shown}");
-    assert!(shown.contains("tab next environment"), "{shown}");
+    assert!(shown.contains("tab next profile"), "{shown}");
     press(&mut screen, &host, KeyCode::Enter);
     let project = host.project.clone().unwrap();
     let token = KeyName::new("GH_TOKEN").unwrap();
@@ -630,31 +630,94 @@ fn tab_puts_a_new_key_in_an_environment_and_v_switches_between_them() {
     let shown = drawn(&mut screen);
     assert!(
         shown.contains("● dev"),
-        "the header names the environment: {shown}"
+        "the header names the profile: {shown}"
     );
     assert!(shown.contains("from dev"), "{shown}");
     assert!(
         !shown.contains("dev-token-1"),
         "values stay hidden: {shown}"
     );
+}
 
-    // A second environment, then v moves to it.
-    let qa = keynook_core::project::EnvName::new("qa").unwrap();
-    host.keynook
-        .add_to_environment(
-            &project,
-            &qa,
-            &token,
-            &SecretValue::new("qa-token-1").unwrap(),
-            false,
-        )
-        .unwrap();
+#[test]
+fn p_lists_profiles_and_switches_makes_and_deletes_them() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    let project = host.project.clone().unwrap();
+    let token = KeyName::new("GH_TOKEN").unwrap();
+    let profile = |name: &str| keynook_core::project::EnvName::new(name).unwrap();
+    for (name, value) in [("dev", "dev-token-1"), ("prod", "prod-token-1")] {
+        host.keynook
+            .add_to_environment(
+                &project,
+                &profile(name),
+                &token,
+                &SecretValue::new(value).unwrap(),
+                false,
+            )
+            .unwrap();
+    }
     screen.reload(&host);
-    press(&mut screen, &host, KeyCode::Char('v'));
+
+    press(&mut screen, &host, KeyCode::Char('p'));
     let shown = drawn(&mut screen);
-    assert!(shown.contains("● qa"), "{shown}");
-    assert!(shown.contains("○ dev"), "{shown}");
-    assert_eq!(host.keynook.plan(&project).unwrap().environment, Some(qa));
+    assert!(shown.contains("Profiles ·"), "{shown}");
+    assert!(shown.contains("● dev"), "dev is in use: {shown}");
+    assert!(shown.contains("○ prod"), "{shown}");
+    assert!(shown.contains("asks every time"), "prod warns: {shown}");
+    assert!(shown.contains("1 key"), "counts, never values: {shown}");
+    assert!(!shown.contains("token-1"), "{shown}");
+
+    // Enter on prod switches to it and closes the panel.
+    press(&mut screen, &host, KeyCode::Down);
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(matches!(screen.mode, Mode::Browse));
+    assert_eq!(
+        host.keynook.plan(&project).unwrap().environment,
+        Some(profile("prod"))
+    );
+    assert!(drawn(&mut screen).contains("● prod"));
+
+    // n makes an empty one; the name is lowercased as typed.
+    press(&mut screen, &host, KeyCode::Char('p'));
+    press(&mut screen, &host, KeyCode::Char('n'));
+    type_text(&mut screen, &host, "Staging");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(
+        matches!(screen.mode, Mode::Profiles { .. }),
+        "back in the panel"
+    );
+    assert!(
+        host.keynook
+            .projects()
+            .load(&project)
+            .unwrap()
+            .environments
+            .contains(&profile("staging"))
+    );
+    assert!(drawn(&mut screen).contains("staging"));
+
+    // d asks, then deletes the selected one and its values; your own keys stay.
+    let at = screen
+        .environments
+        .iter()
+        .position(|p| *p == profile("dev"))
+        .unwrap();
+    screen.mode = Mode::Profiles { selected: at };
+    press(&mut screen, &host, KeyCode::Char('d'));
+    assert!(drawn(&mut screen).contains("Delete the dev profile"));
+    press(&mut screen, &host, KeyCode::Char('y'));
+    assert!(matches!(screen.mode, Mode::Profiles { .. }));
+    assert!(
+        host.keynook
+            .environment_value(&project, &profile("dev"), &token)
+            .unwrap()
+            .is_none()
+    );
+    assert!(!screen.environments.contains(&profile("dev")));
+    press(&mut screen, &host, KeyCode::Esc);
+    assert!(matches!(screen.mode, Mode::Browse));
 }
 
 #[test]
@@ -825,7 +888,8 @@ fn the_bottom_line_groups_the_selected_keys_actions_apart_from_the_rest() {
         "w share",
         "tab show values",
         "a add",
-        "/ search",
+        // In a project, p profiles takes the room; / search stays under ? more.
+        "p profiles",
         "s settings",
         "? more",
         "q quit",

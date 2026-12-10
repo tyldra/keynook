@@ -11,7 +11,7 @@ use crate::{Failure, Outcome};
 
 /// Save every key in one encrypted file, to restore on this or another computer.
 ///
-/// Holds your keys, every project environment's values, which keys are shared and what you
+/// Holds your keys, every project profile's values, which keys are shared and what you
 /// set for each project, locked with a passphrase you choose. It's an age file, so
 /// `age -d` opens it too, without Keynook. It goes in your Downloads folder unless --to
 /// says where. Only for a person at a terminal: agents can't make one.
@@ -44,7 +44,7 @@ pub fn save(context: &Context, to: Option<PathBuf>) -> Result<PathBuf, Failure> 
     let data = backup::encrypt(&contents, &passphrase, backup::WORK_FACTOR)?;
     backup::save(&file, &data)?;
     terminal::say(&format!(
-        "Saved {} keys and {} environment values to {}",
+        "Saved {} keys and {} profile values to {}",
         contents.keys.len(),
         contents.environment_values.len(),
         context.display(&file)
@@ -99,7 +99,7 @@ fn new_passphrase() -> Result<String, Failure> {
 
 /// Put back the keys from a backup made with keynook backup.
 ///
-/// Keys, environment values, shared keys and project settings come back. A key that is
+/// Keys, profile values, shared keys and project settings come back. A key that is
 /// already stored with another value keeps the value it has now, and is listed. Only for a
 /// person at a terminal.
 #[derive(clap::Args, Debug)]

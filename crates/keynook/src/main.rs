@@ -5,12 +5,12 @@ mod backup;
 mod clipboard;
 mod context;
 mod envfile;
-mod envs;
 mod hardening;
 mod input;
 mod installers;
 mod keys;
 mod lifecycle;
+mod profiles;
 mod projects;
 mod run;
 mod scan;
@@ -55,7 +55,7 @@ macro_rules! groups {
         "\x1b[1mUse\x1b[0m
   run        Run a command with the keys the project here reads
   status     What the project here reads, and whether it may now
-  env        Choose the project's environment: dev, qa, prod...
+  profile    Choose the project's profile: dev, qa, prod...
   shell      Load the project's keys in shells inside it
   env-file   Serve the project's .env without writing it to disk
 
@@ -115,7 +115,7 @@ struct Cli {
 enum Command {
     Run(run::Run),
     Status(projects::Status),
-    Env(envs::Env),
+    Profile(profiles::Profile),
     Shell(projects::ShellCommand),
     #[command(name = "env-file")]
     EnvFile(envfile::EnvFile),
@@ -168,7 +168,7 @@ impl Command {
         match self {
             Self::Run(c) => c.run(),
             Self::Status(c) => c.run(),
-            Self::Env(c) => c.run(),
+            Self::Profile(c) => c.run(),
             Self::Shell(c) => c.run(),
             Self::EnvFile(c) => c.run(),
             Self::Add(c) => c.run(),
@@ -230,7 +230,7 @@ impl Command {
         ) || matches!(self, Self::Status(s) if s.is_json())
             || matches!(self, Self::Share(s) if s.is_json())
             || matches!(self, Self::List(l) if l.is_json())
-            || matches!(self, Self::Env(e) if e.is_json())
+            || matches!(self, Self::Profile(e) if e.is_json())
     }
 }
 

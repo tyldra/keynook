@@ -17,9 +17,9 @@ use crate::Outcome;
 pub struct EnvFile {
     /// Where the pipe goes; the project's .env by default.
     path: Option<std::path::PathBuf>,
-    /// Serve this environment of the project (dev, qa, prod...) instead of its current one.
-    #[arg(long, value_name = "ENV")]
-    env: Option<String>,
+    /// Serve this profile of the project (dev, qa, prod...) instead of its current one.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
     /// The command to run while the pipe is there, after --.
     #[arg(last = true, value_name = "COMMAND")]
     command: Vec<String>,
@@ -39,7 +39,7 @@ impl EnvFile {
 #[cfg(unix)]
 impl EnvFile {
     pub fn run(&self) -> Outcome {
-        let environment = crate::context::env_name(self.env.as_ref())?;
+        let environment = crate::context::env_name(self.profile.as_ref())?;
         unix::serve(self.path.as_deref(), &self.command, environment)
     }
 }

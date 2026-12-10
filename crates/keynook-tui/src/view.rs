@@ -335,7 +335,7 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     lines
 }
 
-/// An environment value's hint, or the value while it is on show.
+/// A profile value's hint, or the value while it is on show.
 fn environment_detail(screen: &Screen, name: &keynook_core::KeyName) -> Span {
     if let Some(value) = screen
         .revealed
@@ -384,6 +384,69 @@ fn settings(screen: &Screen, selected: usize) -> Vec<Line> {
                 ),
                 span(value.clone(), Tone::Accent),
             ]
+        })
+        .collect()
+}
+
+/// Each profile with its values' count, ● on the one in use, and prod's warning.
+fn profiles(screen: &Screen, selected: usize) -> Vec<Line> {
+    if screen.environments.is_empty() {
+        return vec![
+            vec![span(
+                "No profiles yet. A profile holds its own values",
+                Tone::Dim,
+            )],
+            vec![span(
+                "under the same names, like dev, qa and prod.",
+                Tone::Dim,
+            )],
+        ];
+    }
+    let width = screen
+        .environments
+        .iter()
+        .map(|p| p.as_str().len())
+        .max()
+        .unwrap_or(0);
+    screen
+        .environments
+        .iter()
+        .enumerate()
+        .map(|(index, profile)| {
+            let chosen = index == selected;
+            let current = screen.environment.as_ref() == Some(profile);
+            let keys = screen.profile_keys.get(index).copied().unwrap_or(0);
+            let mut line = vec![
+                if chosen {
+                    span("› ", Tone::Accent)
+                } else {
+                    span("  ", Tone::Plain)
+                },
+                if current {
+                    span("● ", Tone::Accent)
+                } else {
+                    span("○ ", Tone::Dim)
+                },
+                span(
+                    format!("{:<width$}   ", profile.as_str()),
+                    if chosen { Tone::Strong } else { Tone::Plain },
+                ),
+                span(
+                    if keys == 1 {
+                        "1 key ".to_owned()
+                    } else {
+                        format!("{keys} keys")
+                    },
+                    Tone::Dim,
+                ),
+            ];
+            if current {
+                line.push(span("  in use", Tone::Accent));
+            }
+            if profile.is_protected() {
+                line.push(span("  asks every time", Tone::Warn));
+            }
+            line
         })
         .collect()
 }
@@ -463,7 +526,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             if *error { Tone::Error } else { Tone::Good },
         )]];
     }
-    let environments = !screen.environments.is_empty();
+    let environments = screen.project.is_some();
     // w says what it would do to the selected key, so the footer shows its state too.
     let share = if screen
         .selected_key()
@@ -482,7 +545,10 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
         | Mode::ConfirmDelete(..)
         | Mode::ConfirmShare { .. }
         | Mode::ConfirmUninstall => vec![main_hints(tab, share, environments, width)],
-        Mode::Settings { .. } | Mode::Welcome { .. } => {
+        Mode::Settings { .. }
+        | Mode::Welcome { .. }
+        | Mode::Profiles { .. }
+        | Mode::ConfirmRemoveProfile(_) => {
             vec![main_hints(tab, share, environments, width)]
         }
         Mode::Browse if screen.help => vec![
@@ -500,7 +566,7 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             hints(
                 &[
                     ("a", "add"),
-                    ("v", "environment"),
+                    ("p", "profiles"),
                     ("/", "search"),
                     ("s", "settings"),
                     ("?", "fewer"),
@@ -532,9 +598,9 @@ fn main_hints(tab: &str, share: &str, environments: bool, width: usize) -> Line 
         (("?", "more"), 1),
         (("q", "quit"), 0),
     ];
-    // Switching environments matters only in a project that has some.
+    // Profiles belong to a project.
     if environments {
-        general.insert(2, (("v", "env"), 11));
+        general.insert(2, (("p", "profiles"), 3));
     }
     let all: Vec<_> = selected.iter().chain(&general).collect();
     let line = |keep: &[usize]| {
@@ -632,8 +698,8 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 let tab = match screen.next_place(*share, environment.as_ref()) {
                     (true, _) => "share",
                     (false, None) => "keep private",
-                    (false, Some(_)) if environment.is_some() => "next environment",
-                    (false, Some(_)) => "environment",
+                    (false, Some(_)) if environment.is_some() => "next profile",
+                    (false, Some(_)) => "profile",
                 };
                 Panel {
                     title: "New key".into(),
@@ -676,7 +742,59 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 body: vec![field("To", typing(text.clone()))],
                 keys: vec![("enter", "rename"), ("esc", "cancel")],
             },
+            Prompt::NewProfile => Panel {
+                title: "New profile".into(),
+                body: vec![
+                    field("Name", typing(text.clone())),
+                    Vec::new(),
+                    vec![span("Such as dev, qa, staging or prod.", Tone::Dim)],
+                    vec![span("prod and live ask you every time.", Tone::Dim)],
+                ],
+                keys: vec![("enter", "make"), ("esc", "cancel")],
+            },
         }),
+        Mode::Profiles { selected } => Some(Panel {
+            title: match &screen.project {
+                Some(project) => format!("Profiles · {}", project.name()),
+                None => "Profiles".into(),
+            },
+            body: profiles(screen, *selected),
+            keys: if screen.environments.is_empty() {
+                vec![("n", "new"), ("esc", "close")]
+            } else {
+                vec![
+                    ("↑↓", "move"),
+                    ("enter", "use"),
+                    ("n", "new"),
+                    ("d", "delete"),
+                    ("esc", "close"),
+                ]
+            },
+        }),
+        Mode::ConfirmRemoveProfile(profile) => {
+            let keys = screen
+                .environments
+                .iter()
+                .position(|p| p == profile)
+                .and_then(|at| screen.profile_keys.get(at))
+                .copied()
+                .unwrap_or(0);
+            Some(Panel {
+                title: format!("Delete the {profile} profile"),
+                body: vec![
+                    vec![span(
+                        match keys {
+                            0 => "It holds no values.".to_owned(),
+                            1 => "Its 1 value can't be recovered.".to_owned(),
+                            n => format!("Its {n} values can't be recovered."),
+                        },
+                        Tone::Dim,
+                    )],
+                    vec![span("Your own keys stay.", Tone::Dim)],
+                ],
+                keys: vec![("y", "delete"), ("esc", "keep")],
+            })
+        }
         Mode::Settings { selected } => Some(Panel {
             title: "Settings".into(),
             body: settings(screen, *selected),
@@ -731,7 +849,7 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 )],
                 vec![span(
                     format!(
-                        "and environment value from the {}, the agent skill,",
+                        "and profile value from the {}, the agent skill,",
                         screen.store_name
                     ),
                     Tone::Dim,

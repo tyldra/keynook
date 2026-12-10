@@ -173,11 +173,11 @@ pub struct ProjectEntry {
     /// Name the program reads -> key that fills it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bindings: BTreeMap<KeyName, KeyName>,
-    /// Its environments, such as dev, qa and prod. Each holds its own values under the
+    /// Its profiles, such as dev, qa and prod. Each holds its own values under the
     /// names the program reads; the values live in the secret store.
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub environments: BTreeSet<EnvName>,
-    /// The environment chosen with `keynook env NAME`.
+    /// The profile chosen with `keynook profile NAME`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current: Option<EnvName>,
     /// Whether shells inside it load its keys.
@@ -194,7 +194,7 @@ impl ProjectEntry {
             .unwrap_or_else(|| name.clone())
     }
 
-    /// The environment its keys come from: the one chosen, else dev when there is one.
+    /// The profile its keys come from: the one chosen, else dev when there is one.
     pub fn current_environment(&self) -> Option<EnvName> {
         if let Some(current) = self
             .current
@@ -219,7 +219,7 @@ impl ProjectEntry {
     }
 }
 
-/// The name of a project's environment: lowercase letters, digits, - and _, at most 32.
+/// The name of a project's profile: lowercase letters, digits, - and _, at most 32.
 /// development and production are dev and prod, as .env.development and .env.production
 /// mean the same.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -241,7 +241,7 @@ impl EnvName {
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
         if !valid {
             return Err(KeynookError::new(format!(
-                "{raw} isn't an environment name. Use letters, digits, - and _, such as dev, qa or prod."
+                "{raw} isn't a profile name. Use letters, digits, - and _, such as dev, qa or prod."
             )));
         }
         Ok(Self(name))
@@ -368,7 +368,7 @@ impl ProjectBook {
     }
 
     /// Puts back an entry from a backup: as it was when this computer has none for that
-    /// project, else with the backup's environments added. Says whether anything changed.
+    /// project, else with the backup's profiles added. Says whether anything changed.
     pub fn restore(&self, entry: &ProjectEntry) -> Result<bool> {
         let Some(id) = &entry.id else {
             return Ok(false);

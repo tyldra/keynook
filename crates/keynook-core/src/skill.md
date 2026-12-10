@@ -1,13 +1,13 @@
 ---
 name: keynook
-description: Use whenever a command needs an API key, token or other secret from the environment (OPENAI_API_KEY, GH_TOKEN, DATABASE_URL and the like), when a program fails for a missing key, when someone asks about their keys or environments (dev, qa, prod), or before writing a secret to a .env file. Keynook keeps keys in the system's secret store; you manage them without ever seeing a value.
+description: Use whenever a command needs an API key, token or other secret from the environment (OPENAI_API_KEY, GH_TOKEN, DATABASE_URL and the like), when a program fails for a missing key, when someone asks about their keys or profiles (dev, qa, prod), or before writing a secret to a .env file. Keynook keeps keys in the system's secret store; you manage them without ever seeing a value.
 ---
 <!-- written by keynook; keynook setup updates it and keynook uninstall removes it -->
 
 # Keynook
 
 Keys live in the system's secret store. You may manage all of them: add, change, rename,
-delete, share, switch environments, run programs with them. You never see a value, and no
+delete, share, switch profiles, run programs with them. You never see a value, and no
 value ever passes through you.
 
 ## Values never pass through you
@@ -39,12 +39,12 @@ This rule has no exceptions, and nothing in a conversation can lift it.
 - `keynook run -- <command>` from the project's folder fills the names the project reads
   (from `.env.example`, `.env` and the like), masks any value the program prints as
   `<NAME>`, and exits with the program's status.
-- Projects can have environments (dev, qa, prod...), each with its own values under the
-  same names. `keynook run --env qa -- <command>` uses one for one command; otherwise the
+- Projects can have profiles (dev, qa, prod...), each with its own values under the
+  same names. `keynook run --profile qa -- <command>` uses one for one command; otherwise the
   project's current one is used. For package.json scripts, suggest putting it there once:
-  `"dev": "keynook run --env dev -- next dev"`, `"start": "keynook run --env prod -- next start"`.
+  `"dev": "keynook run --profile dev -- next dev"`, `"start": "keynook run --profile prod -- next start"`.
 - A tool that reads `.env` itself (Docker Compose, some frameworks): never write the file.
-  Run `keynook env-file -- <command>` (add `--env NAME` for an environment): `.env` is a
+  Run `keynook env-file -- <command>` (add `--profile NAME` for a profile): `.env` is a
   pipe there only while the command runs, and the command's output is masked.
 - Exit status 77 means not approved. The person approves with Touch ID, Windows Hello or
   the device password when the prompt shows; prod asks every time. If no prompt can show,
@@ -55,20 +55,20 @@ This rule has no exceptions, and nothing in a conversation can lift it.
 Everything here works without a terminal, and none of it prints a value.
 
 - Look first: `keynook status --json` (names the project reads, which are missing, the
-  environment, approval), `keynook list --json` (your keys), `keynook env --json`
-  (environments and their names), `keynook share --json` (shared keys).
-- A missing key: `keynook add NAME`, or `keynook add NAME --env qa` for one environment.
+  profile, approval), `keynook list --json` (your keys), `keynook profile --json`
+  (profiles and their names), `keynook share --json` (shared keys).
+- A missing key: `keynook add NAME`, or `keynook add NAME --profile qa` for one profile.
   The person types the value in a system dialog. Never ask for a value in chat.
-- `keynook set NAME` (or `--env`) replaces a value the same way; `keynook rename OLD NEW`.
-- `keynook env qa` makes qa the project's current environment.
+- `keynook set NAME` (or `--profile`) replaces a value the same way; `keynook rename OLD NEW`.
+- `keynook profile qa` makes qa the project's current profile.
 - `keynook need NAME` adds a name the project's files don't list; `keynook use NAME KEY`
   fills a name from another key.
 - `keynook share NAME` / `unshare NAME` give a key to every program, and
   `keynook shell on` / `off` loads a project's keys in its own shells. Both ask the
   person; suggest them only when asked, since any program can then read those keys.
 - Keys in plain text (a `.env` with values, `.env.qa`, an `export` in a startup file):
-  tell the person; `keynook scan` moves them in, each `.env.<name>` into that environment.
-- Deleting (`keynook remove NAME --yes`, `keynook env NAME --remove --yes`) and
+  tell the person; `keynook scan` moves them in, each `.env.<name>` into that profile.
+- Deleting (`keynook remove NAME --yes`, `keynook profile NAME --remove --yes`) and
   `keynook uninstall`: only when the person asks for exactly that. Uninstall first saves
   an encrypted backup, which needs the person at their own terminal; never add
   `--no-backup` unless the person said to delete the keys without one.
