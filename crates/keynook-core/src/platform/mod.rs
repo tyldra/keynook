@@ -1,5 +1,5 @@
-//! Each system's secret store and approval prompt. Everything else goes through the traits
-//! in `store` and `approval`, so the rules are the same on every system.
+//! Each system's secret store. Everything else goes through the trait in `store`, so the
+//! rules are the same on every system.
 
 pub mod command;
 #[cfg(target_os = "linux")]
@@ -11,14 +11,12 @@ pub mod windows;
 
 use std::sync::Arc;
 
-use crate::approval::Approver;
 use crate::paths::KeynookEnvironment;
 use crate::store::SecretStore;
 
 /// This system's pieces, ready to use.
 pub struct Platform {
     pub store: Arc<dyn SecretStore>,
-    pub approver: Arc<dyn Approver>,
     /// What the secret store is called here: "Keychain", "Secret Service", "Credential Manager".
     pub store_name: &'static str,
 }

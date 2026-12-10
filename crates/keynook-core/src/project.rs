@@ -254,11 +254,6 @@ impl EnvName {
     pub fn as_str(&self) -> &str {
         &self.0
     }
-
-    /// Production: its keys go out only after you approve, every time, even with approval off.
-    pub fn is_protected(&self) -> bool {
-        matches!(self.0.as_str(), "prod" | "live")
-    }
 }
 
 impl std::fmt::Display for EnvName {

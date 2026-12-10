@@ -5,7 +5,6 @@ use std::path::Path;
 use std::sync::Arc;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use keynook_core::approval::{Approval, FixedApprover};
 use keynook_core::paths::KeynookEnvironment;
 use keynook_core::project::{EnvName, Project};
 use keynook_core::store::MemoryStore;
@@ -20,8 +19,6 @@ const VALUE: &str = "sk-live-abcdefghijklmnop";
 struct TestHost {
     keynook: Keynook,
     project: Option<Project>,
-    person_says_yes: bool,
-    asked: Cell<usize>,
     copied: Cell<usize>,
     backups: std::cell::RefCell<Vec<String>>,
 }
@@ -33,14 +30,6 @@ impl Host for TestHost {
     fn project(&self) -> Option<Project> {
         self.project.clone()
     }
-    fn confirm_person(&self, _: &str) -> Result<(), KeynookError> {
-        self.asked.set(self.asked.get() + 1);
-        if self.person_says_yes {
-            Ok(())
-        } else {
-            Err(KeynookError::new("Not approved."))
-        }
-    }
     fn copy(&self, _: &SecretValue, _: u64) -> Result<(), KeynookError> {
         self.copied.set(self.copied.get() + 1);
         Ok(())
@@ -49,14 +38,12 @@ impl Host for TestHost {
         Ok("done for Claude Code".into())
     }
     fn backup(&self, passphrase: &SecretValue) -> Result<String, KeynookError> {
-        self.confirm_person("back up")?;
         self.backups
             .borrow_mut()
             .push(passphrase.exposed().to_owned());
         Ok("Saved 3 keys".into())
     }
     fn share(&self, name: &KeyName, on: bool) -> Result<String, KeynookError> {
-        self.confirm_person("share")?;
         let file = self.keynook.shared_keys();
         let mut keys = file.load();
         if on {
@@ -69,20 +56,13 @@ impl Host for TestHost {
     }
 }
 
-fn host(home: &Path, yes: bool) -> TestHost {
-    let host = new_host(home, yes);
+fn host(home: &Path) -> TestHost {
+    let host = new_host(home);
     host.keynook.mark_welcomed().unwrap();
     host
 }
 
-/// Approval starts off; these tests turn it on, as a person who wants asking does.
-fn approval_on(host: &TestHost) {
-    let mut settings = host.keynook.settings();
-    settings.approval = true;
-    host.keynook.settings_file().save(&settings).unwrap();
-}
-
-fn new_host(home: &Path, yes: bool) -> TestHost {
+fn new_host(home: &Path) -> TestHost {
     let root = home.join("app");
     std::fs::create_dir_all(&root).unwrap();
     std::fs::write(
@@ -90,24 +70,19 @@ fn new_host(home: &Path, yes: bool) -> TestHost {
         "OPENAI_API_KEY=\nGH_TOKEN=\nPORT=\n",
     )
     .unwrap();
-    let host = TestHost {
+    TestHost {
         keynook: Keynook {
             environment: KeynookEnvironment::new(|_| None, home.to_owned()),
             store: Arc::new(MemoryStore::with(&[
                 ("OPENAI_API_KEY", VALUE),
                 ("STRIPE_KEY", "rk_test_1234567890"),
             ])),
-            approver: Arc::new(FixedApprover(Approval::Approved)),
             store_name: "test store",
         },
         project: Some(Project::find(&root)),
-        person_says_yes: yes,
-        asked: Cell::new(0),
         copied: Cell::new(0),
         backups: Default::default(),
-    };
-    approval_on(&host);
-    host
+    }
 }
 
 fn press(screen: &mut Screen, host: &TestHost, code: KeyCode) {
@@ -173,7 +148,7 @@ fn drawn(screen: &mut Screen) -> String {
 #[test]
 fn opens_with_values_hidden_and_the_project_first() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     let shown = drawn(&mut screen);
     assert!(!shown.contains(VALUE), "{shown}");
@@ -189,14 +164,13 @@ fn opens_with_values_hidden_and_the_project_first() {
 }
 
 #[test]
-fn tab_shows_every_value_only_after_the_person_confirms() {
+fn tab_shows_every_value_at_once_and_hides_them_again() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     assert!(!drawn(&mut screen).contains(VALUE));
     // From a missing key's row, too: tab is about the whole list.
     press(&mut screen, &host, KeyCode::Tab);
-    assert_eq!(host.asked.get(), 1);
     let shown = drawn(&mut screen);
     assert!(shown.contains(VALUE), "{shown}");
     assert!(
@@ -216,29 +190,15 @@ fn tab_shows_every_value_only_after_the_person_confirms() {
         "tab again hides them"
     );
     press(&mut screen, &host, KeyCode::Tab);
-    assert_eq!(host.asked.get(), 1, "asks once per view");
+    assert!(drawn(&mut screen).contains(VALUE), "tab shows them again");
     press(&mut screen, &host, KeyCode::Esc);
     assert!(!drawn(&mut screen).contains(VALUE), "escape hides them");
 }
 
 #[test]
-fn a_refusal_shows_nothing_and_copies_nothing() {
-    let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), false);
-    let mut screen = Screen::new(&host);
-    select(&mut screen, &host, "OPENAI_API_KEY");
-    press(&mut screen, &host, KeyCode::Tab);
-    press(&mut screen, &host, KeyCode::Char('c'));
-    let shown = drawn(&mut screen);
-    assert!(!shown.contains(VALUE));
-    assert_eq!(host.copied.get(), 0);
-    assert!(shown.contains("Not approved."));
-}
-
-#[test]
 fn enter_on_a_missing_key_asks_for_its_value_without_echoing_it() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     assert_eq!(screen.selected_key().map(KeyName::as_str), Some("GH_TOKEN"));
     press(&mut screen, &host, KeyCode::Enter);
@@ -257,7 +217,7 @@ fn enter_on_a_missing_key_asks_for_its_value_without_echoing_it() {
 #[test]
 fn enter_copies_the_selected_value() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     select(&mut screen, &host, "OPENAI_API_KEY");
     press(&mut screen, &host, KeyCode::Enter);
@@ -270,7 +230,7 @@ fn enter_copies_the_selected_value() {
 #[test]
 fn add_edit_and_delete_open_a_panel_over_the_dimmed_list() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     select(&mut screen, &host, "OPENAI_API_KEY");
     for (key, title) in [
@@ -323,7 +283,7 @@ fn add_edit_and_delete_open_a_panel_over_the_dimmed_list() {
 #[test]
 fn search_narrows_the_list() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     press(&mut screen, &host, KeyCode::Char('/'));
     type_text(&mut screen, &host, "stripe");
@@ -356,7 +316,7 @@ fn search_narrows_the_list() {
 #[test]
 fn delete_asks_first() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     select(&mut screen, &host, "OPENAI_API_KEY");
     press(&mut screen, &host, KeyCode::Char('d'));
@@ -379,35 +339,9 @@ fn delete_asks_first() {
 }
 
 #[test]
-fn turning_approval_off_needs_the_person() {
-    let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), false);
-    let mut screen = Screen::new(&host);
-    press(&mut screen, &host, KeyCode::Char('s'));
-    press(&mut screen, &host, KeyCode::Enter);
-    assert!(host.keynook.settings().approval, "a refusal keeps it on");
-    let yes = TestHost {
-        person_says_yes: true,
-        ..host
-    };
-    press(&mut screen, &yes, KeyCode::Enter);
-    assert!(!yes.keynook.settings().approval);
-    press(&mut screen, &yes, KeyCode::Enter);
-    assert!(
-        yes.keynook.settings().approval,
-        "turning it on needs no prompt"
-    );
-    assert_eq!(
-        yes.asked.get(),
-        2,
-        "one refusal, one yes, nothing for turning it on"
-    );
-}
-
-#[test]
 fn fits_a_narrow_terminal() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     for line in render(&mut screen, 30, 8) {
         assert!(text(&line).chars().count() <= 30, "{}", text(&line));
@@ -423,12 +357,9 @@ fn empty_host(home: &Path, project: bool) -> TestHost {
         keynook: Keynook {
             environment: KeynookEnvironment::new(|_| None, home.to_owned()),
             store: Arc::new(MemoryStore::with(&[])),
-            approver: Arc::new(FixedApprover(Approval::Approved)),
             store_name: "test store",
         },
         project: project.then(|| Project::find(&root)),
-        person_says_yes: true,
-        asked: Cell::new(0),
         copied: Cell::new(0),
         backups: Default::default(),
     };
@@ -463,7 +394,7 @@ fn with_no_keys_it_says_how_to_add_the_first() {
 #[test]
 fn the_first_open_greets_in_the_centred_panel_once() {
     let home = tempfile::tempdir().unwrap();
-    let host = new_host(home.path(), true);
+    let host = new_host(home.path());
     let mut screen = Screen::new(&host);
     assert!(matches!(screen.mode, Mode::Welcome { selected: 0 }));
     let lines = render(&mut screen, 100, 24);
@@ -500,7 +431,7 @@ fn the_first_open_greets_in_the_centred_panel_once() {
 #[test]
 fn w_shares_the_selected_key_after_a_panel_and_again_stops() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     select(&mut screen, &host, "STRIPE_KEY");
     let row = |screen: &mut Screen| {
@@ -528,7 +459,6 @@ fn w_shares_the_selected_key_after_a_panel_and_again_stops() {
     );
     press(&mut screen, &host, KeyCode::Char('w'));
     press(&mut screen, &host, KeyCode::Char('y'));
-    assert_eq!(host.asked.get(), 1, "sharing asks the person");
     assert!(row(&mut screen).ends_with("shared"));
     let shown = drawn(&mut screen);
     assert!(
@@ -544,7 +474,7 @@ fn w_shares_the_selected_key_after_a_panel_and_again_stops() {
 #[test]
 fn deleting_or_renaming_a_shared_key_keeps_the_list_true() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let shared = host.keynook.shared_keys();
     let stripe = KeyName::new("STRIPE_KEY").unwrap();
     shared.save(&[stripe.clone()].into()).unwrap();
@@ -558,7 +488,7 @@ fn deleting_or_renaming_a_shared_key_keeps_the_list_true() {
 #[test]
 fn the_footer_keeps_more_and_quit_on_a_narrow_terminal() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     select(&mut screen, &host, "OPENAI_API_KEY");
     for width in [MIN_WIDTH, 80, 100] {
@@ -580,27 +510,6 @@ fn the_footer_keeps_more_and_quit_on_a_narrow_terminal() {
     }
 }
 
-#[test]
-fn approvals_until_revoked_need_the_person() {
-    let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
-    let mut screen = Screen::new(&host);
-    press(&mut screen, &host, KeyCode::Char('s'));
-    press(&mut screen, &host, KeyCode::Down);
-    // 15 minutes, then 1, 4 and 8 hours, then until revoked.
-    for _ in 0..3 {
-        press(&mut screen, &host, KeyCode::Enter);
-    }
-    assert_eq!(host.asked.get(), 0, "a fixed length asks nothing");
-    press(&mut screen, &host, KeyCode::Enter);
-    assert_eq!(host.asked.get(), 1);
-    assert_eq!(
-        host.keynook.settings().grant_minutes,
-        keynook_core::settings::UNTIL_REVOKED
-    );
-    assert!(drawn(&mut screen).contains("until revoked"));
-}
-
 /// Opens the New key panel and types `name` and a value, ready to save.
 fn type_new_key(screen: &mut Screen, host: &TestHost, name: &str) {
     press(screen, host, KeyCode::Char('a'));
@@ -616,7 +525,7 @@ fn type_new_key(screen: &mut Screen, host: &TestHost, name: &str) {
 #[test]
 fn a_new_key_is_shared_as_it_is_saved() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     type_new_key(&mut screen, &host, "NEW_KEY");
     let shown = drawn(&mut screen);
@@ -634,13 +543,12 @@ fn a_new_key_is_shared_as_it_is_saved() {
     let name = KeyName::new("NEW_KEY").unwrap();
     assert!(host.keynook.value(&name).unwrap().is_some());
     assert!(host.keynook.shared_keys().load().contains(&name));
-    assert_eq!(host.asked.get(), 1, "sharing asks the person");
 }
 
 #[test]
 fn tab_keeps_a_new_key_private() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     type_new_key(&mut screen, &host, "NEW_KEY");
     press(&mut screen, &host, KeyCode::Tab);
@@ -654,13 +562,12 @@ fn tab_keeps_a_new_key_private() {
     let name = KeyName::new("NEW_KEY").unwrap();
     assert!(host.keynook.value(&name).unwrap().is_some());
     assert!(!host.keynook.shared_keys().load().contains(&name));
-    assert_eq!(host.asked.get(), 0, "a private key asks nothing");
 }
 
 #[test]
 fn new_key_on_your_keys_offers_no_profiles() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     press(&mut screen, &host, KeyCode::Char('a'));
     let shown = drawn(&mut screen);
@@ -694,7 +601,7 @@ fn new_key_on_your_keys_offers_no_profiles() {
 #[test]
 fn profile_values_stay_on_the_profiles_page() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let project = host.project.clone().unwrap();
     let token = KeyName::new("GH_TOKEN").unwrap();
     host.keynook
@@ -755,7 +662,7 @@ fn is_profile(row: &Row, project: &str, profile: &str) -> bool {
 #[test]
 fn p_shows_every_project_with_its_profiles_and_keys() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let project = host.project.clone().unwrap();
     let profile = |name: &str| EnvName::new(name).unwrap();
     let key = |name: &str| KeyName::new(name).unwrap();
@@ -890,7 +797,7 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
     press(&mut screen, &host, KeyCode::Char('y'));
     assert_eq!(stored("RENAMED"), None);
 
-    // Another project's value copies after the person approves.
+    // Another project's value copies too.
     select_row(
         &mut screen,
         &host,
@@ -996,7 +903,7 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
 #[test]
 fn settings_offer_project_shells_updates_and_uninstall() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     press(&mut screen, &host, KeyCode::Char('s'));
     let shown = drawn(&mut screen);
@@ -1008,26 +915,15 @@ fn settings_offer_project_shells_updates_and_uninstall() {
     ] {
         assert!(shown.contains(row), "{row}: {shown}");
     }
-    for _ in 0..4 {
+    for row in ["Ask before", "approval", "One approval lasts"] {
+        assert!(!shown.contains(row), "{row}: {shown}");
+    }
+    for _ in 0..2 {
         press(&mut screen, &host, KeyCode::Down);
     }
     press(&mut screen, &host, KeyCode::Enter);
     let project = host.project.clone().unwrap();
     assert!(host.keynook.projects().load(&project).unwrap().shell);
-    assert_eq!(
-        host.asked.get(),
-        1,
-        "loading keys in shells asks the person"
-    );
-    press(&mut screen, &host, KeyCode::Down);
-    assert!(drawn(&mut screen).contains("Ask before .env files are read"));
-    assert!(!host.keynook.settings().file_approval, "off by default");
-    press(&mut screen, &host, KeyCode::Enter);
-    assert!(host.keynook.settings().file_approval);
-    assert_eq!(host.asked.get(), 1, "turning it on doesn't ask");
-    press(&mut screen, &host, KeyCode::Enter);
-    assert!(!host.keynook.settings().file_approval);
-    assert_eq!(host.asked.get(), 2, "turning it off asks the person");
     for _ in 0..3 {
         press(&mut screen, &host, KeyCode::Down);
     }
@@ -1040,7 +936,7 @@ fn settings_offer_project_shells_updates_and_uninstall() {
 #[test]
 fn the_view_spans_the_window_and_asks_for_room_when_it_is_too_small() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     for (width, height) in [(MIN_WIDTH, MIN_HEIGHT), (160, 40)] {
         let lines: Vec<String> = render(&mut screen, width, height)
@@ -1065,7 +961,7 @@ fn the_view_spans_the_window_and_asks_for_room_when_it_is_too_small() {
 #[test]
 fn panels_share_the_lists_rail_and_deleting_ones_are_red() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     let tones = |screen: &mut Screen, text_in: &str| -> Vec<Tone> {
         render(screen, 100, 30)
@@ -1096,12 +992,9 @@ fn panels_share_the_lists_rail_and_deleting_ones_are_red() {
     // Settings: the chosen row has the rail, and on and off carry symbols.
     press(&mut screen, &host, KeyCode::Char('s'));
     let shown = drawn(&mut screen);
-    assert!(
-        shown.contains("▌ Ask before a project reads its keys"),
-        "{shown}"
-    );
+    assert!(shown.contains("▌ Hide values in command output"), "{shown}");
     assert!(shown.contains("● on"), "{shown}");
-    assert!(tones(&mut screen, "Ask before a project").contains(&Tone::Selected));
+    assert!(tones(&mut screen, "Hide values in command").contains(&Tone::Selected));
     // Uninstalling is red, rail included, whether or not it's chosen.
     assert!(tones(&mut screen, "Uninstall Keynook").contains(&Tone::Error));
     for _ in 0..SETTINGS_ROWS {
@@ -1114,7 +1007,7 @@ fn panels_share_the_lists_rail_and_deleting_ones_are_red() {
 #[test]
 fn the_selected_row_has_a_rail_an_accent_name_and_bright_details() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     select(&mut screen, &host, "STRIPE_KEY");
     let lines = render(&mut screen, 100, 24);
@@ -1144,7 +1037,7 @@ fn the_selected_row_has_a_rail_an_accent_name_and_bright_details() {
 #[test]
 fn settings_always_shows_on_the_bottom_line() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     for width in [80, 100, 120, 200] {
         let shown: Vec<String> = render(&mut screen, width, 30).iter().map(text).collect();
@@ -1165,7 +1058,7 @@ fn panel_left(screen: &mut Screen, width: usize) -> usize {
 #[test]
 fn a_yes_or_no_panel_takes_only_y_and_esc_and_shakes_at_anything_else() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     let stripe = KeyName::new("STRIPE_KEY").unwrap();
     select(&mut screen, &host, "STRIPE_KEY");
@@ -1202,7 +1095,7 @@ fn a_yes_or_no_panel_takes_only_y_and_esc_and_shakes_at_anything_else() {
 #[test]
 fn tab_keeps_the_new_key_panel_still_with_esc_on_its_right() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     press(&mut screen, &host, KeyCode::Char('a'));
     type_text(&mut screen, &host, "NEW_KEY");
@@ -1234,7 +1127,7 @@ fn tab_keeps_the_new_key_panel_still_with_esc_on_its_right() {
 #[test]
 fn the_bottom_line_groups_the_selected_keys_actions_apart_from_the_rest() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     select(&mut screen, &host, "OPENAI_API_KEY");
     let shown: Vec<String> = render(&mut screen, 160, 30).iter().map(text).collect();
@@ -1267,7 +1160,7 @@ fn the_bottom_line_groups_the_selected_keys_actions_apart_from_the_rest() {
 #[test]
 fn a_value_that_cant_be_read_shows_so_and_the_others_still_show() {
     let home = tempfile::tempdir().unwrap();
-    let mut host = host(home.path(), true);
+    let mut host = host(home.path());
     let store = MemoryStore::with(&[
         ("OPENAI_API_KEY", VALUE),
         ("STRIPE_KEY", "rk_test_1234567890"),
@@ -1298,7 +1191,7 @@ fn a_value_that_cant_be_read_shows_so_and_the_others_still_show() {
 #[test]
 fn a_long_value_shortens_in_the_middle_and_keeps_its_row_whole() {
     let home = tempfile::tempdir().unwrap();
-    let mut host = host(home.path(), true);
+    let mut host = host(home.path());
     let long = format!("sk-ant-start-{}-theend", "x".repeat(150));
     host.keynook.store = Arc::new(MemoryStore::with(&[("OPENAI_API_KEY", long.as_str())]));
     let file = host.keynook.shared_keys();
@@ -1330,7 +1223,7 @@ fn a_long_value_shortens_in_the_middle_and_keeps_its_row_whole() {
 #[test]
 fn a_rename_starts_empty_and_waits_for_a_name() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     select(&mut screen, &host, "STRIPE_KEY");
     press(&mut screen, &host, KeyCode::Char('r'));
@@ -1360,7 +1253,7 @@ fn a_rename_starts_empty_and_waits_for_a_name() {
 #[test]
 fn the_page_bar_moves_with_the_arrows_and_esc_comes_back() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     for (key, page) in [
         (KeyCode::Right, Page::Profiles),
@@ -1390,7 +1283,7 @@ fn the_page_bar_moves_with_the_arrows_and_esc_comes_back() {
 #[test]
 fn question_mark_lists_every_key_in_a_panel() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     press(&mut screen, &host, KeyCode::Char('?'));
     assert_eq!(screen.mode, Mode::Help);
@@ -1412,7 +1305,7 @@ fn question_mark_lists_every_key_in_a_panel() {
 #[test]
 fn brackets_change_the_default_profile() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let project = host.project.clone().unwrap();
     for name in ["dev", "qa"] {
         host.keynook
@@ -1449,13 +1342,13 @@ fn brackets_change_the_default_profile() {
 #[test]
 fn settings_say_the_version_and_back_up_in_a_panel() {
     let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
+    let host = host(home.path());
     let mut screen = Screen::new(&host);
     press(&mut screen, &host, KeyCode::Char('s'));
     let shown = drawn(&mut screen);
     let version = format!("you have {}", env!("CARGO_PKG_VERSION"));
     assert!(shown.contains(&version), "{shown}");
-    for _ in 0..7 {
+    for _ in 0..4 {
         press(&mut screen, &host, KeyCode::Down);
     }
     press(&mut screen, &host, KeyCode::Enter);

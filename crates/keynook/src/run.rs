@@ -5,23 +5,16 @@ use std::process::{Command, ExitStatus, Stdio};
 
 use keynook_core::mask::Masker;
 use keynook_core::needs::{Need, Source};
-use keynook_core::{Access, KeyName, KeynookError, NeedState, SecretValue};
-use time::OffsetDateTime;
+use keynook_core::{KeyName, KeynookError, NeedState, SecretValue};
 
 use crate::context::{Context, key_name};
 use crate::terminal;
 use crate::{Failure, Outcome, hardening};
 
-/// The exit status for "no access": BSD's EX_NOPERM, so scripts and agents can tell it from
-/// the command's own failure.
-pub const NO_ACCESS: i32 = 77;
-
 /// Run a command with the keys the project here reads.
 ///
 /// The names come from the project's own files (.env.example, .env and the like), plus any
-/// added with keynook need. The first run asks you to approve, with Touch ID, Windows Hello
-/// or your device password; the approval lasts a while (keynook settings). Values the
-/// command prints show as <NAME>.
+/// added with keynook need. Values the command prints show as <NAME>.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct Run {
@@ -84,25 +77,9 @@ impl Run {
                 plan.add_command(state)
             ));
         }
-        let shown = self.command.join(" ");
-        match context
-            .keynook
-            .access(&plan, Some(&shown), OffsetDateTime::now_utc())
-        {
-            Access::Granted(_) => {}
-            Access::Denied => {
-                terminal::say("keynook: not approved; the command didn't run.");
-                return Err(Failure::Exit(NO_ACCESS));
-            }
-            Access::Unavailable(reason) => {
-                terminal::say(&format!("keynook: couldn't ask for approval: {reason}."));
-                terminal::say("Approve this project for a while in a terminal: keynook allow");
-                return Err(Failure::Exit(NO_ACCESS));
-            }
-        }
         let values = context.keynook.values(&plan)?;
         if self.no_mask {
-            // Unmasked output shows values: only a person at a terminal, after approving.
+            // Unmasked output shows values: only a person at a terminal.
             if !(terminal::stdin_is_terminal() && terminal::is_terminal(terminal::Stream::Out)) {
                 return Err(KeynookError::with_hint(
                     "--no-mask works only for a person at a terminal.",
@@ -110,7 +87,6 @@ impl Run {
                 )
                 .into());
             }
-            context.confirm_person("show values in this command's output")?;
         }
         let mask = !self.no_mask && context.keynook.settings().mask;
         let status = start(&self.command, &values, mask)?;

@@ -51,7 +51,7 @@ pub fn run(host: &dyn Host) -> std::io::Result<()> {
             if screen.shake > 0 {
                 screen.shake -= 1;
             } else {
-                // Refresh the approval's time left.
+                // Pick up changes made elsewhere, such as in another terminal.
                 screen.reload(host);
             }
             continue;

@@ -27,10 +27,6 @@ impl keynook_tui::Host for Host {
         self.project.clone()
     }
 
-    fn confirm_person(&self, what: &str) -> Result<(), KeynookError> {
-        self.context.confirm_person(what)
-    }
-
     fn copy(&self, value: &SecretValue, seconds: u64) -> Result<(), KeynookError> {
         clipboard::copy(&self.context.executable, value, seconds)
     }
@@ -43,7 +39,7 @@ impl keynook_tui::Host for Host {
         let applied = if on {
             crate::share::share(&self.context, name)?
         } else {
-            crate::share::unshare(&self.context, name)?
+            crate::share::unshare(&self.context, std::slice::from_ref(name))?
         };
         if let Some(problem) = applied.problems.first() {
             return Err(KeynookError::new(problem.clone()));

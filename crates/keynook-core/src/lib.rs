@@ -1,13 +1,12 @@
-//! Keynook's rules: keys in the system's secret store, projects found from the folder a
-//! command runs in, and approval before a project reads its keys. The system pieces sit
-//! behind traits, so the rules run in tests without touching the system.
+//! Keynook's rules: keys in the system's secret store and projects found from the folder a
+//! command runs in. The system pieces sit behind traits, so the rules run in tests without
+//! touching the system.
 
-pub mod approval;
 pub mod backup;
 pub mod dotenv;
 pub mod env_files;
 pub mod error;
-pub mod grants;
+pub mod export;
 pub mod key_name;
 pub mod keynook;
 pub mod legacy;
@@ -30,5 +29,5 @@ pub mod upgrade;
 
 pub use error::KeynookError;
 pub use key_name::{KeyName, KeyNameError};
-pub use keynook::{Access, Keynook, NeedState, Plan};
+pub use keynook::{Keynook, NeedState, Plan};
 pub use secret::{SecretValue, SecretValueError, ValueHint};

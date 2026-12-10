@@ -432,7 +432,6 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::approval::{Approval, FixedApprover};
     use crate::paths::KeynookEnvironment;
     use crate::project::{EnvName, Project};
     use crate::store::MemoryStore;
@@ -441,7 +440,6 @@ mod tests {
         Keynook {
             environment: KeynookEnvironment::new(|_| None, home.to_owned()),
             store: Arc::new(store),
-            approver: Arc::new(FixedApprover(Approval::Approved)),
             store_name: "test store",
         }
     }

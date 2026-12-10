@@ -1,9 +1,8 @@
 use std::collections::HashMap;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
-use keynook_core::approval::duration_text;
 use keynook_core::project::{EnvName, Project, ProjectId};
-use keynook_core::settings::{CLIPBOARD_CHOICES, GRANT_CHOICES, Settings, UNTIL_REVOKED};
+use keynook_core::settings::{CLIPBOARD_CHOICES, Settings};
 use keynook_core::{KeyName, Keynook, KeynookError, SecretValue, ValueHint};
 
 /// What the view needs from the program around it.
@@ -11,8 +10,6 @@ pub trait Host {
     fn keynook(&self) -> &Keynook;
     /// The project the view was opened in.
     fn project(&self) -> Option<Project>;
-    /// The system's approval prompt for something a person does, like showing a value.
-    fn confirm_person(&self, what: &str) -> Result<(), KeynookError>;
     fn copy(&self, value: &SecretValue, seconds: u64) -> Result<(), KeynookError>;
     /// A line to show when the view opens, such as a newer version being out.
     fn announcement(&self) -> Option<String> {
@@ -46,8 +43,7 @@ pub trait Host {
     fn uninstall(&self) -> Result<(), KeynookError> {
         Err(KeynookError::new("Run keynook uninstall in a terminal."))
     }
-    /// Saves every key in a file locked with `passphrase`, after the person approves, and
-    /// says where it went.
+    /// Saves every key in a file locked with `passphrase`, and says where it went.
     fn backup(&self, passphrase: &SecretValue) -> Result<String, KeynookError> {
         let _ = passphrase;
         Err(KeynookError::new("Run keynook backup in a terminal."))
@@ -251,8 +247,6 @@ pub struct Screen {
     pub settings: Settings,
     /// The selected row on the Settings page.
     pub setting: usize,
-    /// The person confirmed once; showing and copying don't ask again in this view.
-    unlocked: bool,
     pub quit: bool,
     /// What setting up coding agents from the welcome said, once done.
     pub agents_set_up: Option<String>,
@@ -268,9 +262,8 @@ pub struct Screen {
     pub page: Page,
 }
 
-/// Approval, its length, masking, the clipboard, shells in this project, asking before .env
-/// files are read, updates, a backup, uninstall.
-pub const SETTINGS_ROWS: usize = 9;
+/// Masking, the clipboard, shells in this project, updates, a backup, uninstall.
+pub const SETTINGS_ROWS: usize = 6;
 /// The welcome's choices: add a key, set up coding agents, go to the keys.
 pub const WELCOME_ROWS: usize = 3;
 
@@ -289,7 +282,6 @@ impl Screen {
             message: None,
             settings: host.keynook().settings(),
             setting: 0,
-            unlocked: false,
             quit: false,
             agents_set_up: None,
             store_name: host.keynook().store_name,
@@ -912,15 +904,9 @@ impl Screen {
             .switch_environment(&place.project, &place.profile)
         {
             Ok(()) => {
-                self.say(if profile.is_protected() {
-                    format!(
-                        "{profile} is {project}'s default now; its keys go out only after you approve, each time"
-                    )
-                } else {
-                    format!(
-                        "{profile} is {project}'s default now: plain keynook run and its shells get it"
-                    )
-                });
+                self.say(format!(
+                    "{profile} is {project}'s default now: plain keynook run and its shells get it"
+                ));
                 self.reload(host);
             }
             Err(error) => self.fail(error),
@@ -953,22 +939,6 @@ impl Screen {
         Place {
             project: place.project.clone(),
             profile: profiles[next].clone(),
-        }
-    }
-
-    fn unlock(&mut self, host: &dyn Host) -> bool {
-        if self.unlocked {
-            return true;
-        }
-        match host.confirm_person("show and copy values in Keynook") {
-            Ok(()) => {
-                self.unlocked = true;
-                true
-            }
-            Err(error) => {
-                self.fail(error);
-                false
-            }
         }
     }
 
@@ -1006,7 +976,7 @@ impl Screen {
                 .rows
                 .iter()
                 .any(|row| matches!(row, Row::ProfileKey { .. }));
-        if self.revealed.take().is_some() || nothing || !self.unlock(host) {
+        if self.revealed.take().is_some() || nothing {
             return;
         }
         self.revealed = Some(self.read_values(host));
@@ -1054,11 +1024,10 @@ impl Screen {
 
     fn copy(&mut self, host: &dyn Host) {
         let in_environment = self.selected_profile_value().is_some();
-        if (!in_environment
+        if !in_environment
             && self
                 .selected_key()
-                .is_none_or(|n| !self.hints.contains_key(n)))
-            || !self.unlock(host)
+                .is_none_or(|n| !self.hints.contains_key(n))
         {
             return;
         }
@@ -1387,59 +1356,20 @@ impl Screen {
             KeyCode::Enter | KeyCode::Char(' ') => {
                 let mut settings = self.settings.clone();
                 match selected {
-                    0 => {
-                        if settings.approval
-                            && let Err(error) = host.confirm_person("turn approval off")
-                        {
-                            self.fail(error);
-                            return;
-                        }
-                        settings.approval = !settings.approval;
-                    }
+                    0 => settings.mask = !settings.mask,
                     1 => {
-                        let minutes = cycle(&GRANT_CHOICES, settings.grant_minutes, false);
-                        if minutes == UNTIL_REVOKED
-                            && let Err(error) =
-                                host.confirm_person("keep each approval until you revoke it")
-                        {
-                            self.fail(error);
-                            return;
-                        }
-                        settings.grant_minutes = minutes;
-                    }
-                    2 => {
-                        if settings.mask
-                            && let Err(error) = host.confirm_person("show values in command output")
-                        {
-                            self.fail(error);
-                            return;
-                        }
-                        settings.mask = !settings.mask;
-                    }
-                    3 => {
                         settings.clipboard_seconds =
                             cycle(&CLIPBOARD_CHOICES, settings.clipboard_seconds, false)
                     }
-                    4 => return self.toggle_shell(host),
-                    5 => {
-                        if settings.file_approval
-                            && let Err(error) = host.confirm_person(
-                                "let programs read served .env files without asking",
-                            )
-                        {
-                            self.fail(error);
-                            return;
-                        }
-                        settings.file_approval = !settings.file_approval;
-                    }
-                    6 => {
+                    2 => return self.toggle_shell(host),
+                    3 => {
                         match host.check_updates() {
                             Ok(text) => self.say(text),
                             Err(error) => self.fail(error),
                         }
                         return;
                     }
-                    7 => {
+                    4 => {
                         self.mode = Mode::Prompt {
                             prompt: Prompt::Backup { first: None },
                             text: String::new(),
@@ -1460,20 +1390,13 @@ impl Screen {
         }
     }
 
-    /// Turns loading the project's keys in its shells on or off; on asks the person first.
+    /// Turns loading the project's keys in its shells on or off.
     fn toggle_shell(&mut self, host: &dyn Host) {
         let Some(project) = self.project.clone() else {
             self.say("Open Keynook in a project to load its keys in its shells");
             return;
         };
         let on = !self.shell;
-        if on
-            && let Err(error) =
-                host.confirm_person(&format!("load {}'s keys in its shells", project.name()))
-        {
-            self.fail(error);
-            return;
-        }
         match host.keynook().set_shell(&project, on) {
             Ok(()) => {
                 host.shells_changed();
@@ -1496,24 +1419,12 @@ impl Screen {
             None => "open in a project".to_owned(),
         };
         [
-            (
-                "Ask before a project reads its keys",
-                on(self.settings.approval),
-            ),
-            (
-                "One approval lasts",
-                duration_text(self.settings.grant_minutes),
-            ),
             ("Hide values in command output", on(self.settings.mask)),
             (
                 "Clear the clipboard after",
                 format!("{} seconds", self.settings.clipboard_seconds),
             ),
             ("Shells in this project load its keys", shell),
-            (
-                "Ask before .env files are read",
-                on(self.settings.file_approval),
-            ),
             (
                 "Check for a newer version",
                 format!("you have {}", env!("CARGO_PKG_VERSION")),

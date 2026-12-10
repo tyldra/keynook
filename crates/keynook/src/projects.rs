@@ -1,18 +1,14 @@
-//! The project here: what it reads, which keys fill it, and approval for it.
+//! The project here: what it reads and which keys fill it.
 
+use keynook_core::KeynookError;
 use keynook_core::needs::Source;
-use keynook_core::settings::UNTIL_REVOKED;
-use keynook_core::{Access, KeynookError};
 use serde::Serialize;
-use time::OffsetDateTime;
 
+use crate::Outcome;
 use crate::context::{Context, key_name};
-use crate::run::NO_ACCESS;
 use crate::terminal::{self, Style};
-use crate::{Failure, Outcome};
 
-/// Show the project here: the names it reads, the key that fills each, and whether it may
-/// read them now.
+/// Show the project here: the names it reads and the key that fills each.
 #[derive(clap::Args, Debug)]
 pub struct Status {
     /// As JSON, for scripts and agents. Never holds a value.
@@ -29,8 +25,6 @@ struct StatusJson {
     version: &'static str,
     project: String,
     root: String,
-    approval: bool,
-    granted_until: Option<String>,
     /// The profile these needs are for: the one asked for, or else the default.
     #[serde(rename = "profile")]
     environment: Option<String>,
@@ -70,19 +64,12 @@ impl Status {
         let project = context.project_here()?;
         let wanted = crate::context::env_name(self.profile.as_ref())?;
         let plan = context.keynook.plan_in(&project, wanted.as_ref())?;
-        let settings = context.keynook.settings();
-        let until = context
-            .keynook
-            .grants()
-            .active(&project.id, OffsetDateTime::now_utc());
         if self.json {
             let json = StatusJson {
                 version: env!("CARGO_PKG_VERSION"),
                 default_profile: plan.entry.current_environment().map(|e| e.to_string()),
                 project: project.name(),
                 root: project.root.display().to_string(),
-                approval: settings.approval,
-                granted_until: until.map(keynook_core::updates::rfc3339),
                 environment: plan.environment.as_ref().map(ToString::to_string),
                 environments: plan
                     .entry
@@ -117,20 +104,6 @@ impl Status {
             terminal::out(&project.name(), Style::Bold),
             terminal::out(&context.display(&project.root), Style::Dim)
         );
-        let access = if !settings.approval {
-            "approval off".to_owned()
-        } else if let Some(until) = until {
-            let now = OffsetDateTime::now_utc();
-            if keynook_core::approval::is_until_revoked(until, now) {
-                "approved until you revoke it".to_owned()
-            } else {
-                let minutes = ((until - now).whole_seconds() + 59) / 60;
-                format!("approved for {minutes} more min")
-            }
-        } else {
-            "asks before the next run".to_owned()
-        };
-        println!("{}", terminal::out(&access, Style::Dim));
         if let Some(environment) = &plan.environment {
             let others: Vec<String> = plan
                 .entry
@@ -139,11 +112,6 @@ impl Status {
                 .filter(|e| *e != environment)
                 .map(ToString::to_string)
                 .collect();
-            let protected = if environment.is_protected() {
-                ", asks every time"
-            } else {
-                ""
-            };
             let default = plan.entry.current_environment();
             let rest = match default {
                 Some(default) if default != *environment => format!("  (the default is {default})"),
@@ -152,10 +120,7 @@ impl Status {
             };
             println!(
                 "{}",
-                terminal::out(
-                    &format!("profile {environment}{protected}{rest}"),
-                    Style::Dim
-                )
+                terminal::out(&format!("profile {environment}{rest}"), Style::Dim)
             );
         }
         if plan.entry.shell {
@@ -312,80 +277,6 @@ impl Use {
     }
 }
 
-/// Approve the project here for a while, so commands run without asking. Useful before
-/// handing work to an agent.
-#[derive(clap::Args, Debug)]
-pub struct Allow {
-    /// How long: 30m, 2h, 1h30m, or never to keep it until you revoke it. The default is
-    /// the length in settings.
-    #[arg(long = "for", value_name = "DURATION", value_parser = parse_duration)]
-    duration: Option<u32>,
-}
-
-impl Allow {
-    pub fn run(&self) -> Outcome {
-        let context = Context::current();
-        let project = context.project_here()?;
-        let plan = context.keynook.plan(&project)?;
-        let minutes = self
-            .duration
-            .unwrap_or_else(|| context.keynook.settings().grant_minutes);
-        match context
-            .keynook
-            .allow(&plan, minutes, OffsetDateTime::now_utc())
-        {
-            Access::Granted(None) => {
-                terminal::say(
-                    "Approval is off, so commands here never ask. Turn it on: keynook settings approval on",
-                );
-                Ok(())
-            }
-            Access::Granted(Some(_)) => {
-                terminal::say(&format!(
-                    "{} may read its keys {}.",
-                    project.name(),
-                    keynook_core::approval::lasting(minutes)
-                ));
-                Ok(())
-            }
-            Access::Denied => {
-                terminal::say("Not approved.");
-                Err(Failure::Exit(NO_ACCESS))
-            }
-            Access::Unavailable(reason) => {
-                Err(KeynookError::new(format!("Couldn't ask for approval: {reason}.")).into())
-            }
-        }
-    }
-}
-
-/// End the approval for the project here, or for every project.
-#[derive(clap::Args, Debug)]
-pub struct Revoke {
-    /// Every project.
-    #[arg(long)]
-    all: bool,
-}
-
-impl Revoke {
-    pub fn run(&self) -> Outcome {
-        let context = Context::current();
-        let now = OffsetDateTime::now_utc();
-        let ended = if self.all {
-            context.keynook.grants().revoke(None, now)?
-        } else {
-            let project = context.project_here()?;
-            context.keynook.grants().revoke(Some(&project.id), now)?
-        };
-        terminal::say(match ended {
-            0 => "Nothing was approved.",
-            1 => "Ended the approval; the next run asks again.",
-            _ => "Ended every approval; each project asks again.",
-        });
-        Ok(())
-    }
-}
-
 /// Load the project here's keys in your shells while you're inside its folder.
 ///
 /// on: a shell that enters the project gets its keys, from its default profile, and
@@ -417,9 +308,6 @@ impl ShellCommand {
             return Ok(());
         };
         let on = state == "on";
-        if on && !entry.shell {
-            context.confirm_person(&format!("load {}'s keys in its shells", project.name()))?;
-        }
         context.keynook.set_shell(&project, on)?;
         let applied = crate::share::sync_blocks(&context);
         if on {
@@ -434,55 +322,5 @@ impl ShellCommand {
             ));
         }
         crate::share::report(&applied)
-    }
-}
-
-/// "30m", "2h", "1h30m" or a plain number of minutes.
-pub fn parse_duration(text: &str) -> Result<u32, String> {
-    let bad = || format!("{text} isn't a length like 30m, 2h, 1h30m or never");
-    if matches!(text, "never" | "forever") {
-        return Ok(UNTIL_REVOKED);
-    }
-    if let Ok(minutes) = text.parse::<u32>() {
-        return (1..=1440)
-            .contains(&minutes)
-            .then_some(minutes)
-            .ok_or_else(bad);
-    }
-    let mut total = 0u32;
-    let mut number = String::new();
-    for character in text.chars() {
-        if character.is_ascii_digit() {
-            number.push(character);
-            continue;
-        }
-        let value: u32 = number.parse().map_err(|_| bad())?;
-        number.clear();
-        total += match character {
-            'h' => value * 60,
-            'm' => value,
-            _ => return Err(bad()),
-        };
-    }
-    if !number.is_empty() || total == 0 || total > 1440 {
-        return Err(bad());
-    }
-    Ok(total)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn durations() {
-        assert_eq!(parse_duration("30m"), Ok(30));
-        assert_eq!(parse_duration("2h"), Ok(120));
-        assert_eq!(parse_duration("1h30m"), Ok(90));
-        assert_eq!(parse_duration("45"), Ok(45));
-        assert_eq!(parse_duration("never"), Ok(UNTIL_REVOKED));
-        assert!(parse_duration("2d").is_err());
-        assert!(parse_duration("0").is_err());
-        assert!(parse_duration("25h").is_err());
     }
 }

@@ -1,6 +1,6 @@
 //! `keynook __serve`: the background server behind `keynook env-file on`. It keeps a named
 //! pipe at each file of every project in the list (see `keynook_core::env_files`) and answers
-//! each read with that file's values, after approval as `keynook run` asks it.
+//! each read with that file's values.
 //!
 //! Each pipe has a thread that sleeps in `open` until a program reads it, so an idle server
 //! costs nothing. The main thread rereads the list when it changes and puts back a pipe
@@ -37,21 +37,19 @@ mod unix {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::OpenOptionsExt;
     use std::path::{Path, PathBuf};
+    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::{Arc, Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
-    use keynook_core::Access;
     use keynook_core::env_files;
     use keynook_core::project::{EnvName, Project};
-    use time::OffsetDateTime;
 
     use crate::Outcome;
     use crate::context::Context;
     use crate::terminal;
 
     /// How long one answer is reused. A tool that starts reads its files several times within
-    /// a moment; that costs one lookup and at most one approval.
+    /// a moment; that costs one lookup.
     const BURST: Duration = Duration::from_secs(2);
     /// How often the server looks for a changed list or a removed pipe.
     const TICK: Duration = Duration::from_millis(500);
@@ -196,10 +194,6 @@ mod unix {
     /// Answers each program that reads the pipe, until stopped.
     fn answer(path: &Path, source: &Source, stopped: &AtomicBool) {
         let context = Context::current();
-        let label = path
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-            .unwrap_or_default();
         while !stopped.load(Ordering::SeqCst) {
             // Blocks until a program opens the file to read it.
             let pipe = match std::fs::OpenOptions::new().write(true).open(path) {
@@ -210,7 +204,7 @@ mod unix {
             if stopped.load(Ordering::SeqCst) {
                 return;
             }
-            let text = values(&context, source, &label);
+            let text = values(&context, source);
             let served = Instant::now();
             write(pipe, &text);
             // Within the burst a reader gets the same answer without another lookup. The pause
@@ -233,46 +227,14 @@ mod unix {
         }
     }
 
-    /// What a file holds when reading it wasn't approved: a comment, which every .env reader
-    /// skips, saying why it's empty.
-    const NOT_APPROVED: &str = "# Keynook left this file empty: reading it wasn't approved.\n";
-    const NO_PROMPT: &str = "# Keynook couldn't ask for approval here. Approve this project with: keynook allow --for 1h\n";
-
-    /// After a no, reads within this long get the same no without asking again, so a tool that
-    /// rereads, or restarts, doesn't bring the question back at once.
-    const REFUSED_FOR: Duration = Duration::from_secs(10);
-
-    /// One question at a time: a tool reading .env and .env.development together gets one
-    /// prompt, and the second read finds the grant the first one made. Also holds when each
-    /// project was last refused.
-    static ASKING: Mutex<Vec<(PathBuf, Instant)>> = Mutex::new(Vec::new());
-
-    /// The file's text, after approval; a comment saying why when it isn't approved.
-    fn values(context: &Context, source: &Source, label: &str) -> String {
+    /// The file's text.
+    fn values(context: &Context, source: &Source) -> String {
         let Ok(plan) = context
             .keynook
             .env_file_plan(&source.project, source.profile.as_ref())
         else {
             return String::new();
         };
-        {
-            let mut refused = ASKING.lock().unwrap_or_else(PoisonError::into_inner);
-            refused.retain(|(_, at)| at.elapsed() < REFUSED_FOR);
-            if refused.iter().any(|(root, _)| *root == source.project.root) {
-                return NOT_APPROVED.into();
-            }
-            match context
-                .keynook
-                .access_file(&plan, label, OffsetDateTime::now_utc())
-            {
-                Access::Granted(_) => {}
-                Access::Denied => {
-                    refused.push((source.project.root.clone(), Instant::now()));
-                    return NOT_APPROVED.into();
-                }
-                Access::Unavailable(_) => return NO_PROMPT.into(),
-            }
-        }
         context
             .keynook
             .values(&plan)

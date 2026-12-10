@@ -1,14 +1,9 @@
-//! The one owner of Keynook's rules: keys in the store, projects and what they need, and
-//! whether a project may read its keys now.
+//! The one owner of Keynook's rules: keys in the store, and projects and what they need.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use time::OffsetDateTime;
-
-use crate::approval::{Approval, Approver, Request};
 use crate::error::{KeynookError, Result};
-use crate::grants::Grants;
 use crate::needs::{self, Need, Source};
 use crate::paths::KeynookEnvironment;
 use crate::private_files::write_private;
@@ -21,7 +16,6 @@ use crate::{KeyName, SecretValue};
 pub struct Keynook {
     pub environment: KeynookEnvironment,
     pub store: Arc<dyn SecretStore>,
-    pub approver: Arc<dyn Approver>,
     /// What the store is called here: "Keychain", "Secret Service", "Credential Manager".
     pub store_name: &'static str,
 }
@@ -78,23 +72,9 @@ impl Plan {
     }
 }
 
-/// Whether a project may read its keys now.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Access {
-    /// Yes: until this time, or with approval turned off, without a time.
-    Granted(Option<OffsetDateTime>),
-    Denied,
-    /// No one could be asked; the text says why.
-    Unavailable(String),
-}
-
 impl Keynook {
     pub fn projects(&self) -> ProjectBook {
         ProjectBook::new(&self.environment.config_directory)
-    }
-
-    pub fn grants(&self) -> Grants {
-        Grants::new(&self.environment.config_directory)
     }
 
     pub fn settings_file(&self) -> SettingsFile {
@@ -576,103 +556,6 @@ impl Keynook {
         crate::shells::write(&self.environment, &roots)
     }
 
-    /// Asks, when needed, whether `plan`'s project may read its keys, and records a yes as a
-    /// grant. `command` is shown in the prompt.
-    /// A protected profile (prod) asks every time, even with approval off, and keeps
-    /// no grant.
-    pub fn access(&self, plan: &Plan, command: Option<&str>, now: OffsetDateTime) -> Access {
-        let asking = self.settings().approval;
-        self.access_when(plan, command, now, asking)
-    }
-
-    /// Like `access`, for a program reading a served .env file named `file`: it asks with
-    /// approval off too, unless file approval is off as well.
-    pub fn access_file(&self, plan: &Plan, file: &str, now: OffsetDateTime) -> Access {
-        let settings = self.settings();
-        self.access_when(
-            plan,
-            Some(file),
-            now,
-            settings.approval || settings.file_approval,
-        )
-    }
-
-    fn access_when(
-        &self,
-        plan: &Plan,
-        command: Option<&str>,
-        now: OffsetDateTime,
-        asking: bool,
-    ) -> Access {
-        if plan.environment.as_ref().is_some_and(EnvName::is_protected) {
-            let keys = plan.filled().count();
-            if keys == 0 {
-                return Access::Granted(None);
-            }
-            let request = Request {
-                project: plan_label(plan),
-                command: command.map(str::to_owned),
-                keys,
-                minutes: 0,
-            };
-            return match self.approver.approve(&request) {
-                Approval::Approved => Access::Granted(None),
-                Approval::Denied => Access::Denied,
-                Approval::Unavailable(reason) => Access::Unavailable(reason),
-            };
-        }
-        if !asking {
-            return Access::Granted(None);
-        }
-        let settings = self.settings();
-        let grants = self.grants();
-        if let Some(until) = grants.active(&plan.project.id, now) {
-            return Access::Granted(Some(until));
-        }
-        let keys = plan.filled().count();
-        if keys == 0 {
-            return Access::Granted(None);
-        }
-        self.ask(plan, command, keys, settings.grant_minutes, now)
-    }
-
-    /// Asks for a grant of `minutes` now, whatever grant there is. With approval off it
-    /// still grants, for the served .env files that ask.
-    pub fn allow(&self, plan: &Plan, minutes: u32, now: OffsetDateTime) -> Access {
-        let settings = self.settings();
-        if !settings.approval && !settings.file_approval {
-            return Access::Granted(None);
-        }
-        let keys = plan.filled().count().max(1);
-        self.ask(plan, None, keys, minutes, now)
-    }
-
-    fn ask(
-        &self,
-        plan: &Plan,
-        command: Option<&str>,
-        keys: usize,
-        minutes: u32,
-        now: OffsetDateTime,
-    ) -> Access {
-        let request = Request {
-            project: plan_label(plan),
-            command: command.map(str::to_owned),
-            keys,
-            minutes,
-        };
-        match self.approver.approve(&request) {
-            Approval::Approved => {
-                let until = crate::approval::grant_end(now, minutes);
-                // A grant that couldn't be saved still lets this command run; the next one asks again.
-                let _ = self.grants().grant(&plan.project.id, until, now);
-                Access::Granted(Some(until))
-            }
-            Approval::Denied => Access::Denied,
-            Approval::Unavailable(reason) => Access::Unavailable(reason),
-        }
-    }
-
     /// The values for `plan`'s filled needs, under the names the program reads: from its
     /// profile where that holds the name, else from your own keys.
     pub fn values(&self, plan: &Plan) -> Result<Vec<(KeyName, SecretValue)>> {
@@ -775,14 +658,6 @@ fn names_under(listed: &[String], scope: &str) -> BTreeSet<KeyName> {
         .collect()
 }
 
-/// "shop", or "shop (prod)" with a profile, for prompts.
-fn plan_label(plan: &Plan) -> String {
-    match &plan.environment {
-        Some(environment) => format!("{} ({environment})", plan.project.name()),
-        None => plan.project.name(),
-    }
-}
-
 fn no_environment(project: &Project, environment: &EnvName) -> KeynookError {
     KeynookError::with_hint(
         format!("{} has no {environment} profile.", project.name()),
@@ -800,238 +675,18 @@ fn missing(name: &KeyName, store: &str) -> KeynookError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::approval::FixedApprover;
     use crate::store::MemoryStore;
-    use time::Duration;
 
-    /// A Keynook with approval turned on, as the tests of asking need.
-    fn keynook(home: &std::path::Path, store: MemoryStore, approval: Approval) -> Keynook {
-        let keynook = Keynook {
+    fn keynook(home: &std::path::Path, store: MemoryStore) -> Keynook {
+        Keynook {
             environment: KeynookEnvironment::new(|_| None, home.to_owned()),
             store: Arc::new(store),
-            approver: Arc::new(FixedApprover(approval)),
             store_name: "test store",
-        };
-        let mut settings = keynook.settings();
-        settings.approval = true;
-        keynook.settings_file().save(&settings).unwrap();
-        keynook
-    }
-
-    #[test]
-    fn approval_starts_off() {
-        let home = tempfile::tempdir().unwrap();
-        let keynook = Keynook {
-            environment: KeynookEnvironment::new(|_| None, home.path().to_owned()),
-            store: Arc::new(MemoryStore::default()),
-            approver: Arc::new(FixedApprover(Approval::Denied)),
-            store_name: "test store",
-        };
-        assert!(!keynook.settings().approval);
+        }
     }
 
     fn name(raw: &str) -> KeyName {
         KeyName::new(raw).unwrap()
-    }
-
-    fn now() -> OffsetDateTime {
-        OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap()
-    }
-
-    /// Says yes, counting each time it's asked.
-    struct Counting(std::sync::atomic::AtomicUsize);
-
-    impl Approver for Counting {
-        fn approve(&self, _: &Request) -> Approval {
-            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            Approval::Approved
-        }
-    }
-
-    #[test]
-    fn with_file_approval_a_served_file_asks_once_even_with_approval_off() {
-        let home = tempfile::tempdir().unwrap();
-        let root = home.path().join("app");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(
-            root.join(".env.example"),
-            "OPENAI_API_KEY=
-",
-        )
-        .unwrap();
-        let counting = Arc::new(Counting(Default::default()));
-        let k = Keynook {
-            environment: KeynookEnvironment::new(|_| None, home.path().to_owned()),
-            store: Arc::new(MemoryStore::with(&[("OPENAI_API_KEY", "sk-1234567890")])),
-            approver: counting.clone(),
-            store_name: "test store",
-        };
-        assert!(!k.settings().approval && !k.settings().file_approval);
-        let asked = || counting.0.load(std::sync::atomic::Ordering::SeqCst);
-        let plan = k.plan(&Project::find(&root)).unwrap();
-        assert_eq!(k.access_file(&plan, ".env", now()), Access::Granted(None));
-        assert_eq!(asked(), 0, "by default a served file reads without asking");
-        let mut settings = k.settings();
-        settings.file_approval = true;
-        k.settings_file().save(&settings).unwrap();
-        assert_eq!(k.access(&plan, None, now()), Access::Granted(None));
-        assert_eq!(asked(), 0, "keynook run doesn't ask with approval off");
-        let Access::Granted(Some(until)) = k.access_file(&plan, ".env", now()) else {
-            panic!("approved, with a grant")
-        };
-        assert_eq!(asked(), 1, "the first read of a served file asks");
-        assert_eq!(
-            k.access_file(&plan, ".env.development", now()),
-            Access::Granted(Some(until))
-        );
-        assert_eq!(asked(), 1, "the grant answers the next read");
-        assert_eq!(
-            k.access_file(&plan, ".env", until),
-            Access::Granted(Some(until + Duration::minutes(15)))
-        );
-        assert_eq!(asked(), 2, "and asks again once it ends");
-
-        settings.file_approval = false;
-        k.settings_file().save(&settings).unwrap();
-        k.grants().revoke(None, now()).unwrap();
-        assert_eq!(k.access_file(&plan, ".env", now()), Access::Granted(None));
-        assert_eq!(asked(), 2, "file approval off: no question");
-    }
-
-    #[test]
-    fn allow_grants_for_served_files_that_ask_with_approval_off() {
-        let home = tempfile::tempdir().unwrap();
-        let root = home.path().join("app");
-        std::fs::create_dir_all(&root).unwrap();
-        let k = Keynook {
-            environment: KeynookEnvironment::new(|_| None, home.path().to_owned()),
-            store: Arc::new(MemoryStore::default()),
-            approver: Arc::new(FixedApprover(Approval::Approved)),
-            store_name: "test store",
-        };
-        let mut settings = k.settings();
-        settings.file_approval = true;
-        k.settings_file().save(&settings).unwrap();
-        let project = Project::find(&root);
-        let plan = k.plan(&project).unwrap();
-        assert!(matches!(
-            k.allow(&plan, 60, now()),
-            Access::Granted(Some(_))
-        ));
-        assert!(k.grants().active(&project.id, now()).is_some());
-    }
-
-    #[test]
-    fn a_project_gets_its_keys_only_after_approval() {
-        let home = tempfile::tempdir().unwrap();
-        let root = home.path().join("app");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(
-            root.join(".env.example"),
-            "OPENAI_API_KEY=\nGH_TOKEN=\nPORT=\n",
-        )
-        .unwrap();
-        let k = keynook(
-            home.path(),
-            MemoryStore::with(&[("OPENAI_API_KEY", "sk-1234567890"), ("OTHER", "x")]),
-            Approval::Approved,
-        );
-        let plan = k.plan(&Project::find(&root)).unwrap();
-        assert_eq!(
-            plan.filled().map(|n| n.name.as_str()).collect::<Vec<_>>(),
-            vec!["OPENAI_API_KEY"]
-        );
-        assert_eq!(
-            plan.missing()
-                .map(|n| n.need.name.as_str())
-                .collect::<Vec<_>>(),
-            vec!["GH_TOKEN"]
-        );
-        let Access::Granted(Some(until)) = k.access(&plan, Some("npm start"), now()) else {
-            panic!("approved")
-        };
-        assert_eq!(until, now() + Duration::minutes(15));
-        let values = k.values(&plan).unwrap();
-        assert_eq!(values.len(), 1, "only what the project needs, never OTHER");
-
-        // The grant answers the next command without asking.
-        let refusing = Keynook {
-            approver: Arc::new(FixedApprover(Approval::Denied)),
-            ..k
-        };
-        assert_eq!(
-            refusing.access(&plan, None, now()),
-            Access::Granted(Some(until))
-        );
-        assert_eq!(refusing.access(&plan, None, until), Access::Denied);
-    }
-
-    #[test]
-    fn an_approval_until_revoked_answers_until_revoked() {
-        let home = tempfile::tempdir().unwrap();
-        let root = home.path().join("app");
-        std::fs::create_dir_all(&root).unwrap();
-        std::fs::write(root.join(".env.example"), "A_KEY=\n").unwrap();
-        let k = keynook(
-            home.path(),
-            MemoryStore::with(&[("A_KEY", "value-12345")]),
-            Approval::Approved,
-        );
-        let mut settings = k.settings();
-        settings.grant_minutes = crate::settings::UNTIL_REVOKED;
-        k.settings_file().save(&settings).unwrap();
-        let plan = k.plan(&Project::find(&root)).unwrap();
-        assert!(matches!(
-            k.access(&plan, None, now()),
-            Access::Granted(Some(_))
-        ));
-        let refusing = Keynook {
-            approver: Arc::new(FixedApprover(Approval::Denied)),
-            ..k
-        };
-        let years_later = now() + Duration::days(10 * 365);
-        assert!(
-            matches!(
-                refusing.access(&plan, None, years_later),
-                Access::Granted(Some(_))
-            ),
-            "years later it still doesn't ask"
-        );
-        refusing.grants().revoke(None, years_later).unwrap();
-        assert_eq!(refusing.access(&plan, None, years_later), Access::Denied);
-    }
-
-    #[test]
-    fn approval_off_never_asks() {
-        let home = tempfile::tempdir().unwrap();
-        let k = keynook(
-            home.path(),
-            MemoryStore::with(&[("A_KEY", "value-12345")]),
-            Approval::Unavailable("no".into()),
-        );
-        let mut settings = k.settings();
-        settings.approval = false;
-        k.settings_file().save(&settings).unwrap();
-        std::fs::write(home.path().join(".env.example"), "A_KEY=\n").unwrap();
-        let plan = k.plan(&Project::find(home.path())).unwrap();
-        assert_eq!(k.access(&plan, None, now()), Access::Granted(None));
-    }
-
-    #[test]
-    fn nobody_to_ask_means_no_keys() {
-        let home = tempfile::tempdir().unwrap();
-        std::fs::write(home.path().join(".env.example"), "A_KEY=\n").unwrap();
-        let k = keynook(
-            home.path(),
-            MemoryStore::with(&[("A_KEY", "value-12345")]),
-            Approval::Unavailable("no screen".into()),
-        );
-        let plan = k.plan(&Project::find(home.path())).unwrap();
-        assert_eq!(
-            k.access(&plan, None, now()),
-            Access::Unavailable("no screen".into())
-        );
-        assert!(k.grants().active(&plan.project.id, now()).is_none());
     }
 
     #[test]
@@ -1041,7 +696,6 @@ mod tests {
         let k = keynook(
             home.path(),
             MemoryStore::with(&[("OPENAI_WORK", "sk-work-123456")]),
-            Approval::Approved,
         );
         let project = Project::find(home.path());
         k.bind(&project, &name("OPENAI_API_KEY"), &name("OPENAI_WORK"))
@@ -1078,7 +732,6 @@ mod tests {
         let k = keynook(
             home.path(),
             MemoryStore::with(&[("OPENAI_API_KEY", "sk-own-123456")]),
-            Approval::Approved,
         );
         let project = Project::find(&root);
         let list = || {
@@ -1134,7 +787,7 @@ mod tests {
             "REDIS_URL=\nPORT=\nOPENAI_API_KEY=\n",
         )
         .unwrap();
-        let k = keynook(home.path(), MemoryStore::default(), Approval::Approved);
+        let k = keynook(home.path(), MemoryStore::default());
         let project = Project::find(&root);
         k.add_to_environment(
             &project,
@@ -1183,7 +836,6 @@ mod tests {
                 ("OPENAI_API_KEY", "sk-own-123456"),
                 ("DATABASE_URL", "own-db"),
             ]),
-            Approval::Approved,
         );
         let project = Project::find(&root);
         let url = name("DATABASE_URL");
@@ -1263,7 +915,7 @@ mod tests {
         let (a, b) = (home.path().join("a"), home.path().join("b"));
         std::fs::create_dir_all(&a).unwrap();
         std::fs::create_dir_all(&b).unwrap();
-        let k = keynook(home.path(), MemoryStore::default(), Approval::Approved);
+        let k = keynook(home.path(), MemoryStore::default());
         let (a, b) = (Project::find(&a), Project::find(&b));
         let url = name("DATABASE_URL");
         k.add_to_environment(&a, &env("prod"), &url, &secret("postgres://a"), false)
@@ -1287,54 +939,11 @@ mod tests {
     }
 
     #[test]
-    fn prod_asks_every_time_even_with_approval_off() {
-        let home = tempfile::tempdir().unwrap();
-        let root = home.path().join("shop");
-        std::fs::create_dir_all(&root).unwrap();
-        let k = keynook(home.path(), MemoryStore::default(), Approval::Approved);
-        let mut settings = k.settings();
-        settings.approval = false;
-        k.settings_file().save(&settings).unwrap();
-        let project = Project::find(&root);
-        k.add_to_environment(
-            &project,
-            &env("prod"),
-            &name("DATABASE_URL"),
-            &secret("postgres://prod"),
-            false,
-        )
-        .unwrap();
-        let plan = k.plan_in(&project, Some(&env("prod"))).unwrap();
-        assert_eq!(
-            k.access(&plan, Some("npm start"), now()),
-            Access::Granted(None)
-        );
-        assert!(
-            k.grants().active(&project.id, now()).is_none(),
-            "a yes for prod is kept for nothing"
-        );
-        let refusing = Keynook {
-            approver: Arc::new(FixedApprover(Approval::Denied)),
-            ..k
-        };
-        assert_eq!(refusing.access(&plan, None, now()), Access::Denied);
-        let headless = Keynook {
-            approver: Arc::new(FixedApprover(Approval::Unavailable("no screen".into()))),
-            ..refusing
-        };
-        assert_eq!(
-            headless.access(&plan, None, now()),
-            Access::Unavailable("no screen".into()),
-            "with nobody to ask, prod's keys stay in"
-        );
-    }
-
-    #[test]
     fn the_shell_list_names_projects_that_load_their_keys_and_changes_stamp() {
         let home = tempfile::tempdir().unwrap();
         let root = home.path().join("shop");
         std::fs::create_dir_all(&root).unwrap();
-        let k = keynook(home.path(), MemoryStore::default(), Approval::Approved);
+        let k = keynook(home.path(), MemoryStore::default());
         let project = Project::find(&root);
         k.set_shell(&project, true).unwrap();
         let (first, found) = crate::shells::find(&k.environment, &root.join("src")).unwrap();
@@ -1350,11 +959,7 @@ mod tests {
     #[test]
     fn adding_never_replaces_by_accident() {
         let home = tempfile::tempdir().unwrap();
-        let k = keynook(
-            home.path(),
-            MemoryStore::with(&[("A_KEY", "old-value-1")]),
-            Approval::Approved,
-        );
+        let k = keynook(home.path(), MemoryStore::with(&[("A_KEY", "old-value-1")]));
         let value = SecretValue::new("new-value-1").unwrap();
         assert!(k.add(&name("A_KEY"), &value, false).is_err());
         k.add(&name("A_KEY"), &value, true).unwrap();

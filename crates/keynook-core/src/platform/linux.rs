@@ -1,14 +1,11 @@
-//! Linux: the Secret Service (GNOME Keyring, KWallet) for values, and a desktop dialog for
-//! approval.
+//! Linux: the Secret Service (GNOME Keyring, KWallet) for values.
 
 use std::collections::HashMap;
-use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use keyring_core::{CredentialStore, Entry, Error as KeyringError};
 
 use super::{Platform, account_name};
-use crate::approval::{Approval, Approver, Request};
 use crate::error::{KeynookError, Result};
 use crate::paths::KeynookEnvironment;
 use crate::store::SecretStore;
@@ -20,7 +17,6 @@ pub fn platform(environment: &KeynookEnvironment) -> Platform {
             &environment.service_prefix,
             &account_name(),
         )),
-        approver: Arc::new(DesktopDialog),
         store_name: "Secret Service",
     }
 }
@@ -150,63 +146,5 @@ impl SecretStore for SecretServiceStore {
             }
         }
         Ok(names)
-    }
-}
-
-/// A yes-or-no dialog on the desktop (zenity or kdialog), which a program running commands
-/// can't answer. Linux has no common fingerprint or password prompt for programs.
-pub struct DesktopDialog;
-
-impl Approver for DesktopDialog {
-    fn approve(&self, request: &Request) -> Approval {
-        let desktop = ["DISPLAY", "WAYLAND_DISPLAY"]
-            .iter()
-            .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()));
-        if !desktop {
-            return Approval::Unavailable(
-                "there's no desktop session to show the prompt in".into(),
-            );
-        }
-        let text = format!("Allow Keynook to {}?", request.reason());
-        let attempts: [(&str, Vec<String>); 2] = [
-            (
-                "zenity",
-                vec![
-                    "--question".into(),
-                    "--title=Keynook".into(),
-                    format!("--text={text}"),
-                    "--ok-label=Allow".into(),
-                    "--cancel-label=Deny".into(),
-                ],
-            ),
-            (
-                "kdialog",
-                vec![
-                    "--title".into(),
-                    "Keynook".into(),
-                    "--yes-label".into(),
-                    "Allow".into(),
-                    "--no-label".into(),
-                    "Deny".into(),
-                    "--yesno".into(),
-                    text.clone(),
-                ],
-            ),
-        ];
-        for (program, arguments) in attempts {
-            let status = Command::new(program)
-                .args(&arguments)
-                .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-            match status.map(|s| s.code()) {
-                Ok(Some(0)) => return Approval::Approved,
-                Ok(Some(1)) => return Approval::Denied,
-                Ok(_) => return Approval::Denied,
-                Err(_) => continue,
-            }
-        }
-        Approval::Unavailable("neither zenity nor kdialog is installed to show the prompt".into())
     }
 }

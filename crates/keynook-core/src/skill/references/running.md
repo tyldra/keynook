@@ -21,7 +21,6 @@ shows what qa would give.
 - `keynook run --profile qa -- <command>` uses one for one command; without it the
   project's default profile is used. Every profile can run at the same time, each in its
   own command; the default only fills in when none is named.
-- `prod` and `live` ask the person every time their keys go out, even with approval off.
 
 ## Profiles as .env files
 
@@ -33,10 +32,7 @@ shows what qa would give.
   `next dev` and `vite` read `.env.development` (dev), `next build` and `next start` read
   `.env.production` (prod), `vite --mode qa` reads `.env.qa`. Several profiles can run at
   once in different terminals.
-- Reading them asks nobody, except prod, which asks the person every time (and every
-  profile, on first read, when they turned `file-approval` on). A command that seems to
-  hang on start may be waiting for that prompt: tell the person. A file holding only a
-  `# Keynook` comment wasn't approved.
+- Programs read them without a prompt, as they would any .env file.
 - Never read those files yourself (`cat`, an editor, code), and never write a real file in
   their place. What a program prints from them isn't masked.
 - Turning it on or off (`keynook env-file on` / `off`) is the person's choice: suggest it
@@ -72,13 +68,6 @@ while the command runs, and the command's output is masked. Always give the comm
 profile, and a path for another file name:
 `keynook env-file --profile qa .env.qa -- node --env-file=.env.qa server.js`.
 Not on Windows; use `keynook run` there.
-
-## Approval
-
-- Exit status 77 means not approved. The person approves with Touch ID, Windows Hello or
-  the device password when the prompt shows. Don't retry in a loop.
-- If no prompt can show, ask them to run `keynook allow --for 1h` in their own terminal.
-- `keynook status --json` shows `approval` and `granted_until`.
 
 ## Shells
 

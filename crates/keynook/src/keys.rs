@@ -12,8 +12,8 @@ use crate::{Failure, Outcome};
 /// Store a new key and share it with every new terminal and app, as an environment variable.
 ///
 /// Asks for the value with typing hidden, or reads it from a pipe or --paste. With no
-/// terminal and no input, as when an agent runs it, a dialog asks you for it. With approval
-/// on, sharing asks you first. --private keeps the key for keynook run only.
+/// terminal and no input, as when an agent runs it, a dialog asks you for it. --private
+/// keeps the key for keynook run only.
 #[derive(clap::Args, Debug)]
 pub struct Add {
     name: String,
@@ -117,8 +117,8 @@ impl Set {
     }
 }
 
-/// Shares a key just added, as every new key is. When sharing fails (approval refused, say) the
-/// key stays stored and private, and the person is told how to share it later.
+/// Shares a key just added, as every new key is. When sharing fails the key stays stored
+/// and private, and the person is told how to share it later.
 fn share_new(context: &Context, name: &keynook_core::KeyName) -> Outcome {
     match crate::share::share(context, name) {
         Ok(applied) => {
@@ -303,8 +303,7 @@ pub fn list_names(context: &Context) -> Outcome {
     Ok(())
 }
 
-/// Print a key's value. Only for a person at a terminal; asks with Touch ID, Windows Hello
-/// or the device password every time, even with approval off.
+/// Print a key's value. Only for a person at a terminal.
 #[derive(clap::Args, Debug)]
 pub struct Get {
     name: String,
@@ -318,14 +317,14 @@ impl Get {
         let context = Context::current();
         let name = key_name(&self.name)?;
         require_person("print a value")?;
-        let value = person_reads(&context, &name, self.profile.as_ref(), "show")?;
+        let value = person_reads(&context, &name, self.profile.as_ref())?;
         println!("{}", value.exposed());
         Ok(())
     }
 }
 
-/// Copy a key's value to the clipboard; it clears again after a while. Asks with Touch ID,
-/// Windows Hello or the device password every time, even with approval off.
+/// Copy a key's value to the clipboard; it clears again after a while. Only for a person at
+/// a terminal.
 #[derive(clap::Args, Debug)]
 pub struct Copy {
     name: String,
@@ -342,7 +341,7 @@ impl Copy {
         let context = Context::current();
         let name = key_name(&self.name)?;
         require_person("copy a value")?;
-        let value = person_reads(&context, &name, self.profile.as_ref(), "copy")?;
+        let value = person_reads(&context, &name, self.profile.as_ref())?;
         let seconds = self
             .clear_after
             .unwrap_or_else(|| u64::from(context.keynook.settings().clipboard_seconds));
@@ -358,48 +357,29 @@ impl Copy {
     }
 }
 
-/// A value for a person, after they agree, every time and whatever the approval setting:
-/// a value on screen or in the clipboard is out of Keynook's hands, and a program can fake
-/// a terminal. Your own key, or with `profile` its value in that profile of the project
-/// here. `verb` says what happens to it: show or copy.
+/// A value for a person: your own key, or with `profile` its value in that profile of the
+/// project here.
 fn person_reads(
     context: &Context,
     name: &keynook_core::KeyName,
     profile: Option<&String>,
-    verb: &str,
 ) -> Result<keynook_core::SecretValue, KeynookError> {
     let Some(environment) = env_name(profile)? else {
-        // Ask only about a value that is there.
-        let value = context
+        return context
             .keynook
             .value(name)?
-            .ok_or_else(|| KeynookError::new(format!("There's no {name}.")))?;
-        context.confirm_always(&format!("{verb} the value of {name}"))?;
-        return Ok(value);
+            .ok_or_else(|| KeynookError::new(format!("There's no {name}.")));
     };
     let project = context.project_here()?;
-    let missing = || {
-        KeynookError::new(format!(
-            "There's no {name} in {} {environment}.",
-            project.name()
-        ))
-    };
-    // Ask only about a value that is there.
-    if context
-        .keynook
-        .environment_value(&project, &environment, name)?
-        .is_none()
-    {
-        return Err(missing());
-    }
-    context.confirm_always(&format!(
-        "{verb} the value of {name} in {} {environment}",
-        project.name()
-    ))?;
     context
         .keynook
         .environment_value(&project, &environment, name)?
-        .ok_or_else(missing)
+        .ok_or_else(|| {
+            KeynookError::new(format!(
+                "There's no {name} in {} {environment}.",
+                project.name()
+            ))
+        })
 }
 
 /// Values reach only a person: both ends must be a terminal, which a program running
@@ -423,58 +403,5 @@ pub struct ClipboardHelper {
 impl ClipboardHelper {
     pub fn run(&self) -> Outcome {
         clipboard::hold(self.after).map_err(Failure::from)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::sync::Arc;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-
-    use keynook_core::approval::{Approval, Approver, Request};
-    use keynook_core::paths::KeynookEnvironment;
-    use keynook_core::store::MemoryStore;
-    use keynook_core::{KeyName, Keynook};
-
-    use super::person_reads;
-    use crate::context::Context;
-
-    /// Says no, and counts how often it was asked.
-    struct Counting(AtomicUsize);
-
-    impl Approver for Counting {
-        fn approve(&self, _: &Request) -> Approval {
-            self.0.fetch_add(1, Ordering::SeqCst);
-            Approval::Denied
-        }
-    }
-
-    #[test]
-    fn showing_or_copying_a_value_asks_even_with_approval_off() {
-        let home = tempfile::tempdir().unwrap();
-        let approver = Arc::new(Counting(AtomicUsize::new(0)));
-        let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
-        let context = Context {
-            keynook: Keynook {
-                environment: environment.clone(),
-                store: Arc::new(MemoryStore::with(&[("API_KEY", "secret-value-1")])),
-                approver: approver.clone(),
-                store_name: "test store",
-            },
-            environment,
-            executable: String::new(),
-        };
-        assert!(!context.keynook.settings().approval, "approval starts off");
-        let name = KeyName::new("API_KEY").unwrap();
-        for verb in ["show", "copy"] {
-            assert!(
-                person_reads(&context, &name, None, verb).is_err(),
-                "a no stops it"
-            );
-        }
-        assert_eq!(approver.0.load(Ordering::SeqCst), 2, "asked each time");
-        let missing = KeyName::new("NOT_THERE").unwrap();
-        assert!(person_reads(&context, &missing, None, "show").is_err());
-        assert_eq!(approver.0.load(Ordering::SeqCst), 2, "nothing to ask about");
     }
 }

@@ -4,11 +4,9 @@
 # runs every command against this system's real secret store, under a
 # throwaway prefix and settings folder: add, set, rename, remove, list, run
 # (values, masking, exit codes), a project found from its files, need, use,
-# status, scan, env-file (macOS and Linux), settings, setup with a stand-in
+# status, scan, env-file (macOS and Linux), export, settings, setup with a stand-in
 # home folder, the clean-up after 0.x, doctor and, where tmux (or pywinpty on
 # Windows) is installed, the full-screen view.
-#
-# Approval asks a person, so the throwaway settings folder turns it off.
 #
 # On a GitHub Actions runner with KEYNOOK_E2E_REAL=1 it also runs the real
 # thing in the runner's home folder, which only a throwaway machine allows: a
@@ -147,9 +145,6 @@ ok "the first command removes what 0.x left"
 expect_eq "it records the version it cleaned up for" "$(cat "$KEYNOOK_CONFIG_DIR/version")" "$version"
 expect_has "it keeps the 0.x clipboard setting" "$(kn settings)" "30 seconds"
 
-# Approval asks a person; this folder is throwaway.
-printf '{"approval": false}\n' >"$KEYNOOK_CONFIG_DIR/settings.json"
-
 # Private, so the share test below starts with no shared key; a new key is shared by default.
 printf '%s' "$tricky" | kn add E2E_TRICKY --private >/dev/null 2>&1
 printf '%s' "$unicode" | kn add E2E_UNICODE --private >/dev/null 2>&1
@@ -200,12 +195,21 @@ expect_eq "rename --profile keeps the value" "$(value E2E_PROFILED_NEW --profile
 expect_lacks "rename --profile drops the old name" "$(kn list --profile dev --json)" '"E2E_PROFILED"'
 kn profile dev --rename qa >/dev/null 2>&1 || fail "profile --rename: $(kn profile dev --rename qa 2>&1)"
 expect_eq "profile --rename moves the values" "$(value E2E_PROFILED_NEW --profile qa)" "dev-value-1234"
+exported="$work/exported"
+out=$(kn export --profile qa --to "$exported" --json 2>&1) || fail "export --profile: $out"
+expect_lacks "export prints no value" "$out" "dev-value"
+expect_has "export writes a profile as .env.qa" "$(cat "$exported/.env.qa")" 'E2E_PROFILED_NEW="dev-value-1234"'
+kn export E2E_WORK --to "$work/keys.env" >/dev/null 2>&1 || fail "export: $(kn export E2E_WORK --to "$work/keys.env" 2>&1)"
+expect_has "export writes your own keys" "$(cat "$work/keys.env")" 'E2E_WORK="work-value-123456"'
+if kn export E2E_WORK --to "$work/keys.env" >/dev/null 2>&1; then fail "export replaced a file"; fi
+ok "export won't replace a file without --force"
+rm -rf "$exported" "$work/keys.env"
 profiles=$(cd "$work" && kn profile --all --json)
 expect_has "profile --all lists other projects' profiles" "$profiles" '"qa"'
 expect_lacks "profile --all holds no value" "$profiles" "dev-value"
 kn profile qa --remove --yes >/dev/null 2>&1
 expect_has "profile --remove deletes it" "$(kn profile 2>&1)" "no profiles"
-expect_has "settings --json gives every setting" "$(kn settings --json)" '"grant_minutes"'
+expect_has "settings --json gives every setting" "$(kn settings --json)" '"clipboard_seconds"'
 kn need E2E_PROFILED --remove >/dev/null 2>&1
 kn need E2E_PROFILED_NEW --remove >/dev/null 2>&1
 
@@ -234,9 +238,6 @@ if [ "$system" != windows ]; then
   ok "env-file removes the pipe when stopped"
 
   # env-file on: a preview starts no service, so the server runs here by hand.
-  # No prompt can show here: let the served files be read without asking.
-  kn settings file-approval off >/dev/null 2>&1 || fail "settings file-approval off"
-  expect_has "settings --json gives file approval" "$(kn settings --json)" '"file_approval": false'
   kn env-file on >/dev/null 2>&1 || fail "env-file on: $(kn env-file on 2>&1)"
   kn profile e2eqa --new >/dev/null 2>&1
   "$program" __serve >/dev/null 2>&1 &
@@ -287,10 +288,12 @@ if [ "$system" != windows ]; then
     ln -s "$HOME/Library/Keychains" "$agents/Library/Keychains"
   fi
   : >"$agents/.zshrc"
-  HOME="$agents" SHELL=/bin/zsh kn share E2E_RENAMED >/dev/null 2>&1 || fail "share: $(HOME="$agents" SHELL=/bin/zsh kn share E2E_RENAMED 2>&1)"
+  HOME="$agents" SHELL=/bin/zsh kn share E2E_RENAMED E2E_WORK >/dev/null 2>&1 || fail "share: $(HOME="$agents" SHELL=/bin/zsh kn share E2E_RENAMED E2E_WORK 2>&1)"
   expect_has "share adds the block to the startup file" "$(cat "$agents/.zshrc")" "keynook shared keys"
-  expect_has "a new shell gets a shared key" "$(HOME="$agents" kn __shared zsh)" "export E2E_RENAMED="
-  HOME="$agents" SHELL=/bin/zsh kn unshare E2E_RENAMED >/dev/null 2>&1 || fail "unshare"
+  shared=$(HOME="$agents" kn __shared zsh)
+  expect_has "a new shell gets a shared key" "$shared" "export E2E_RENAMED="
+  expect_has "share takes several keys" "$shared" "export E2E_WORK="
+  HOME="$agents" SHELL=/bin/zsh kn unshare --all >/dev/null 2>&1 || fail "unshare --all"
   expect_lacks "unsharing the last key removes the block" "$(cat "$agents/.zshrc")" "keynook shared keys"
   # A project whose shells load its keys keeps the block until uninstall.
   mkdir -p "$work/shell-project"
@@ -375,29 +378,6 @@ if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_
       ;;
   esac
   real() { within 60 "$bin" "$@"; }
-  # In a pseudo-terminal, as a person runs it: without one, uninstalling asks the system
-  # prompt, which nobody answers on a runner.
-  real_at_terminal() {
-    case $system in
-      macos) within 60 script -q /dev/null "$bin" "$@" ;;
-      linux) within 60 script -qec "$(printf '%q ' "$bin" "$@")" /dev/null ;;
-      windows)
-        within 60 python -c '
-import sys, time
-from winpty import PtyProcess
-process = PtyProcess.spawn(sys.argv[1:])
-while process.isalive():
-    try:
-        process.read(4096)
-    except EOFError:
-        break
-while process.isalive():
-    time.sleep(0.1)
-sys.exit(process.exitstatus or 0)
-' "$(cygpath -w "$bin")" "$@"
-        ;;
-    esac
-  }
   # What a 0.x setup left: the startup block, the login item and its files.
   mkdir -p "$(dirname "$startup")" "$config"
   printf 'echo before\n# >>> keynook >>>\nsource keynook\n# <<< keynook <<<\necho after\n' >>"$startup"
@@ -427,7 +407,7 @@ sys.exit(process.exitstatus or 0)
   ok "the first command removes the 0.x files"
   printf 'real-value' | real add E2E_REAL >/dev/null 2>&1 || fail "add failed"
   names+=(E2E_REAL)
-  real_at_terminal uninstall --yes --no-backup >/dev/null 2>&1 || fail "uninstall failed: $(real_at_terminal uninstall --yes --no-backup 2>&1 || true)"
+  real uninstall --yes --no-backup >/dev/null 2>&1 || fail "uninstall failed: $(real uninstall --yes --no-backup 2>&1 || true)"
   [ ! -e "$bin" ] || fail "uninstall left the program"
   ok "uninstall removes the program"
   [ ! -e "$config" ] || fail "uninstall left $config"

@@ -5,7 +5,7 @@ use keynook_core::project::Project;
 use keynook_core::shared::{self, Applied, Place, Shell};
 use keynook_core::shells;
 use keynook_core::store::read_all;
-use keynook_core::{Access, KeyName, KeynookError};
+use keynook_core::{KeyName, KeynookError};
 use serde::Serialize;
 
 use crate::context::{Context, key_name};
@@ -41,32 +41,41 @@ pub fn sync_blocks(context: &Context) -> Applied {
     shared::sync_blocks(&place, shared)
 }
 
-/// Shares `name`, after the person agrees.
+/// Shares `name`.
 pub fn share(context: &Context, name: &KeyName) -> Result<Applied, KeynookError> {
-    if context.keynook.value(name)?.is_none() {
+    share_all(context, std::slice::from_ref(name))
+}
+
+/// Shares every key in `names`, all or none: a name with no key stops it.
+pub fn share_all(context: &Context, names: &[KeyName]) -> Result<Applied, KeynookError> {
+    let stored = context.keynook.keys()?;
+    if let Some(name) = names.iter().find(|name| !stored.contains(name)) {
         return Err(KeynookError::new(format!(
             "There's no {name} to share. Add it with: keynook add {name}"
         )));
     }
     let file = context.keynook.shared_keys();
     let mut keys = file.load();
-    if !keys.contains(name) {
-        context.confirm_person(&format!("share {name} with every program"))?;
-        keys.insert(name.clone());
+    let before = keys.len();
+    keys.extend(names.iter().cloned());
+    if keys.len() != before {
         file.save(&keys)?;
     }
     Ok(sync(context, &[]))
 }
 
-/// Stops sharing `name`.
-pub fn unshare(context: &Context, name: &KeyName) -> Result<Applied, KeynookError> {
+/// Stops sharing every key in `names`, all or none: a name that isn't shared stops it.
+pub fn unshare(context: &Context, names: &[KeyName]) -> Result<Applied, KeynookError> {
     let file = context.keynook.shared_keys();
     let mut keys = file.load();
-    if !keys.remove(name) {
+    if let Some(name) = names.iter().find(|name| !keys.contains(*name)) {
         return Err(KeynookError::new(format!("{name} isn't shared.")));
     }
+    for name in names {
+        keys.remove(name);
+    }
     file.save(&keys)?;
-    Ok(sync(context, std::slice::from_ref(name)))
+    Ok(sync(context, names))
 }
 
 pub fn report(applied: &Applied) -> Outcome {
@@ -83,15 +92,22 @@ pub fn report(applied: &Applied) -> Outcome {
     }
 }
 
-/// Give a key to every program: each new terminal, and apps you open from now on. Asks you
-/// first, since any program, coding agents included, can then read it.
+/// Give keys to every program: each new terminal, and apps you open from now on. Any
+/// program, coding agents included, can then read them.
 ///
-/// Without a name, lists the shared keys. The first shared key adds a marked block to your
-/// shell's startup file and a login item; unsharing the last removes both.
+///   keynook share                 list the shared keys
+///   keynook share NAME [NAME...]  share these
+///   keynook share --all           share every key
+///
+/// The first shared key adds a marked block to your shell's startup file and a login item;
+/// unsharing the last removes both.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct Share {
-    name: Option<String>,
+    names: Vec<String>,
+    /// Every key you have.
+    #[arg(long, conflicts_with = "names")]
+    all: bool,
     /// The shared keys as JSON, for scripts and agents.
     #[arg(long)]
     json: bool,
@@ -109,7 +125,15 @@ impl Share {
 
     pub fn run(&self) -> Outcome {
         let context = Context::current();
-        let Some(name) = &self.name else {
+        let names: Vec<KeyName> = if self.all {
+            context.keynook.keys()?
+        } else {
+            self.names
+                .iter()
+                .map(|raw| key_name(raw))
+                .collect::<Result<_, _>>()?
+        };
+        if names.is_empty() && !self.all {
             let shared: Vec<String> = context
                 .keynook
                 .shared_keys()
@@ -130,31 +154,64 @@ impl Share {
                 }
             }
             return Ok(());
-        };
-        let name = key_name(name)?;
-        let applied = share(&context, &name)?;
+        }
+        let applied = share_all(&context, &names)?;
         terminal::say(&format!(
-            "Shared {name}. New terminals and apps you open get it; ones already open don't."
+            "Shared {}. New terminals and apps you open get {}; ones already open don't.",
+            listed(&names),
+            if names.len() == 1 { "it" } else { "them" }
         ));
         report(&applied)
     }
 }
 
-/// Stop giving a key to every program. New terminals and apps won't get it.
+/// Stop giving keys to every program. New terminals and apps won't get them.
+///
+///   keynook unshare NAME [NAME...]  stop sharing these
+///   keynook unshare --all           stop sharing every key
 #[derive(clap::Args, Debug)]
+#[command(verbatim_doc_comment)]
 pub struct Unshare {
-    name: String,
+    #[arg(required_unless_present = "all")]
+    names: Vec<String>,
+    /// Every shared key.
+    #[arg(long, conflicts_with = "names")]
+    all: bool,
 }
 
 impl Unshare {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
-        let name = key_name(&self.name)?;
-        let applied = unshare(&context, &name)?;
+        let names: Vec<KeyName> = if self.all {
+            context.keynook.shared_keys().load().into_iter().collect()
+        } else {
+            self.names
+                .iter()
+                .map(|raw| key_name(raw))
+                .collect::<Result<_, _>>()?
+        };
+        if names.is_empty() {
+            terminal::say("No keys are shared.");
+            return Ok(());
+        }
+        let applied = unshare(&context, &names)?;
         terminal::say(&format!(
-            "{name} is no longer shared. New terminals and apps won't get it; ones already open keep it until they close."
+            "{} {} no longer shared. New terminals and apps won't get {}; ones already open keep {} until they close.",
+            listed(&names),
+            if names.len() == 1 { "is" } else { "are" },
+            if names.len() == 1 { "it" } else { "them" },
+            if names.len() == 1 { "it" } else { "them" },
         ));
         report(&applied)
+    }
+}
+
+/// "A", "A and B", "3 keys".
+fn listed(names: &[KeyName]) -> String {
+    match names {
+        [one] => one.to_string(),
+        [a, b] => format!("{a} and {b}"),
+        many => format!("{} keys", many.len()),
     }
 }
 
@@ -233,7 +290,7 @@ fn here(context: &Context, shell: Shell) -> String {
     shells::script(shell, &previous, &restore, &values, &state)
 }
 
-/// The keys of the project at `root`, after approval when it's on. Says so on entering.
+/// The keys of the project at `root`. Says so on entering.
 fn project_values(
     context: &Context,
     root: &std::path::Path,
@@ -251,18 +308,6 @@ fn project_values(
         Some(environment) => format!("{} ({environment})", project.name()),
         None => project.name(),
     };
-    match context
-        .keynook
-        .access(&plan, Some("this shell"), time::OffsetDateTime::now_utc())
-    {
-        Access::Granted(_) => {}
-        Access::Denied | Access::Unavailable(_) => {
-            terminal::dim(&format!(
-                "keynook: {label}'s keys didn't load (not approved). Leave and come back to ask again."
-            ));
-            return Vec::new();
-        }
-    }
     match context.keynook.values(&plan) {
         Ok(values) => {
             if entering && !values.is_empty() {

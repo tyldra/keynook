@@ -63,10 +63,6 @@ fn turn(on: bool) -> Outcome {
     let environment = &context.environment;
     let preview = environment.is_preview() && !environment.home_is_stand_in();
     if on {
-        context.confirm_person(&format!(
-            "serve {}'s profiles as .env files",
-            project.name()
-        ))?;
         context.keynook.set_env_files(&project, true)?;
         let entry = context.keynook.projects().load(&project)?;
         let kept = env_files::real_files(&project.root, &entry);
@@ -167,9 +163,8 @@ mod unix {
     use std::path::Path;
     use std::sync::OnceLock;
 
+    use keynook_core::KeynookError;
     use keynook_core::project::{EnvName, Project};
-    use keynook_core::{Access, KeynookError};
-    use time::OffsetDateTime;
 
     use crate::context::Context;
     use crate::terminal;
@@ -244,8 +239,7 @@ mod unix {
         outcome
     }
 
-    /// Asks for approval once, before the command starts, so no prompt interrupts it; then
-    /// answers reads beside it and returns the command's own exit status.
+    /// Answers reads beside the command and returns the command's own exit status.
     fn run_with_pipe(
         context: Context,
         project: Project,
@@ -254,21 +248,6 @@ mod unix {
         environment: Option<EnvName>,
     ) -> Outcome {
         let plan = context.keynook.plan_in(&project, environment.as_ref())?;
-        match context
-            .keynook
-            .access(&plan, Some(&command.join(" ")), OffsetDateTime::now_utc())
-        {
-            Access::Granted(_) => {}
-            Access::Denied => {
-                terminal::say("keynook: not approved; the command didn't run.");
-                return Err(Failure::Exit(crate::run::NO_ACCESS));
-            }
-            Access::Unavailable(reason) => {
-                terminal::say(&format!("keynook: couldn't ask for approval: {reason}."));
-                terminal::say("Approve this project for a while in a terminal: keynook allow");
-                return Err(Failure::Exit(crate::run::NO_ACCESS));
-            }
-        }
         // The command's output is masked as keynook run's is, so a value it prints shows as
         // <NAME>. Its environment gets the same keys the file holds.
         let values = context.keynook.values(&plan)?;
@@ -289,8 +268,8 @@ mod unix {
         }
     }
 
-    /// Answers each program that opens `path` with the project's keys, while it's approved.
-    /// Returns only when the pipe stops working.
+    /// Answers each program that opens `path` with the project's keys. Returns only when
+    /// the pipe stops working.
     fn answer_reads(
         context: &Context,
         project: &Project,
@@ -310,18 +289,7 @@ mod unix {
                 }
             };
             let plan = context.keynook.plan_in(project, environment)?;
-            let text = match context
-                .keynook
-                .access(&plan, Some(".env"), OffsetDateTime::now_utc())
-            {
-                Access::Granted(_) => {
-                    keynook_core::env_files::render(&context.keynook.values(&plan)?)
-                }
-                Access::Denied | Access::Unavailable(_) => {
-                    terminal::dim("A read wasn't approved; it got an empty file.");
-                    String::new()
-                }
-            };
+            let text = keynook_core::env_files::render(&context.keynook.values(&plan)?);
             // A reader that closed early is its own business.
             let _ = pipe.write_all(text.as_bytes());
             drop(pipe);

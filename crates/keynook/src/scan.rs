@@ -143,12 +143,8 @@ fn share_all(context: &Context, names: BTreeSet<KeyName>) -> bool {
         .map(KeyName::as_str)
         .collect::<Vec<_>>()
         .join(", ");
-    let shared_now = context
-        .confirm_person(&format!("share {listed} with every program"))
-        .and_then(|()| {
-            shared.extend(new.iter().cloned());
-            file.save(&shared)
-        });
+    shared.extend(new.iter().cloned());
+    let shared_now = file.save(&shared);
     if let Err(error) = shared_now {
         terminal::warn(&format!("Kept {listed} private: {}", error.message));
         terminal::dim("Share them later with: keynook share NAME");

@@ -1,13 +1,9 @@
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
-use keynook_core::approval::{Approval, Approver, Request};
 use keynook_core::paths::KeynookEnvironment;
 use keynook_core::platform;
 use keynook_core::project::Project;
 use keynook_core::{KeyName, Keynook, KeynookError};
-
-use crate::terminal;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
@@ -26,7 +22,6 @@ impl Context {
         let keynook = Keynook {
             environment: environment.clone(),
             store: platform.store,
-            approver: Arc::new(TerminalFallback(platform.approver)),
             store_name: platform.store_name,
         };
         Self {
@@ -46,57 +41,6 @@ impl Context {
 
     pub fn display(&self, path: &Path) -> String {
         self.environment.display(path)
-    }
-
-    /// Asks the system whether the person agrees to `what` (no grant is kept). With approval
-    /// turned off this is a yes.
-    pub fn confirm_person(&self, what: &str) -> Result<(), KeynookError> {
-        if !self.keynook.settings().approval {
-            return Ok(());
-        }
-        self.confirm_always(what)
-    }
-
-    /// Asks the system whether the person agrees to `what`, even with approval turned off:
-    /// for what can't be undone, such as uninstalling.
-    pub fn confirm_always(&self, what: &str) -> Result<(), KeynookError> {
-        let request = Request {
-            project: what.to_owned(),
-            command: None,
-            keys: 0,
-            minutes: 0,
-        };
-        match self.keynook.approver.approve(&request) {
-            Approval::Approved => Ok(()),
-            Approval::Denied => Err(KeynookError::new("Not approved; nothing changed.")),
-            Approval::Unavailable(reason) => Err(KeynookError::with_hint(
-                format!("Couldn't ask for approval: {reason}."),
-                "Run it in a terminal on this computer.",
-            )),
-        }
-    }
-}
-
-/// The system's prompt, and when that can't show (over SSH, say) a question on the terminal,
-/// asked only when a person is clearly there: standard input and error are both terminals.
-pub struct TerminalFallback(pub Arc<dyn Approver>);
-
-impl Approver for TerminalFallback {
-    fn approve(&self, request: &Request) -> Approval {
-        match self.0.approve(request) {
-            Approval::Unavailable(reason)
-                if terminal::stdin_is_terminal()
-                    && terminal::is_terminal(terminal::Stream::Err) =>
-            {
-                terminal::dim(&format!("({reason}; asking here instead)"));
-                if terminal::confirm(&format!("Allow Keynook to {}?", request.reason())) {
-                    Approval::Approved
-                } else {
-                    Approval::Denied
-                }
-            }
-            other => other,
-        }
     }
 }
 

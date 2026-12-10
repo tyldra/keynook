@@ -1,18 +1,9 @@
-//! macOS: the login Keychain through `/usr/bin/security`, and Touch ID or the login password
-//! through LocalAuthentication for approval.
+//! macOS: the login Keychain through `/usr/bin/security`.
 
 use std::sync::Arc;
-use std::sync::mpsc;
-use std::time::Duration;
-
-use block2::RcBlock;
-use objc2::runtime::Bool;
-use objc2_foundation::{NSError, NSString};
-use objc2_local_authentication::{LAContext, LAPolicy};
 
 use super::command::{CommandRunner, SystemCommandRunner};
 use super::{Platform, account_name};
-use crate::approval::{Approval, Approver, Request};
 use crate::error::{KeynookError, Result};
 use crate::paths::KeynookEnvironment;
 use crate::store::SecretStore;
@@ -26,7 +17,6 @@ pub fn platform(environment: &KeynookEnvironment) -> Platform {
             &account_name(),
             runner,
         )),
-        approver: Arc::new(LocalAuthentication),
         store_name: "Keychain",
     }
 }
@@ -258,60 +248,6 @@ fn attribute(key: &str, line: &str) -> Option<String> {
     rest.strip_suffix('"')
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-}
-
-/// Touch ID, an Apple Watch, or the login password when neither is there: macOS's own
-/// prompt, which a program can't answer.
-pub struct LocalAuthentication;
-
-/// LAError codes that mean the person said no.
-const USER_CANCEL: isize = -2;
-const SYSTEM_CANCEL: isize = -4;
-const APP_CANCEL: isize = -9;
-
-#[allow(unsafe_code)]
-impl Approver for LocalAuthentication {
-    fn approve(&self, request: &Request) -> Approval {
-        let policy = LAPolicy::DeviceOwnerAuthentication;
-        // SAFETY: LAContext's initializer has no preconditions; the object is used only here.
-        let context = unsafe { LAContext::new() };
-        // SAFETY: canEvaluatePolicy only reads the context and the policy constant.
-        if let Err(error) = unsafe { context.canEvaluatePolicy_error(policy) } {
-            return Approval::Unavailable(format!(
-                "macOS can't ask for Touch ID or your password here ({})",
-                error.localizedDescription()
-            ));
-        }
-        let (sender, receiver) = mpsc::channel::<std::result::Result<(), isize>>();
-        let reply = RcBlock::new(move |success: Bool, error: *mut NSError| {
-            let outcome = if success.as_bool() {
-                Ok(())
-            } else if error.is_null() {
-                Err(0)
-            } else {
-                // SAFETY: LocalAuthentication passes a valid NSError, or null, for the call.
-                Err(unsafe { &*error }.code())
-            };
-            // The receiver is gone only after a timeout; nobody waits for the answer then.
-            let _ = sender.send(outcome);
-        });
-        let reason = NSString::from_str(&request.reason());
-        // SAFETY: the reply block is retained by LocalAuthentication until it has run, and
-        // only sends on a channel, which is safe from any thread.
-        unsafe { context.evaluatePolicy_localizedReason_reply(policy, &reason, &reply) };
-        match receiver.recv_timeout(Duration::from_secs(120)) {
-            Ok(Ok(())) => Approval::Approved,
-            Ok(Err(USER_CANCEL | SYSTEM_CANCEL | APP_CANCEL)) => Approval::Denied,
-            Ok(Err(code)) => {
-                Approval::Unavailable(format!("macOS couldn't confirm it's you (error {code})"))
-            }
-            Err(_) => {
-                // SAFETY: invalidate only cancels the pending prompt.
-                unsafe { context.invalidate() };
-                Approval::Denied
-            }
-        }
-    }
 }
 
 #[cfg(test)]

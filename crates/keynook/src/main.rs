@@ -1,10 +1,11 @@
 //! keynook: keeps API keys in your system's secret store and hands them to one command at a
-//! time, after you approve.
+//! time.
 
 mod backup;
 mod clipboard;
 mod context;
 mod envfile;
+mod export;
 mod hardening;
 mod input;
 mod installers;
@@ -68,20 +69,19 @@ macro_rules! groups {
   list       Show your keys
   copy       Copy a value to the clipboard (terminal only)
   get        Print a value (terminal only)
-  share      Give a key to every terminal and app
-  unshare    Stop giving a key to every terminal and app
+  share      Give keys to every terminal and app
+  unshare    Stop giving keys to every terminal and app
+  export     Write keys or profiles out as .env files
 
 \x1b[1mProjects\x1b[0m
   need       Add or take out a name the project here reads
   use        Fill a name here from another key
-  allow      Approve the project here for a while
-  revoke     End an approval
 
 \x1b[1mKeynook\x1b[0m
   scan       Move keys written in plain text into the store
   backup     Save every key in one encrypted file
   restore    Put back the keys from a backup
-  settings   Approval, its length, masking, the clipboard
+  settings   Masking and the clipboard
   setup      Teach the coding agents here to use Keynook
   doctor     Check everything
   update     Install the newest version
@@ -132,10 +132,9 @@ enum Command {
     Get(keys::Get),
     Need(projects::NeedCommand),
     Use(projects::Use),
-    Allow(projects::Allow),
-    Revoke(projects::Revoke),
     Share(share::Share),
     Unshare(share::Unshare),
+    Export(export::Export),
     Scan(scan::Scan),
     Backup(backup::Backup),
     Restore(backup::Restore),
@@ -184,10 +183,9 @@ impl Command {
             Self::Get(c) => c.run(),
             Self::Need(c) => c.run(),
             Self::Use(c) => c.run(),
-            Self::Allow(c) => c.run(),
-            Self::Revoke(c) => c.run(),
             Self::Share(c) => c.run(),
             Self::Unshare(c) => c.run(),
+            Self::Export(c) => c.run(),
             Self::Scan(c) => c.run(),
             Self::Backup(c) => c.run(),
             Self::Restore(c) => c.run(),
@@ -238,6 +236,7 @@ impl Command {
             || matches!(self, Self::List(l) if l.is_json())
             || matches!(self, Self::Profile(e) if e.is_json())
             || matches!(self, Self::Settings(s) if s.is_json())
+            || matches!(self, Self::Export(e) if e.is_json())
     }
 }
 

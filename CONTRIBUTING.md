@@ -53,9 +53,8 @@ agents' skill folders, so run it with `HOME` set to a scratch folder.
 2. Keep the change focused on one purpose. Split unrelated work into separate
    pull requests.
 3. Add or update tests that prove the change. The rules live in
-   `crates/keynook-core` and are tested with an in-memory store and a fixed
-   approver (`src/store.rs`, `src/approval.rs`), so most tests never touch the
-   Keychain or ask anyone. The full-screen view's tests are in
+   `crates/keynook-core` and are tested with an in-memory store
+   (`src/store.rs`), so most tests never touch the Keychain. The full-screen view's tests are in
    `crates/keynook-tui/tests/screen.rs`.
 4. Update documentation, and add a line to `CHANGELOG.md` under `Unreleased`
    when behavior visible to users changes. Write what a user now sees, not how

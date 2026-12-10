@@ -31,9 +31,8 @@ impl Backup {
     }
 }
 
-/// Makes a backup after the person approves and chooses a passphrase. Returns where it went.
+/// Makes a backup after the person chooses a passphrase. Returns where it went.
 pub fn save(context: &Context, to: Option<PathBuf>) -> Result<PathBuf, Failure> {
-    context.confirm_person("save every key to an encrypted backup")?;
     let file = match to {
         Some(file) => file,
         None => default_file(context),
@@ -47,10 +46,9 @@ pub fn save(context: &Context, to: Option<PathBuf>) -> Result<PathBuf, Failure> 
     Ok(file)
 }
 
-/// Makes a backup from the full-screen view, where the person typed the passphrase, after
-/// they approve. Says where it went.
+/// Makes a backup from the full-screen view, where the person typed the passphrase. Says
+/// where it went.
 pub fn save_from_view(context: &Context, passphrase: &SecretValue) -> Result<String, KeynookError> {
-    context.confirm_person("save every key to an encrypted backup")?;
     let file = default_file(context);
     let saved = write(context, &file, passphrase.exposed())?;
     Ok(format!("{saved}. Keep the passphrase safe."))

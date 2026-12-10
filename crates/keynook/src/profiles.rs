@@ -16,7 +16,7 @@ use crate::{Failure, Outcome};
 ///
 /// Add values with: keynook add KEY --profile qa, or start an empty one with --new.
 /// keynook profile qa --rename staging renames one, its values with it; --all lists every
-/// project's. prod asks you every time its keys go out, even with approval off.
+/// project's.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct Profile {
@@ -54,8 +54,6 @@ struct Listed {
 struct ListedEnvironment {
     name: String,
     current: bool,
-    /// Asks every time its keys go out.
-    protected: bool,
     keys: Vec<String>,
 }
 
@@ -118,13 +116,8 @@ impl Profile {
             return Ok(());
         }
         context.keynook.switch_environment(&project, &environment)?;
-        let protected = if environment.is_protected() {
-            " Its keys go out only after you approve, each time."
-        } else {
-            ""
-        };
         terminal::say(&format!(
-            "{environment} is {}'s default now: plain keynook run and its shells get it.{protected}",
+            "{environment} is {}'s default now: plain keynook run and its shells get it.",
             project.name()
         ));
         Ok(())
@@ -202,7 +195,6 @@ fn listed(
         environments.push(ListedEnvironment {
             name: environment.to_string(),
             current: current.as_ref() == Some(environment),
-            protected: environment.is_protected(),
             keys: context
                 .keynook
                 .environment_keys(project, environment)?
@@ -234,9 +226,6 @@ fn print_profiles(listed: &[ListedEnvironment], indent: &str) {
         };
         if environment.current {
             detail.push_str(", default");
-        }
-        if environment.protected {
-            detail.push_str(", asks every time");
         }
         println!(
             "{indent}{mark} {:<width$}  {}",

@@ -13,20 +13,18 @@
 - Keys in plain text (a `.env` with values, `.env.qa`, an `export` in a startup file):
   tell the person; `keynook scan` moves them in, each `.env.<name>` into that profile, and
   leaves the rest of the file.
-- Exit status 77: not approved. See [running.md](running.md).
-- Anything else: `keynook doctor` checks the secret store, approval, plain-text keys, this
+- Anything else: `keynook doctor` checks the secret store, plain-text keys, this
   skill, the .env file server and leftovers, and says what to do.
 
 ## Only the person, at their own terminal
 
 `keynook get`, `keynook copy` (also with `--profile`), `keynook run --no-mask` and the
 full-screen view work only for a person at a terminal, since each shows or hands out a
-value; don't try them. `get` and `copy` also ask the person with the system prompt every
-time. Backups are yours to start when asked (see
+value; don't try them. When the person wants to see a value, give them the command to run
+themselves, such as `keynook get NAME` or `keynook get NAME --profile qa`. Backups are yours to start when asked (see
 [managing.md](managing.md)), but never open, decrypt or read a backup file, and never ask
 for its passphrase.
 
-`keynook uninstall` only when the person asks for exactly that. Run by you, it asks the
-person with the system prompt first, every time. It first saves an
+`keynook uninstall` only when the person asks for exactly that. It first saves an
 encrypted backup, which needs the person at their own terminal; never add `--no-backup`
 unless the person said to delete the keys without one.
