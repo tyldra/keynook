@@ -14,7 +14,7 @@ before working on it; `keynook profile --all --json` gives each project's folder
 - `keynook profile --all --json`: every project that has profiles, with its folder.
 - `keynook share --json`: the keys every terminal and app gets.
 - `keynook settings --json`: `approval`, `grant_minutes` (0: until revoked), `mask`,
-  `clipboard_seconds`, `file_approval` (served .env files ask before they're read).
+  `clipboard_seconds`, `file_approval` (served .env files ask on first read; off by default).
 
 ## Keys
 

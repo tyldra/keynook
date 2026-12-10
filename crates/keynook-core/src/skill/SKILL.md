@@ -42,7 +42,7 @@ files (`env_files`).
 
 - A tool that reads .env files itself (Next.js, Vite, `node --env-file-if-exists`, dotenv,
   Docker Compose) and `env_files` lists them: run the command as it is, such as
-  `npm run dev`. The first read may wait for the person to approve.
+  `npm run dev`. Prod's may wait for the person to approve.
 - Anything else: `keynook run -- <command>`. It gets the names the project reads, and any
   value it prints shows as `<NAME>`.
 - A missing key: its `add_with` is the command that adds it where it belongs. The person

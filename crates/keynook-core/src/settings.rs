@@ -21,8 +21,8 @@ pub struct Settings {
     /// Replace values in the output of `keynook run`.
     pub mask: bool,
     /// Ask before a program reads the .env files `keynook env-file on` serves, even with
-    /// approval off; one yes lasts as long as any approval. On by default, so nothing reads
-    /// keys from those files without the person knowing.
+    /// approval off; one yes lasts as long as any approval. Off by default: the files read
+    /// like any .env file. Prod asks every time either way.
     pub file_approval: bool,
 }
 
@@ -33,7 +33,7 @@ impl Default for Settings {
             grant_minutes: 15,
             clipboard_seconds: 45,
             mask: true,
-            file_approval: true,
+            file_approval: false,
         }
     }
 }

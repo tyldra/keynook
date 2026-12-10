@@ -31,9 +31,10 @@ name it reads, with `add_with` on a missing one.
   `next dev` and `vite` read `.env.development` (dev), `next build` and `next start` read
   `.env.production` (prod), `vite --mode qa` reads `.env.qa`. Several profiles can run at
   once in different terminals.
-- The first read asks the person (Touch ID or password), even with approval off; one yes
-  lasts as long as any approval. A command that seems to hang on start may be waiting for
-  that prompt: tell the person. A file holding only a `# Keynook` comment wasn't approved.
+- Reading them asks nobody, except prod, which asks the person every time (and every
+  profile, on first read, when they turned `file-approval` on). A command that seems to
+  hang on start may be waiting for that prompt: tell the person. A file holding only a
+  `# Keynook` comment wasn't approved.
 - Never read those files yourself (`cat`, an editor, code), and never write a real file in
   their place. What a program prints from them isn't masked.
 - Turning it on or off (`keynook env-file on` / `off`) is the person's choice: suggest it

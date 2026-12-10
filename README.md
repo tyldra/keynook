@@ -218,7 +218,7 @@ The project's scripts stay as they were, with no `keynook` in them:
 
 `npm run dev` gets dev's values, `npm run build` prod's and `npm run qa` qa's, and different terminals can run different profiles at once. Each profile is a file `.env.<profile>`; dev and prod also answer as `.env.development` and `.env.production`, the names frameworks read. `.env` holds the keys the project reads that no profile fills. A new profile gets its file at once, and `keynook env-file off` removes them all.
 
-**The first read asks you.** When a program first reads one of the files, Keynook asks with Touch ID or your password, even with approval off, and the yes lasts as long as any approval (15 minutes unless you change it with `keynook settings grant`). A tool reading several files at once asks once. Say no and the file holds only a comment saying so. `keynook allow --for 8h` approves the project ahead of time; `keynook settings file-approval off` lets programs read the files without asking. **Prod asks every time** its keys go out.
+Programs read the files as they would any `.env` file, without a prompt. **Prod asks every time** its keys go out, with Touch ID or your password. To be asked for the other profiles too, `keynook settings file-approval on` makes the first read ask; the yes lasts as long as any approval, a tool reading several files at once asks once, and a no leaves only a comment in the file.
 
 ### Reading the files from any tool
 

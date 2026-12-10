@@ -849,7 +849,7 @@ mod tests {
     }
 
     #[test]
-    fn a_served_file_asks_once_even_with_approval_off() {
+    fn with_file_approval_a_served_file_asks_once_even_with_approval_off() {
         let home = tempfile::tempdir().unwrap();
         let root = home.path().join("app");
         std::fs::create_dir_all(&root).unwrap();
@@ -866,9 +866,14 @@ mod tests {
             approver: counting.clone(),
             store_name: "test store",
         };
-        assert!(!k.settings().approval && k.settings().file_approval);
+        assert!(!k.settings().approval && !k.settings().file_approval);
         let asked = || counting.0.load(std::sync::atomic::Ordering::SeqCst);
         let plan = k.plan(&Project::find(&root)).unwrap();
+        assert_eq!(k.access_file(&plan, ".env", now()), Access::Granted(None));
+        assert_eq!(asked(), 0, "by default a served file reads without asking");
+        let mut settings = k.settings();
+        settings.file_approval = true;
+        k.settings_file().save(&settings).unwrap();
         assert_eq!(k.access(&plan, None, now()), Access::Granted(None));
         assert_eq!(asked(), 0, "keynook run doesn't ask with approval off");
         let Access::Granted(Some(until)) = k.access_file(&plan, ".env", now()) else {
@@ -886,7 +891,6 @@ mod tests {
         );
         assert_eq!(asked(), 2, "and asks again once it ends");
 
-        let mut settings = k.settings();
         settings.file_approval = false;
         k.settings_file().save(&settings).unwrap();
         k.grants().revoke(None, now()).unwrap();
@@ -895,7 +899,7 @@ mod tests {
     }
 
     #[test]
-    fn allow_grants_for_served_files_with_approval_off() {
+    fn allow_grants_for_served_files_that_ask_with_approval_off() {
         let home = tempfile::tempdir().unwrap();
         let root = home.path().join("app");
         std::fs::create_dir_all(&root).unwrap();
@@ -905,6 +909,9 @@ mod tests {
             approver: Arc::new(FixedApprover(Approval::Approved)),
             store_name: "test store",
         };
+        let mut settings = k.settings();
+        settings.file_approval = true;
+        k.settings_file().save(&settings).unwrap();
         let project = Project::find(&root);
         let plan = k.plan(&project).unwrap();
         assert!(matches!(

@@ -921,13 +921,13 @@ fn settings_offer_project_shells_updates_and_uninstall() {
     );
     press(&mut screen, &host, KeyCode::Down);
     assert!(drawn(&mut screen).contains("Ask before .env files are read"));
-    assert!(host.keynook.settings().file_approval, "on by default");
+    assert!(!host.keynook.settings().file_approval, "off by default");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(host.keynook.settings().file_approval);
+    assert_eq!(host.asked.get(), 1, "turning it on doesn't ask");
     press(&mut screen, &host, KeyCode::Enter);
     assert!(!host.keynook.settings().file_approval);
     assert_eq!(host.asked.get(), 2, "turning it off asks the person");
-    press(&mut screen, &host, KeyCode::Enter);
-    assert!(host.keynook.settings().file_approval);
-    assert_eq!(host.asked.get(), 2, "turning it back on doesn't");
     for _ in 0..3 {
         press(&mut screen, &host, KeyCode::Down);
     }
