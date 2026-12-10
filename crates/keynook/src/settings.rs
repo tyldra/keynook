@@ -17,6 +17,7 @@ use crate::{Failure, Outcome};
 ///   keynook settings grant 1h           how long one approval lasts
 ///   keynook settings grant never        each project asks once, until you revoke it
 ///   keynook settings mask off           show values in keynook run's output
+///   keynook settings file-approval off  let programs read served .env files without asking
 ///   keynook settings clipboard 30       seconds until a copied value is cleared
 ///   keynook settings --json             every setting, for scripts and agents
 #[derive(clap::Args, Debug)]
@@ -53,6 +54,7 @@ impl SettingsCommand {
                 "grant_minutes": settings.grant_minutes,
                 "mask": settings.mask,
                 "clipboard_seconds": settings.clipboard_seconds,
+                "file_approval": settings.file_approval,
             });
             println!(
                 "{}",
@@ -62,7 +64,7 @@ impl SettingsCommand {
         }
         let Some(name) = &self.name else {
             let row = |name: &str, value: String| {
-                println!("{name:<10} {value}");
+                println!("{name:<14} {value}");
             };
             row("approval", on_off(settings.approval));
             row("grant", duration_text(settings.grant_minutes));
@@ -71,6 +73,7 @@ impl SettingsCommand {
                 "clipboard",
                 format!("{} seconds", settings.clipboard_seconds),
             );
+            row("file-approval", on_off(settings.file_approval));
             terminal::dim("Change one: keynook settings NAME VALUE");
             return Ok(());
         };
@@ -103,6 +106,13 @@ impl SettingsCommand {
                 }
                 settings.mask = on;
             }
+            "file-approval" => {
+                let on = switch(value)?;
+                if !on && settings.file_approval {
+                    context.confirm_person("let programs read served .env files without asking")?;
+                }
+                settings.file_approval = on;
+            }
             "clipboard" => {
                 settings.clipboard_seconds = value
                     .parse::<u32>()
@@ -113,7 +123,7 @@ impl SettingsCommand {
             other => {
                 return Err(KeynookError::with_hint(
                     format!("There's no setting called {other}."),
-                    "Settings: approval, grant, mask, clipboard",
+                    "Settings: approval, grant, mask, clipboard, file-approval",
                 )
                 .into());
             }

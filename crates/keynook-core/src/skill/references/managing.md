@@ -14,7 +14,7 @@ before working on it; `keynook profile --all --json` gives each project's folder
 - `keynook profile --all --json`: every project that has profiles, with its folder.
 - `keynook share --json`: the keys every terminal and app gets.
 - `keynook settings --json`: `approval`, `grant_minutes` (0: until revoked), `mask`,
-  `clipboard_seconds`.
+  `clipboard_seconds`, `file_approval` (served .env files ask before they're read).
 
 ## Keys
 
@@ -54,8 +54,8 @@ before working on it; `keynook profile --all --json` gives each project's folder
 - `keynook allow --for 1h` approves the project here for a while; `keynook revoke` (or
   `--all`) ends approvals. Approving widens access: leave it to the person.
 - `keynook settings NAME VALUE` changes one: `approval on|off`, `grant 1h|never`,
-  `mask on|off`, `clipboard SECONDS`. Anything that widens access asks the person
-  first. Change settings only when the person asks.
+  `mask on|off`, `clipboard SECONDS`, `file-approval on|off`. Anything that widens access
+  asks the person first. Change settings only when the person asks.
 
 ## Keynook itself
 

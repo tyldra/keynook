@@ -581,6 +581,29 @@ impl Keynook {
     /// A protected profile (prod) asks every time, even with approval off, and keeps
     /// no grant.
     pub fn access(&self, plan: &Plan, command: Option<&str>, now: OffsetDateTime) -> Access {
+        let asking = self.settings().approval;
+        self.access_when(plan, command, now, asking)
+    }
+
+    /// Like `access`, for a program reading a served .env file named `file`: it asks with
+    /// approval off too, unless file approval is off as well.
+    pub fn access_file(&self, plan: &Plan, file: &str, now: OffsetDateTime) -> Access {
+        let settings = self.settings();
+        self.access_when(
+            plan,
+            Some(file),
+            now,
+            settings.approval || settings.file_approval,
+        )
+    }
+
+    fn access_when(
+        &self,
+        plan: &Plan,
+        command: Option<&str>,
+        now: OffsetDateTime,
+        asking: bool,
+    ) -> Access {
         if plan.environment.as_ref().is_some_and(EnvName::is_protected) {
             let keys = plan.filled().count();
             if keys == 0 {
@@ -598,10 +621,10 @@ impl Keynook {
                 Approval::Unavailable(reason) => Access::Unavailable(reason),
             };
         }
-        let settings = self.settings();
-        if !settings.approval {
+        if !asking {
             return Access::Granted(None);
         }
+        let settings = self.settings();
         let grants = self.grants();
         if let Some(until) = grants.active(&plan.project.id, now) {
             return Access::Granted(Some(until));
@@ -613,9 +636,11 @@ impl Keynook {
         self.ask(plan, command, keys, settings.grant_minutes, now)
     }
 
-    /// Asks for a grant of `minutes` now, whatever grant there is.
+    /// Asks for a grant of `minutes` now, whatever grant there is. With approval off it
+    /// still grants, for the served .env files that ask.
     pub fn allow(&self, plan: &Plan, minutes: u32, now: OffsetDateTime) -> Access {
-        if !self.settings().approval {
+        let settings = self.settings();
+        if !settings.approval && !settings.file_approval {
             return Access::Granted(None);
         }
         let keys = plan.filled().count().max(1);
@@ -811,6 +836,82 @@ mod tests {
 
     fn now() -> OffsetDateTime {
         OffsetDateTime::from_unix_timestamp(1_800_000_000).unwrap()
+    }
+
+    /// Says yes, counting each time it's asked.
+    struct Counting(std::sync::atomic::AtomicUsize);
+
+    impl Approver for Counting {
+        fn approve(&self, _: &Request) -> Approval {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            Approval::Approved
+        }
+    }
+
+    #[test]
+    fn a_served_file_asks_once_even_with_approval_off() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("app");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join(".env.example"),
+            "OPENAI_API_KEY=
+",
+        )
+        .unwrap();
+        let counting = Arc::new(Counting(Default::default()));
+        let k = Keynook {
+            environment: KeynookEnvironment::new(|_| None, home.path().to_owned()),
+            store: Arc::new(MemoryStore::with(&[("OPENAI_API_KEY", "sk-1234567890")])),
+            approver: counting.clone(),
+            store_name: "test store",
+        };
+        assert!(!k.settings().approval && k.settings().file_approval);
+        let asked = || counting.0.load(std::sync::atomic::Ordering::SeqCst);
+        let plan = k.plan(&Project::find(&root)).unwrap();
+        assert_eq!(k.access(&plan, None, now()), Access::Granted(None));
+        assert_eq!(asked(), 0, "keynook run doesn't ask with approval off");
+        let Access::Granted(Some(until)) = k.access_file(&plan, ".env", now()) else {
+            panic!("approved, with a grant")
+        };
+        assert_eq!(asked(), 1, "the first read of a served file asks");
+        assert_eq!(
+            k.access_file(&plan, ".env.development", now()),
+            Access::Granted(Some(until))
+        );
+        assert_eq!(asked(), 1, "the grant answers the next read");
+        assert_eq!(
+            k.access_file(&plan, ".env", until),
+            Access::Granted(Some(until + Duration::minutes(15)))
+        );
+        assert_eq!(asked(), 2, "and asks again once it ends");
+
+        let mut settings = k.settings();
+        settings.file_approval = false;
+        k.settings_file().save(&settings).unwrap();
+        k.grants().revoke(None, now()).unwrap();
+        assert_eq!(k.access_file(&plan, ".env", now()), Access::Granted(None));
+        assert_eq!(asked(), 2, "file approval off: no question");
+    }
+
+    #[test]
+    fn allow_grants_for_served_files_with_approval_off() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("app");
+        std::fs::create_dir_all(&root).unwrap();
+        let k = Keynook {
+            environment: KeynookEnvironment::new(|_| None, home.path().to_owned()),
+            store: Arc::new(MemoryStore::default()),
+            approver: Arc::new(FixedApprover(Approval::Approved)),
+            store_name: "test store",
+        };
+        let project = Project::find(&root);
+        let plan = k.plan(&project).unwrap();
+        assert!(matches!(
+            k.allow(&plan, 60, now()),
+            Access::Granted(Some(_))
+        ));
+        assert!(k.grants().active(&project.id, now()).is_some());
     }
 
     #[test]

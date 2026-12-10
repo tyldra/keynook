@@ -199,7 +199,7 @@ A name a profile doesn't hold comes from your own key, so keys that are the same
 
 ### Profiles as .env files
 
-Most tools already pick a profile by the file they read: `next dev` and `vite` read `.env.development`, `next build` and `next start` read `.env.production`, `vite --mode qa` and `node --env-file=.env.qa` read `.env.qa`. Turn this on once, and Keynook keeps those files in the project, answered from the profiles, with nothing written to disk (macOS and Linux):
+Most tools already pick a profile by the file they read: `next dev` and `vite` read `.env.development`, `next build` and `next start` read `.env.production`, `vite --mode qa` reads `.env.qa`. Turn this on once, and Keynook keeps those files in the project, answered from the profiles, with nothing written to disk (macOS and Linux):
 
 ```sh
 cd ~/code/shop
@@ -212,24 +212,39 @@ The project's scripts stay as they were, with no `keynook` in them:
 "scripts": {
   "dev":   "next dev",
   "build": "next build",
-  "qa":    "node --env-file=.env.qa server.js"
+  "qa":    "node --env-file-if-exists=.env.qa server.js"
 }
 ```
 
 `npm run dev` gets dev's values, `npm run build` prod's and `npm run qa` qa's, and different terminals can run different profiles at once. Each profile is a file `.env.<profile>`; dev and prod also answer as `.env.development` and `.env.production`, the names frameworks read. `.env` holds the keys the project reads that no profile fills. A new profile gets its file at once, and `keynook env-file off` removes them all.
 
-The files are named pipes that a small background server answers (a LaunchAgent on macOS, a systemd user service on Linux); it sleeps until a program reads one. Any program that reads them gets the values, as it would from a `.env` file, once the project is approved, and what it prints isn't masked. A real file of the same name is left alone: move its values with `keynook scan` first.
+**The first read asks you.** When a program first reads one of the files, Keynook asks with Touch ID or your password, even with approval off, and the yes lasts as long as any approval (15 minutes unless you change it with `keynook settings grant`). A tool reading several files at once asks once. Say no and the file holds only a comment saying so. `keynook allow --for 8h` approves the project ahead of time; `keynook settings file-approval off` lets programs read the files without asking. **Prod asks every time** its keys go out.
 
-Or put the profile in the scripts, which also masks what they print:
+### Reading the files from any tool
 
-```json
-"scripts": {
-  "dev":   "keynook run --profile dev -- next dev",
-  "start": "keynook run --profile prod -- next start"
-}
-```
+A tool that reads .env files itself needs nothing. Anything else reads one with a flag or a line, and these forms also carry on when the file isn't there:
 
-Either way, **prod asks you every time** its keys go out, with Touch ID or your password, even with approval off.
+| Tool | Reads `.env.qa` with |
+| --- | --- |
+| Next.js, Vite, Remix, Nuxt, Astro | nothing: they read `.env.development`, `.env.production` and `--mode qa` themselves |
+| Node (22.9 or later) | `node --env-file-if-exists=.env.qa app.js` |
+| Bun | `bun --env-file=.env.qa app.ts` |
+| Deno | `deno run --env-file=.env.qa main.ts` |
+| Docker Compose | `env_file: [{ path: .env.qa, required: false }]` |
+| Python, Ruby, Go, PHP | the dotenv library: `load_dotenv(".env.qa")`, `Dotenv.load(".env.qa")`, `godotenv.Load(".env.qa")` |
+
+A program that reads only its environment, such as `psql` or `curl` typed by hand, takes its keys from `keynook run -- <command>` instead.
+
+### Teammates without Keynook
+
+Nothing Keynook does goes into the repository: the files are pipes on your machine, each listed in your own `.git/info/exclude`, never in `.gitignore` or a commit. A teammate without Keynook keeps their own `.env.qa`, or none, and runs the same `npm run qa`. So:
+
+- Keep `keynook` out of shared scripts and config; use the forms above, which work with your served file, their real file or no file.
+- List the names a project reads in a committed `.env.example` with no values. Keynook reads it, and it tells a teammate what to fill.
+
+### What the files can't do
+
+What a program prints from them isn't masked, since nothing stands between it and your terminal. For a command whose output others will see, run it as `keynook run --profile qa -- <command>`, which shows each value as `<NAME>`. A real file of the same name is left alone: move its values with `keynook scan` first.
 
 If the project already has a `.env` with the real values, `keynook scan` moves them into your secret store instead of `keynook add`. For a tool that reads `.env` itself, such as Docker Compose, `keynook env-file -- docker compose up` serves it without writing it to disk only while the command runs, when the project's files aren't always on (macOS and Linux). Before handing the project to a coding agent, `keynook allow --for 1h` lets its commands run for an hour without asking; the agent still never sees the values.
 

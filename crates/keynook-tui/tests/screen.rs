@@ -919,6 +919,15 @@ fn settings_offer_project_shells_updates_and_uninstall() {
         1,
         "loading keys in shells asks the person"
     );
+    press(&mut screen, &host, KeyCode::Down);
+    assert!(drawn(&mut screen).contains("Ask before .env files are read"));
+    assert!(host.keynook.settings().file_approval, "on by default");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(!host.keynook.settings().file_approval);
+    assert_eq!(host.asked.get(), 2, "turning it off asks the person");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(host.keynook.settings().file_approval);
+    assert_eq!(host.asked.get(), 2, "turning it back on doesn't");
     for _ in 0..3 {
         press(&mut screen, &host, KeyCode::Down);
     }

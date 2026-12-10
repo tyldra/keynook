@@ -111,7 +111,12 @@ fn the_server_keeps_each_profile_as_a_pipe_and_removes_them_when_it_stops() {
     let config = tempfile::tempdir().unwrap();
     std::fs::create_dir(project.path().join(".git")).unwrap();
     std::fs::write(project.path().join(".env"), "A_KEY=plain\n").unwrap();
-    for arguments in [&["env-file", "on"][..], &["profile", "qa", "--new"]] {
+    // No prompt can show in a test: let the served files be read without asking.
+    for arguments in [
+        &["settings", "file-approval", "off"][..],
+        &["env-file", "on"],
+        &["profile", "qa", "--new"],
+    ] {
         let output = keynook(project.path(), config.path(), arguments)
             .output()
             .unwrap();

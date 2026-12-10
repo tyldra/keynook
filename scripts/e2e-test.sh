@@ -233,6 +233,9 @@ if [ "$system" != windows ]; then
   ok "env-file removes the pipe when stopped"
 
   # env-file on: a preview starts no service, so the server runs here by hand.
+  # No prompt can show here: let the served files be read without asking.
+  kn settings file-approval off >/dev/null 2>&1 || fail "settings file-approval off"
+  expect_has "settings --json gives file approval" "$(kn settings --json)" '"file_approval": false'
   kn env-file on >/dev/null 2>&1 || fail "env-file on: $(kn env-file on 2>&1)"
   kn profile e2eqa --new >/dev/null 2>&1
   "$program" __serve >/dev/null 2>&1 &

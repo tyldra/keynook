@@ -40,8 +40,9 @@ A program needs keys. From the project's folder, look first: `keynook status --j
 the project's profile, what it reads, what's missing, and whether Keynook serves its .env
 files (`env_files`).
 
-- A tool that reads .env files itself (Next.js, Vite, `node --env-file`, dotenv, Docker
-  Compose) and `env_files` lists them: run the command as it is, such as `npm run dev`.
+- A tool that reads .env files itself (Next.js, Vite, `node --env-file-if-exists`, dotenv,
+  Docker Compose) and `env_files` lists them: run the command as it is, such as
+  `npm run dev`. The first read may wait for the person to approve.
 - Anything else: `keynook run -- <command>`. It gets the names the project reads, and any
   value it prints shows as `<NAME>`.
 - A missing key: its `add_with` is the command that adds it where it belongs. The person
@@ -54,8 +55,8 @@ Exit status 77 means the person didn't approve; don't retry in a loop.
 Read the file that matches the task:
 
 - [references/running.md](references/running.md): `run`, profiles (dev, qa, prod) for one
-  command or as .env files, package.json scripts, tools that read .env themselves,
-  approval and exit status 77.
+  command or as .env files, the flag each tool reads a file with, package.json scripts
+  that work for teammates without Keynook, approval and exit status 77.
 - [references/managing.md](references/managing.md): every command for keys, profiles,
   projects and settings without a terminal, with `--json` to look first.
 - [references/troubleshooting.md](references/troubleshooting.md): a missing key, a tool

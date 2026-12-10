@@ -235,9 +235,9 @@ pub struct Screen {
     pub page: Page,
 }
 
-/// Approval, its length, masking, the clipboard, shells in this project, updates, a backup,
-/// uninstall.
-pub const SETTINGS_ROWS: usize = 8;
+/// Approval, its length, masking, the clipboard, shells in this project, asking before .env
+/// files are read, updates, a backup, uninstall.
+pub const SETTINGS_ROWS: usize = 9;
 /// The welcome's choices: add a key, set up coding agents, go to the keys.
 pub const WELCOME_ROWS: usize = 3;
 
@@ -1323,13 +1323,24 @@ impl Screen {
                     }
                     4 => return self.toggle_shell(host),
                     5 => {
+                        if settings.file_approval
+                            && let Err(error) = host.confirm_person(
+                                "let programs read served .env files without asking",
+                            )
+                        {
+                            self.fail(error);
+                            return;
+                        }
+                        settings.file_approval = !settings.file_approval;
+                    }
+                    6 => {
                         match host.check_updates() {
                             Ok(text) => self.say(text),
                             Err(error) => self.fail(error),
                         }
                         return;
                     }
-                    6 => {
+                    7 => {
                         match host.backup() {
                             Ok(()) => self.quit = true,
                             Err(error) => self.fail(error),
@@ -1400,6 +1411,10 @@ impl Screen {
                 format!("{} seconds", self.settings.clipboard_seconds),
             ),
             ("Shells in this project load its keys", shell),
+            (
+                "Ask before .env files are read",
+                on(self.settings.file_approval),
+            ),
             ("Check for a newer version", "now".to_owned()),
             ("Back up every key", "to an encrypted file…".to_owned()),
             ("Uninstall Keynook", "…".to_owned()),

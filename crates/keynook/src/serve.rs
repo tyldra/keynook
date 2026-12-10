@@ -37,8 +37,8 @@ mod unix {
     use std::os::fd::AsRawFd;
     use std::os::unix::fs::OpenOptionsExt;
     use std::path::{Path, PathBuf};
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::{Arc, Mutex, PoisonError};
     use std::time::{Duration, Instant};
 
     use keynook_core::Access;
@@ -233,7 +233,21 @@ mod unix {
         }
     }
 
-    /// The file's text, after approval; an empty file when it isn't approved.
+    /// What a file holds when reading it wasn't approved: a comment, which every .env reader
+    /// skips, saying why it's empty.
+    const NOT_APPROVED: &str = "# Keynook left this file empty: reading it wasn't approved.\n";
+    const NO_PROMPT: &str = "# Keynook couldn't ask for approval here. Approve this project with: keynook allow --for 1h\n";
+
+    /// After a no, reads within this long get the same no without asking again, so a tool that
+    /// rereads, or restarts, doesn't bring the question back at once.
+    const REFUSED_FOR: Duration = Duration::from_secs(10);
+
+    /// One question at a time: a tool reading .env and .env.development together gets one
+    /// prompt, and the second read finds the grant the first one made. Also holds when each
+    /// project was last refused.
+    static ASKING: Mutex<Vec<(PathBuf, Instant)>> = Mutex::new(Vec::new());
+
+    /// The file's text, after approval; a comment saying why when it isn't approved.
     fn values(context: &Context, source: &Source, label: &str) -> String {
         let Ok(plan) = context
             .keynook
@@ -241,17 +255,29 @@ mod unix {
         else {
             return String::new();
         };
-        match context
-            .keynook
-            .access(&plan, Some(label), OffsetDateTime::now_utc())
         {
-            Access::Granted(_) => context
+            let mut refused = ASKING.lock().unwrap_or_else(PoisonError::into_inner);
+            refused.retain(|(_, at)| at.elapsed() < REFUSED_FOR);
+            if refused.iter().any(|(root, _)| *root == source.project.root) {
+                return NOT_APPROVED.into();
+            }
+            match context
                 .keynook
-                .values(&plan)
-                .map(|values| env_files::render(&values))
-                .unwrap_or_default(),
-            Access::Denied | Access::Unavailable(_) => String::new(),
+                .access_file(&plan, label, OffsetDateTime::now_utc())
+            {
+                Access::Granted(_) => {}
+                Access::Denied => {
+                    refused.push((source.project.root.clone(), Instant::now()));
+                    return NOT_APPROVED.into();
+                }
+                Access::Unavailable(_) => return NO_PROMPT.into(),
+            }
         }
+        context
+            .keynook
+            .values(&plan)
+            .map(|values| env_files::render(&values))
+            .unwrap_or_default()
     }
 
     fn write(mut pipe: std::fs::File, text: &str) {

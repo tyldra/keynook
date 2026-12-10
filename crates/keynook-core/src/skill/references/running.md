@@ -29,22 +29,37 @@ name it reads, with `add_with` on a missing one.
   `.env.production`. `.env` holds the keys the project reads that no profile fills.
 - Tools pick the profile by the file they already read, so run commands as they are:
   `next dev` and `vite` read `.env.development` (dev), `next build` and `next start` read
-  `.env.production` (prod), `vite --mode qa` and `node --env-file=.env.qa server.js` read
-  `.env.qa`. Several profiles can run at once in different terminals.
+  `.env.production` (prod), `vite --mode qa` reads `.env.qa`. Several profiles can run at
+  once in different terminals.
+- The first read asks the person (Touch ID or password), even with approval off; one yes
+  lasts as long as any approval. A command that seems to hang on start may be waiting for
+  that prompt: tell the person. A file holding only a `# Keynook` comment wasn't approved.
 - Never read those files yourself (`cat`, an editor, code), and never write a real file in
   their place. What a program prints from them isn't masked.
 - Turning it on or off (`keynook env-file on` / `off`) is the person's choice: suggest it
   when they want scripts left unchanged, and run it only when they ask. macOS and Linux.
 
-## package.json scripts
+## Reading a profile's file from any tool
 
-Two ways; ask which the person wants:
+When a tool doesn't read .env files itself, give it the file with a form that carries on
+when the file is missing, so the script works for teammates without Keynook too:
 
-- Files served (`keynook env-file on`): leave the scripts as they are, such as
-  `"dev": "next dev"`, `"build": "next build"`, `"qa": "node --env-file=.env.qa server.js"`.
-- Or put Keynook in the scripts, which also masks output:
-  `"dev": "keynook run --profile dev -- next dev"`,
-  `"start": "keynook run --profile prod -- next start"`.
+- Node 22.9 or later: `node --env-file-if-exists=.env.qa app.js` (not `--env-file`, which
+  fails without the file)
+- Bun: `bun --env-file=.env.qa app.ts`; Deno: `deno run --env-file=.env.qa main.ts`
+- Docker Compose: `env_file: [{ path: .env.qa, required: false }]`
+- Python, Ruby, Go, PHP: the dotenv library, such as `load_dotenv(".env.qa")`
+- A program that reads only its environment (`psql`, `curl`): `keynook run -- <command>`
+
+## package.json scripts and teammates
+
+- Leave scripts free of `keynook`: teammates may not have it. With the files served, write
+  them as above: `"dev": "next dev"`, `"qa": "node --env-file-if-exists=.env.qa server.js"`.
+- Never add Keynook's files to `.gitignore` or a commit; Keynook keeps them out of git
+  itself, in the person's own `.git/info/exclude`.
+- Keep the names the project reads in a committed `.env.example`, with no values.
+- `keynook run --profile qa -- <command>` belongs in the person's own terminal, or in a
+  script only when they ask and everyone who runs it has Keynook.
 
 ## A tool that reads .env, files not served
 
