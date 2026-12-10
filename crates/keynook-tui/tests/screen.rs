@@ -7,10 +7,10 @@ use std::sync::Arc;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use keynook_core::approval::{Approval, FixedApprover};
 use keynook_core::paths::KeynookEnvironment;
-use keynook_core::project::Project;
+use keynook_core::project::{EnvName, Project};
 use keynook_core::store::MemoryStore;
 use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
-use keynook_tui::{Host, Mode, SHAKE_FRAMES, Screen, Tone, render, text};
+use keynook_tui::{Host, Mode, Page, Row, SHAKE_FRAMES, Screen, Tone, render, text};
 
 const VALUE: &str = "sk-live-abcdefghijklmnop";
 
@@ -639,85 +639,193 @@ fn tab_puts_a_new_key_in_a_profile() {
     );
 }
 
+/// Moves to the first row `wanted` takes, from the top.
+fn select_row(screen: &mut Screen, host: &TestHost, wanted: impl Fn(&Row) -> bool) {
+    press(screen, host, KeyCode::Home);
+    for _ in 0..40 {
+        if screen.selected_row().is_some_and(&wanted) {
+            return;
+        }
+        press(screen, host, KeyCode::Down);
+    }
+    panic!("no such row: {:?}", screen.rows);
+}
+
+fn is_profile(row: &Row, project: &str, profile: &str) -> bool {
+    matches!(row, Row::Profile { place, .. }
+        if place.project.name() == project && place.profile.as_str() == profile)
+}
+
 #[test]
-fn p_lists_profiles_and_switches_makes_and_deletes_them() {
+fn p_shows_every_project_with_its_profiles_and_keys() {
     let home = tempfile::tempdir().unwrap();
     let host = host(home.path(), true);
-    let mut screen = Screen::new(&host);
     let project = host.project.clone().unwrap();
-    let token = KeyName::new("GH_TOKEN").unwrap();
-    let profile = |name: &str| keynook_core::project::EnvName::new(name).unwrap();
-    for (name, value) in [("dev", "dev-token-1"), ("prod", "prod-token-1")] {
+    let profile = |name: &str| EnvName::new(name).unwrap();
+    let key = |name: &str| KeyName::new(name).unwrap();
+    let value = |text: &str| SecretValue::new(text).unwrap();
+    for (name, text) in [("dev", "dev-token-1"), ("prod", "prod-token-1")] {
         host.keynook
             .add_to_environment(
                 &project,
                 &profile(name),
-                &token,
-                &SecretValue::new(value).unwrap(),
+                &key("GH_TOKEN"),
+                &value(text),
                 false,
             )
             .unwrap();
     }
-    screen.reload(&host);
+    // Another project with a profile; one without any stays off the page.
+    let blog = Project::find(&home.path().join("blog"));
+    host.keynook
+        .add_to_environment(
+            &blog,
+            &profile("qa"),
+            &key("BLOG_KEY"),
+            &value("blog-secret-9"),
+            false,
+        )
+        .unwrap();
+    let quiet = Project::find(&home.path().join("quiet"));
+    host.keynook.set_shell(&quiet, true).unwrap();
+    let mut screen = Screen::new(&host);
 
+    // The whole view turns into the profiles: each project, its profiles, their keys.
     press(&mut screen, &host, KeyCode::Char('p'));
+    assert_eq!(screen.page, Page::Profiles);
     let shown = drawn(&mut screen);
-    assert!(shown.contains("Profiles ·"), "{shown}");
-    assert!(shown.contains("● dev"), "dev is in use: {shown}");
-    assert!(shown.contains("○ prod"), "{shown}");
+    assert!(shown.contains("keynook  Profiles"), "{shown}");
+    let at = |text: &str| {
+        shown
+            .find(text)
+            .unwrap_or_else(|| panic!("{text} isn't shown: {shown}"))
+    };
+    let order = [
+        "app", "● dev", "GH_TOKEN", "○ prod", "blog", "○ qa", "BLOG_KEY",
+    ];
+    assert!(
+        order.windows(2).all(|pair| at(pair[0]) < at(pair[1])),
+        "the project here first, then the others: {shown}"
+    );
+    assert!(!shown.contains("quiet"), "{shown}");
     assert!(shown.contains("asks every time"), "prod warns: {shown}");
-    assert!(shown.contains("1 key"), "counts, never values: {shown}");
-    assert!(!shown.contains("token-1"), "{shown}");
+    assert!(shown.contains("in use"), "{shown}");
+    for hidden in ["token-1", "blog-secret"] {
+        assert!(!shown.contains(hidden), "values stay hidden: {shown}");
+    }
+    assert!(
+        screen
+            .selected_row()
+            .is_some_and(|row| is_profile(row, "app", "dev")),
+        "opens on the profile in use"
+    );
 
-    // Enter on prod switches to it and closes the panel.
-    press(&mut screen, &host, KeyCode::Down);
+    // Enter on prod uses it.
+    select_row(&mut screen, &host, |row| is_profile(row, "app", "prod"));
     press(&mut screen, &host, KeyCode::Enter);
-    assert!(matches!(screen.mode, Mode::Browse));
     assert_eq!(
         host.keynook.plan(&project).unwrap().environment,
         Some(profile("prod"))
     );
-    assert!(drawn(&mut screen).contains("● prod"));
 
-    // n makes an empty one; the name is lowercased as typed.
-    press(&mut screen, &host, KeyCode::Char('p'));
+    // a adds a value to the selected profile; tab doesn't move it anywhere else.
+    press(&mut screen, &host, KeyCode::Char('a'));
+    assert!(drawn(&mut screen).contains("New key in app prod"));
+    type_text(&mut screen, &host, "new_key");
+    press(&mut screen, &host, KeyCode::Enter);
+    type_text(&mut screen, &host, "new-value-1");
+    press(&mut screen, &host, KeyCode::Tab);
+    press(&mut screen, &host, KeyCode::Enter);
+    let stored = |name: &str| {
+        host.keynook
+            .environment_value(&project, &profile("prod"), &key(name))
+            .unwrap()
+            .map(|v| v.exposed().to_owned())
+    };
+    assert_eq!(stored("NEW_KEY").as_deref(), Some("new-value-1"));
+    assert!(host.keynook.value(&key("NEW_KEY")).unwrap().is_none());
+    assert!(matches!(
+        screen.selected_row(),
+        Some(Row::ProfileKey { name, .. }) if name.as_str() == "NEW_KEY"
+    ));
+
+    // e changes it; d deletes it once the person says yes.
+    press(&mut screen, &host, KeyCode::Char('e'));
+    type_text(&mut screen, &host, "changed-2");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert_eq!(stored("NEW_KEY").as_deref(), Some("changed-2"));
+    press(&mut screen, &host, KeyCode::Char('d'));
+    assert!(drawn(&mut screen).contains("Delete NEW_KEY from prod"));
+    press(&mut screen, &host, KeyCode::Char('y'));
+    assert_eq!(stored("NEW_KEY"), None);
+
+    // Another project's value copies after the person approves.
+    select_row(
+        &mut screen,
+        &host,
+        |row| matches!(row, Row::ProfileKey { name, .. } if name.as_str() == "BLOG_KEY"),
+    );
+    press(&mut screen, &host, KeyCode::Enter);
+    assert_eq!(host.copied.get(), 1);
+
+    // n makes a profile in the selected row's project.
     press(&mut screen, &host, KeyCode::Char('n'));
+    assert!(drawn(&mut screen).contains("New profile for blog"));
     type_text(&mut screen, &host, "Staging");
     press(&mut screen, &host, KeyCode::Enter);
     assert!(
-        matches!(screen.mode, Mode::Profiles { .. }),
-        "back in the panel"
-    );
-    assert!(
         host.keynook
             .projects()
-            .load(&project)
+            .load(&blog)
             .unwrap()
             .environments
             .contains(&profile("staging"))
     );
-    assert!(drawn(&mut screen).contains("staging"));
+    assert!(
+        screen
+            .selected_row()
+            .is_some_and(|row| is_profile(row, "blog", "staging"))
+    );
+    assert!(drawn(&mut screen).contains("no keys · a to add one"));
 
-    // d asks, then deletes the selected one and its values; your own keys stay.
-    let at = screen
-        .environments
-        .iter()
-        .position(|p| *p == profile("dev"))
-        .unwrap();
-    screen.mode = Mode::Profiles { selected: at };
+    // tab shows every value on the page, and the header says so.
+    press(&mut screen, &host, KeyCode::Tab);
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("values shown"), "{shown}");
+    assert!(
+        shown.contains("prod-token-1") && shown.contains("blog-secret-9"),
+        "{shown}"
+    );
+    press(&mut screen, &host, KeyCode::Tab);
+    assert!(!drawn(&mut screen).contains("prod-token-1"));
+
+    // d on a profile asks, then deletes it and its values; your own keys stay.
+    select_row(&mut screen, &host, |row| is_profile(row, "app", "dev"));
     press(&mut screen, &host, KeyCode::Char('d'));
-    assert!(drawn(&mut screen).contains("Delete the dev profile"));
+    assert!(drawn(&mut screen).contains("Delete the dev profile of app"));
     press(&mut screen, &host, KeyCode::Char('y'));
-    assert!(matches!(screen.mode, Mode::Profiles { .. }));
     assert!(
         host.keynook
-            .environment_value(&project, &profile("dev"), &token)
+            .environment_value(&project, &profile("dev"), &key("GH_TOKEN"))
             .unwrap()
             .is_none()
     );
-    assert!(!screen.environments.contains(&profile("dev")));
+    assert!(
+        host.keynook
+            .value(&key("OPENAI_API_KEY"))
+            .unwrap()
+            .is_some()
+    );
+    assert!(!drawn(&mut screen).contains("○ dev"));
+
+    // p, or esc, goes back to the keys.
+    press(&mut screen, &host, KeyCode::Char('p'));
+    assert_eq!(screen.page, Page::Keys);
+    assert!(drawn(&mut screen).contains("All keys"));
+    press(&mut screen, &host, KeyCode::Char('p'));
     press(&mut screen, &host, KeyCode::Esc);
-    assert!(matches!(screen.mode, Mode::Browse));
+    assert_eq!(screen.page, Page::Keys);
+    assert!(!screen.quit);
 }
 
 #[test]

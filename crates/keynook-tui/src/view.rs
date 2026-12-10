@@ -1,6 +1,6 @@
 //! Turns the screen's state into lines of styled text, for any size.
 
-use crate::screen::{Mode, Prompt, Row, Screen};
+use crate::screen::{Mode, Page, Prompt, Row, Screen};
 
 /// How a piece of text looks. The terminal's own colours carry these, so the view follows
 /// its theme; without colour, symbols and weight still tell states apart.
@@ -143,10 +143,14 @@ fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     let mut lines: Vec<Line> = Vec::with_capacity(height);
 
     let mut header = vec![span(" keynook", Tone::Strong)];
-    if let Some(project) = &screen.project {
+    let keys_page = screen.page == Page::Keys;
+    if !keys_page {
+        header.push(span("  Profiles", Tone::Plain));
+    }
+    if let Some(project) = screen.project.as_ref().filter(|_| keys_page) {
         header.push(span(format!("  {}", project.name()), Tone::Plain));
     }
-    if let Some(environment) = &screen.environment {
+    if let Some(environment) = screen.environment.as_ref().filter(|_| keys_page) {
         // The one in use, then the others; prod says it asks, in words, not colour alone.
         if environment.is_protected() {
             header.push(span(
@@ -166,7 +170,7 @@ fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
             header.push(span(format!(" ○ {}", others.join(" ")), Tone::Dim));
         }
     }
-    if screen.shell {
+    if screen.shell && keys_page {
         header.push(span("  shells load keys", Tone::Dim));
     }
     if !screen.access.is_empty() {
@@ -176,6 +180,7 @@ fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
         header.push(span("  ◆ values shown", Tone::Warn));
     }
     match screen.shared.len() {
+        _ if !keys_page => {}
         0 => {}
         1 => header.push(span("  ◆ 1 key shared everywhere", Tone::Accent)),
         n => header.push(span(
@@ -199,12 +204,7 @@ fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     screen.bar = None;
     for (offset, line) in body.into_iter().take(body_height).enumerate() {
         let index = screen.top + offset;
-        if index == screen.selected
-            && screen
-                .rows
-                .get(index)
-                .is_some_and(|row| row.key().is_some())
-        {
+        if index == screen.selected && screen.rows.get(index).is_some_and(Row::selectable) {
             screen.bar = Some((list_top + offset, 0..width));
         }
         lines.push(fit(line, width));
@@ -239,6 +239,26 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
         .iter()
         .filter_map(Row::key)
         .map(|k| k.as_str().len())
+        .max()
+        .unwrap_or(0)
+        .min(36);
+    // On the Profiles page, the profiles line up, and so do the values under them.
+    let profile_width = screen
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::Profile { place, .. } => Some(place.profile.as_str().len()),
+            _ => None,
+        })
+        .max()
+        .unwrap_or(0);
+    let value_width = screen
+        .rows
+        .iter()
+        .filter_map(|row| match row {
+            Row::ProfileKey { name, .. } => Some(name.as_str().len()),
+            _ => None,
+        })
         .max()
         .unwrap_or(0)
         .min(36);
@@ -316,6 +336,62 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
                     line
                 }
             }
+            Row::Project { project, folder } => vec![
+                span(format!("   {}", project.name()), Tone::Strong),
+                span(format!("  {folder}"), Tone::Dim),
+            ],
+            Row::Profile {
+                place,
+                keys,
+                current,
+            } => {
+                let mut line = vec![
+                    marker,
+                    if *current {
+                        span("● ", Tone::Accent)
+                    } else {
+                        span("○ ", Tone::Dim)
+                    },
+                    span(
+                        format!("{:<profile_width$}  ", place.profile.as_str()),
+                        name_tone,
+                    ),
+                    span(
+                        match keys {
+                            0 => "no keys · a to add one".to_owned(),
+                            1 => "1 key".to_owned(),
+                            n => format!("{n} keys"),
+                        },
+                        Tone::Dim,
+                    ),
+                ];
+                if *current {
+                    line.push(span("  in use", Tone::Accent));
+                }
+                if place.profile.is_protected() {
+                    line.push(span("  asks every time", Tone::Warn));
+                }
+                line
+            }
+            Row::ProfileKey { place, name, hint } => {
+                let shown = screen.revealed.as_ref().and(screen.revealed_profiles.get(&(
+                    place.project.id.clone(),
+                    place.profile.clone(),
+                    name.clone(),
+                )));
+                let line = vec![
+                    marker,
+                    span("    ", Tone::Plain),
+                    span(format!("{:<value_width$}", name.as_str()), name_tone),
+                    span("  ", Tone::Plain),
+                    match shown {
+                        Some(value) => span(value.exposed(), Tone::Accent),
+                        None => span(hint.clone(), Tone::Dim),
+                    },
+                ];
+                fit_middle(line, 4, width)
+            }
+            Row::Note(note) => vec![span(format!("   {note}"), Tone::Dim)],
             Row::Key(key) => {
                 let mut line = vec![
                     marker,
@@ -384,69 +460,6 @@ fn settings(screen: &Screen, selected: usize) -> Vec<Line> {
                 ),
                 span(value.clone(), Tone::Accent),
             ]
-        })
-        .collect()
-}
-
-/// Each profile with its values' count, ● on the one in use, and prod's warning.
-fn profiles(screen: &Screen, selected: usize) -> Vec<Line> {
-    if screen.environments.is_empty() {
-        return vec![
-            vec![span(
-                "No profiles yet. A profile holds its own values",
-                Tone::Dim,
-            )],
-            vec![span(
-                "under the same names, like dev, qa and prod.",
-                Tone::Dim,
-            )],
-        ];
-    }
-    let width = screen
-        .environments
-        .iter()
-        .map(|p| p.as_str().len())
-        .max()
-        .unwrap_or(0);
-    screen
-        .environments
-        .iter()
-        .enumerate()
-        .map(|(index, profile)| {
-            let chosen = index == selected;
-            let current = screen.environment.as_ref() == Some(profile);
-            let keys = screen.profile_keys.get(index).copied().unwrap_or(0);
-            let mut line = vec![
-                if chosen {
-                    span("› ", Tone::Accent)
-                } else {
-                    span("  ", Tone::Plain)
-                },
-                if current {
-                    span("● ", Tone::Accent)
-                } else {
-                    span("○ ", Tone::Dim)
-                },
-                span(
-                    format!("{:<width$}   ", profile.as_str()),
-                    if chosen { Tone::Strong } else { Tone::Plain },
-                ),
-                span(
-                    if keys == 1 {
-                        "1 key ".to_owned()
-                    } else {
-                        format!("{keys} keys")
-                    },
-                    Tone::Dim,
-                ),
-            ];
-            if current {
-                line.push(span("  in use", Tone::Accent));
-            }
-            if profile.is_protected() {
-                line.push(span("  asks every time", Tone::Warn));
-            }
-            line
         })
         .collect()
 }
@@ -526,7 +539,6 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
             if *error { Tone::Error } else { Tone::Good },
         )]];
     }
-    let environments = screen.project.is_some();
     // w says what it would do to the selected key, so the footer shows its state too.
     let share = if screen
         .selected_key()
@@ -544,13 +556,32 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
         Mode::Prompt { .. }
         | Mode::ConfirmDelete(..)
         | Mode::ConfirmShare { .. }
-        | Mode::ConfirmUninstall => vec![main_hints(tab, share, environments, width)],
-        Mode::Settings { .. }
-        | Mode::Welcome { .. }
-        | Mode::Profiles { .. }
-        | Mode::ConfirmRemoveProfile(_) => {
-            vec![main_hints(tab, share, environments, width)]
+        | Mode::ConfirmUninstall => vec![page_hints(screen, tab, share, width)],
+        Mode::Settings { .. } | Mode::Welcome { .. } | Mode::ConfirmRemoveProfile(..) => {
+            vec![page_hints(screen, tab, share, width)]
         }
+        Mode::Browse if screen.help && screen.page == Page::Profiles => vec![
+            hints(
+                &[
+                    ("tab", tab),
+                    ("enter", "use or copy"),
+                    ("e", "edit"),
+                    ("d", "delete"),
+                    ("a", "add key"),
+                ],
+                width,
+            ),
+            hints(
+                &[
+                    ("n", "new profile"),
+                    ("p", "keys"),
+                    ("s", "settings"),
+                    ("?", "fewer"),
+                    ("q", "quit"),
+                ],
+                width,
+            ),
+        ],
         Mode::Browse if screen.help => vec![
             hints(
                 &[
@@ -575,34 +606,69 @@ fn footer(screen: &Screen, width: usize) -> Vec<Line> {
                 width,
             ),
         ],
-        Mode::Browse => vec![main_hints(tab, share, environments, width)],
+        Mode::Browse => vec![page_hints(screen, tab, share, width)],
     }
 }
 
-fn main_hints(tab: &str, share: &str, environments: bool, width: usize) -> Line {
-    // Two groups: on the left what acts on the selected key, on the right the rest, with
+type Hint<'a> = ((&'a str, &'a str), u8);
+
+/// The hints on the last line, for the page on show and the row selected.
+fn page_hints(screen: &Screen, tab: &str, share: &str, width: usize) -> Line {
+    if screen.page == Page::Keys {
+        return split_hints(
+            &[
+                (("enter", "copy"), 4),
+                (("e", "edit"), 8),
+                (("r", "rename"), 9),
+                (("d", "delete"), 7),
+                (("w", share), 5),
+            ],
+            &[
+                (("tab", tab), 6),
+                (("a", "add"), 3),
+                (("p", "profiles"), 3),
+                (("/", "search"), 10),
+                (("s", "settings"), 2),
+                (("?", "more"), 1),
+                (("q", "quit"), 0),
+            ],
+            width,
+        );
+    }
+    let selected: &[Hint] = match screen.selected_row() {
+        Some(Row::Profile { current: false, .. }) => &[
+            (("enter", "use"), 4),
+            (("a", "add key"), 5),
+            (("d", "delete"), 7),
+        ],
+        Some(Row::Profile { .. }) => &[(("a", "add key"), 5), (("d", "delete"), 7)],
+        Some(Row::ProfileKey { .. }) => &[
+            (("enter", "copy"), 4),
+            (("e", "edit"), 8),
+            (("d", "delete"), 7),
+            (("a", "add"), 5),
+        ],
+        _ => &[],
+    };
+    split_hints(
+        selected,
+        &[
+            (("tab", tab), 6),
+            (("n", "new profile"), 3),
+            (("p", "keys"), 2),
+            (("s", "settings"), 9),
+            (("?", "more"), 1),
+            (("q", "quit"), 0),
+        ],
+        width,
+    )
+}
+
+fn split_hints(selected: &[Hint], general: &[Hint], width: usize) -> Line {
+    // Two groups: on the left what acts on the selected row, on the right the rest, with
     // the room between them. Each hint has a rank: on a narrow terminal the highest go
     // first, and `?` lists everything.
-    let selected = [
-        (("enter", "copy"), 4),
-        (("e", "edit"), 8),
-        (("r", "rename"), 9),
-        (("d", "delete"), 7),
-        (("w", share), 5),
-    ];
-    let mut general = vec![
-        (("tab", tab), 6),
-        (("a", "add"), 3),
-        (("/", "search"), 10),
-        (("s", "settings"), 2),
-        (("?", "more"), 1),
-        (("q", "quit"), 0),
-    ];
-    // Profiles belong to a project.
-    if environments {
-        general.insert(2, (("p", "profiles"), 3));
-    }
-    let all: Vec<_> = selected.iter().chain(&general).collect();
+    let all: Vec<_> = selected.iter().chain(general).collect();
     let line = |keep: &[usize]| {
         let pick = |from: std::ops::Range<usize>| -> Vec<_> {
             keep.iter()
@@ -677,7 +743,7 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 name,
                 new: true,
                 share,
-                environment,
+                place,
             } => {
                 let not_shared = |what: String| {
                     // As wide as the yes, so tab doesn't resize the panel.
@@ -688,40 +754,54 @@ fn panel(screen: &Screen) -> Option<Panel> {
                         span(" ".repeat(pad), Tone::Plain),
                     ]
                 };
-                let place = match environment {
+                let shown = match place {
                     _ if *share => {
                         vec![span("◆ yes", Tone::Accent), span(SHARE_YES, Tone::Dim)]
                     }
-                    Some(environment) => not_shared(format!("  only this project's {environment}")),
+                    Some(place) if screen.project.as_ref() == Some(&place.project) => {
+                        not_shared(format!("  only this project's {}", place.profile))
+                    }
+                    Some(place) => not_shared(format!(
+                        "  only {}'s {}",
+                        place.project.name(),
+                        place.profile
+                    )),
                     None => not_shared(SHARE_NO.to_owned()),
                 };
-                let tab = match screen.next_place(*share, environment.as_ref()) {
+                let profile = place.as_ref().map(|p| &p.profile);
+                let tab = match screen.next_place(*share, profile) {
                     (true, _) => "share",
                     (false, None) => "keep private",
-                    (false, Some(_)) if environment.is_some() => "next profile",
+                    (false, Some(_)) if profile.is_some() => "next profile",
                     (false, Some(_)) => "profile",
+                };
+                // A key added on the Profiles page stays in the profile it was added to.
+                let keys = if screen.page == Page::Profiles {
+                    vec![("enter", "save"), ("esc", "cancel")]
+                } else {
+                    vec![("enter", "save"), ("tab", tab), ("esc", "cancel")]
                 };
                 Panel {
                     title: "New key".into(),
                     body: vec![
                         field("Name", vec![span(name.to_string(), Tone::Plain)]),
                         field("Value", typing("•".repeat(text.chars().count()))),
-                        field("Share", place),
+                        field("Share", shown),
                     ],
-                    keys: vec![("enter", "save"), ("tab", tab), ("esc", "cancel")],
+                    keys,
                 }
             }
             Prompt::Value {
                 name,
                 new: false,
-                environment: Some(environment),
+                place: Some(place),
                 ..
             } => Panel {
-                title: format!("Edit {name} in {environment}"),
+                title: format!("Edit {name} in {}", place.profile),
                 body: vec![
                     field("Value", typing("•".repeat(text.chars().count()))),
                     vec![span(
-                        format!("Replaces the value {environment} holds."),
+                        format!("Replaces the value {} holds.", place.profile),
                         Tone::Dim,
                     )],
                 ],
@@ -742,8 +822,16 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 body: vec![field("To", typing(text.clone()))],
                 keys: vec![("enter", "rename"), ("esc", "cancel")],
             },
-            Prompt::NewProfile => Panel {
-                title: "New profile".into(),
+            Prompt::NewProfileKey(place) => Panel {
+                title: format!("New key in {} {}", place.project.name(), place.profile),
+                body: vec![
+                    field("Name", typing(text.clone())),
+                    field("Value", vec![span("next", Tone::Dim)]),
+                ],
+                keys: vec![("enter", "next"), ("esc", "cancel")],
+            },
+            Prompt::NewProfile(project) => Panel {
+                title: format!("New profile for {}", project.name()),
                 body: vec![
                     field("Name", typing(text.clone())),
                     Vec::new(),
@@ -753,34 +841,10 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 keys: vec![("enter", "make"), ("esc", "cancel")],
             },
         }),
-        Mode::Profiles { selected } => Some(Panel {
-            title: match &screen.project {
-                Some(project) => format!("Profiles · {}", project.name()),
-                None => "Profiles".into(),
-            },
-            body: profiles(screen, *selected),
-            keys: if screen.environments.is_empty() {
-                vec![("n", "new"), ("esc", "close")]
-            } else {
-                vec![
-                    ("↑↓", "move"),
-                    ("enter", "use"),
-                    ("n", "new"),
-                    ("d", "delete"),
-                    ("esc", "close"),
-                ]
-            },
-        }),
-        Mode::ConfirmRemoveProfile(profile) => {
-            let keys = screen
-                .environments
-                .iter()
-                .position(|p| p == profile)
-                .and_then(|at| screen.profile_keys.get(at))
-                .copied()
-                .unwrap_or(0);
+        Mode::ConfirmRemoveProfile(place, keys) => {
+            let profile = &place.profile;
             Some(Panel {
-                title: format!("Delete the {profile} profile"),
+                title: format!("Delete the {profile} profile of {}", place.project.name()),
                 body: vec![
                     vec![span(
                         match keys {
@@ -832,8 +896,8 @@ fn panel(screen: &Screen) -> Option<Panel> {
             body: vec![vec![span("Its value can't be recovered.", Tone::Dim)]],
             keys: vec![("y", "delete"), ("esc", "keep")],
         }),
-        Mode::ConfirmDelete(name, Some(environment)) => Some(Panel {
-            title: format!("Delete {name} from {environment}"),
+        Mode::ConfirmDelete(name, Some(place)) => Some(Panel {
+            title: format!("Delete {name} from {}", place.profile),
             body: vec![vec![span(
                 "Its value there can't be recovered; your own key stays.",
                 Tone::Dim,

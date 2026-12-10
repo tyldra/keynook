@@ -255,6 +255,32 @@ impl Keynook {
             .within(&environment_scope(&project.id, environment))
     }
 
+    /// The projects the Profiles page lists: `here` first, with or without profiles, then
+    /// every other project that has one, by name.
+    pub fn profile_projects(&self, here: Option<&Project>) -> Result<Vec<(Project, ProjectEntry)>> {
+        let book = self.projects();
+        let mut others: Vec<(Project, ProjectEntry)> = book
+            .all()
+            .into_iter()
+            .filter(|(_, entry)| !entry.environments.is_empty())
+            .filter_map(|(_, entry)| {
+                let project = Project {
+                    id: entry.id.clone()?,
+                    root: entry.root.clone()?,
+                };
+                here.is_none_or(|here| here.id != project.id)
+                    .then_some((project, entry))
+            })
+            .collect();
+        others.sort_by_cached_key(|(project, _)| (project.name(), project.root.clone()));
+        let mut all = Vec::with_capacity(others.len() + 1);
+        if let Some(here) = here {
+            all.push((here.clone(), book.load(here)?));
+        }
+        all.extend(others);
+        Ok(all)
+    }
+
     /// The names stored in one of `project`'s profiles.
     pub fn environment_keys(
         &self,

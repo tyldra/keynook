@@ -285,7 +285,7 @@ With approval on, an agent can't approve itself: approving, turning approval off
 | tab | Show or hide every value |
 | `a`, `e`, `r`, `d` | Add a key, give it a new value, rename it, delete it (asks first). In New key, tab chooses where it goes: shared, private, or one of the project's profiles |
 | `w` | Share the selected key with every terminal and app, or stop sharing it |
-| `p` | The project's profiles: enter uses one, `n` makes one, `d` deletes one; the header shows ● the one in use |
+| `p` | Switch to the Profiles page: each project, its profiles and the values in each. Enter uses a profile or copies a value; `a` adds a value to the selected profile, `e` changes one, `d` deletes a value or a whole profile (asks first), `n` makes a profile. `p` or esc goes back to your keys |
 | `/` | Search |
 | `s` | Settings, loading this project's keys in its shells, checking for a newer version, and uninstalling |
 | `?` | Every key it takes |
