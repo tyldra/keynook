@@ -62,7 +62,6 @@ pub enum Row {
         name: KeyName,
         key: KeyName,
         present: bool,
-        environment: Option<EnvName>,
     },
     Key(KeyName),
     Blank,
@@ -146,10 +145,9 @@ pub enum Page {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Prompt {
-    /// A new key's name, and where it will go: shared, private, or a profile.
+    /// A new key's name, and whether it will be shared or private.
     NewName {
         share: bool,
-        place: Option<Place>,
     },
     /// A value for `name`; for a new key, `share` says whether to share it once saved, which
     /// it is unless the person keeps it private. With `place`, the value goes into that
@@ -230,10 +228,6 @@ pub struct Screen {
     /// The project's profile in use, and all of them.
     pub environment: Option<EnvName>,
     pub environments: Vec<EnvName>,
-    /// Hints for the values the profile in use holds, by name.
-    pub environment_hints: HashMap<KeyName, String>,
-    /// Those values while tab shows values.
-    pub revealed_environment: HashMap<KeyName, SecretValue>,
     /// Every profile value on the Profiles page while tab shows values.
     pub revealed_profiles: HashMap<(ProjectId, EnvName, KeyName), SecretValue>,
     /// Whether shells inside the project load its keys.
@@ -270,8 +264,6 @@ impl Screen {
             store_name: host.keynook().store_name,
             environment: None,
             environments: Vec::new(),
-            environment_hints: HashMap::new(),
-            revealed_environment: HashMap::new(),
             revealed_profiles: HashMap::new(),
             shell: false,
             page: Page::Keys,
@@ -320,7 +312,6 @@ impl Screen {
         self.access = access_text(keynook, self.project.as_ref(), &self.settings);
         self.environment = None;
         self.environments.clear();
-        self.environment_hints.clear();
         self.shell = false;
         if let Some(project) = &self.project
             && let Ok(plan) = keynook.plan(project)
@@ -328,32 +319,30 @@ impl Screen {
             self.environment = plan.environment.clone();
             self.environments = plan.entry.environments.iter().cloned().collect();
             self.shell = plan.entry.shell;
-            if let Some(environment) = &plan.environment {
-                for state in plan.needs.iter().filter(|n| n.in_environment) {
-                    let hint =
-                        match keynook.environment_value(project, environment, &state.need.name) {
-                            Ok(Some(value)) => value.hint(),
-                            Ok(None) => "gone".into(),
-                            Err(_) => "can't read".into(),
-                        };
-                    self.environment_hints.insert(state.need.name.clone(), hint);
-                }
-            }
+            // Names the profile in use fills stay on the Profiles page; here they are
+            // only counted.
+            let from_profile = plan.needs.iter().filter(|n| n.in_environment).count();
             let needs: Vec<Row> = plan
                 .needs
                 .iter()
+                .filter(|n| !n.in_environment)
                 .filter(|n| n.present || n.need.looks_secret())
                 .filter(|n| matches(&n.need.name))
                 .map(|n| Row::Need {
                     name: n.need.name.clone(),
                     key: n.need.key.clone(),
                     present: n.present,
-                    environment: n.in_environment.then(|| plan.environment.clone()).flatten(),
                 })
                 .collect();
-            if !needs.is_empty() && self.page == Page::Keys {
+            if (!needs.is_empty() || from_profile > 0) && self.page == Page::Keys {
                 rows.push(Row::Heading("Needed here".into()));
                 rows.extend(needs);
+                if let Some(profile) = plan.environment.as_ref().filter(|_| from_profile > 0) {
+                    rows.push(Row::Note(match from_profile {
+                        1 => format!("1 more comes from {profile} · p shows it"),
+                        n => format!("{n} more come from {profile} · p shows them"),
+                    }));
+                }
                 rows.push(Row::Blank);
             }
         }
@@ -376,7 +365,6 @@ impl Screen {
         // Values on show follow an add, a change, a rename or a delete.
         if self.revealed.is_some() {
             self.revealed = Some(self.read_values(host));
-            self.revealed_environment = self.read_environment_values(host);
             self.revealed_profiles = self.read_profile_values(host);
         }
         let selectable: Vec<usize> = self.selectable();
@@ -632,10 +620,7 @@ impl Screen {
             KeyCode::Enter | KeyCode::Char(' ') => match selected {
                 0 => {
                     self.mode = Mode::Prompt {
-                        prompt: Prompt::NewName {
-                            share: true,
-                            place: None,
-                        },
+                        prompt: Prompt::NewName { share: true },
                         text: String::new(),
                     }
                 }
@@ -674,10 +659,7 @@ impl Screen {
             KeyCode::Char('s') => self.mode = Mode::Settings { selected: 0 },
             KeyCode::Char('a') => {
                 self.mode = Mode::Prompt {
-                    prompt: Prompt::NewName {
-                        share: true,
-                        place: None,
-                    },
+                    prompt: Prompt::NewName { share: true },
                     text: String::new(),
                 }
             }
@@ -764,20 +746,9 @@ impl Screen {
         }
     }
 
-    /// The selected value when it comes from a profile, on either page, and where it lives.
+    /// The selected value when it comes from a profile, and where it lives.
     fn selected_profile_value(&self) -> Option<(KeyName, Place)> {
         match self.selected_row()? {
-            Row::Need {
-                name,
-                environment: Some(profile),
-                ..
-            } => Some((
-                name.clone(),
-                Place {
-                    project: self.project.clone()?,
-                    profile: profile.clone(),
-                },
-            )),
             Row::ProfileKey { place, name, .. } => Some((name.clone(), place.clone())),
             _ => None,
         }
@@ -929,45 +900,6 @@ impl Screen {
         }
     }
 
-    /// Where a new key can go, in the order tab moves through them: your own key shared,
-    /// then private, then each profile of the project (dev, qa and prod always offered).
-    pub fn places(&self) -> Vec<(bool, Option<EnvName>)> {
-        let mut places = vec![(true, None), (false, None)];
-        if self.project.is_some() {
-            let mut profiles: Vec<EnvName> = self.environments.clone();
-            for name in ["dev", "qa", "prod"] {
-                if let Ok(name) = EnvName::new(name)
-                    && !profiles.contains(&name)
-                {
-                    profiles.push(name);
-                }
-            }
-            places.extend(profiles.into_iter().map(|p| (false, Some(p))));
-        }
-        places
-    }
-
-    /// The place after (or with `back`, before) the one given, round again.
-    pub fn next_place(
-        &self,
-        share: bool,
-        environment: Option<&EnvName>,
-        back: bool,
-    ) -> (bool, Option<EnvName>) {
-        let places = self.places();
-        let at = places
-            .iter()
-            .position(|(s, p)| *s == share && p.as_ref() == environment)
-            .unwrap_or(0);
-        let count = places.len();
-        let next = if back {
-            (at + count - 1) % count
-        } else {
-            (at + 1) % count
-        };
-        places[next].clone()
-    }
-
     fn unlock(&mut self, host: &dyn Host) -> bool {
         if self.unlocked {
             return true;
@@ -1022,7 +954,6 @@ impl Screen {
             return;
         }
         self.revealed = Some(self.read_values(host));
-        self.revealed_environment = self.read_environment_values(host);
         self.revealed_profiles = self.read_profile_values(host);
     }
 
@@ -1051,22 +982,6 @@ impl Screen {
                     }),
                 _ => None,
             })
-            .collect()
-    }
-
-    /// The profile in use's values, read fresh.
-    fn read_environment_values(&self, host: &dyn Host) -> HashMap<KeyName, SecretValue> {
-        let (Some(project), Some(environment)) = (&self.project, &self.environment) else {
-            return HashMap::new();
-        };
-        self.environment_hints
-            .keys()
-            .filter_map(
-                |name| match host.keynook().environment_value(project, environment, name) {
-                    Ok(Some(value)) => Some((name.clone(), value)),
-                    _ => None,
-                },
-            )
             .collect()
     }
 
@@ -1138,28 +1053,18 @@ impl Screen {
                     *place = self.next_profile(place, key.code == KeyCode::BackTab);
                 }
             }
-            // A new key is shared as it's saved; tab keeps it private, or puts it in one of
-            // the project's profiles, and shift-tab goes back.
+            // A new key is shared as it's saved; tab keeps it private. Profile values are
+            // added on the Profiles page.
             KeyCode::Tab | KeyCode::BackTab => {
-                if let Prompt::NewName { share, place }
+                if let Prompt::NewName { share }
                 | Prompt::Value {
                     new: true,
                     share,
-                    place,
+                    place: None,
                     ..
                 } = &mut prompt
                 {
-                    let (next_share, next) = self.next_place(
-                        *share,
-                        place.as_ref().map(|p| &p.profile),
-                        key.code == KeyCode::BackTab,
-                    );
-                    *share = next_share;
-                    *place = next.and_then(|profile| {
-                        self.project
-                            .clone()
-                            .map(|project| Place { project, profile })
-                    });
+                    *share = !*share;
                 }
             }
             KeyCode::Backspace => {
@@ -1230,8 +1135,8 @@ impl Screen {
                 }
                 Err(error) => self.fail(KeynookError::new(error.to_string())),
             },
-            Prompt::NewName { share, place } => match KeyName::new(text.trim()) {
-                Ok(name) if place.is_none() && self.hints.contains_key(&name) => {
+            Prompt::NewName { share } => match KeyName::new(text.trim()) {
+                Ok(name) if self.hints.contains_key(&name) => {
                     self.say(format!("{name} is already here; press e to change it"))
                 }
                 Ok(name) => {
@@ -1240,7 +1145,7 @@ impl Screen {
                             name,
                             new: true,
                             share,
-                            place,
+                            place: None,
                         },
                         text: String::new(),
                     }

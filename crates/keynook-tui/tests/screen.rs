@@ -568,12 +568,12 @@ fn a_new_key_is_shared_as_it_is_saved() {
     let mut screen = Screen::new(&host);
     type_new_key(&mut screen, &host, "NEW_KEY");
     let shown = drawn(&mut screen);
-    assert!(shown.contains("Where  ● shared  ○ private"), "{shown}");
+    assert!(shown.contains("Share  ● shared  ○ private"), "{shown}");
     assert!(
         shown.contains("every new terminal and app gets it"),
         "{shown}"
     );
-    assert!(shown.contains("tab place"), "{shown}");
+    assert!(shown.contains("tab switch"), "{shown}");
     press(&mut screen, &host, KeyCode::Enter);
     let name = KeyName::new("NEW_KEY").unwrap();
     assert!(host.keynook.value(&name).unwrap().is_some());
@@ -590,10 +590,6 @@ fn tab_keeps_a_new_key_private() {
     press(&mut screen, &host, KeyCode::Tab);
     let shown = drawn(&mut screen);
     assert!(shown.contains("○ shared  ● private"), "{shown}");
-    assert!(
-        shown.contains("○ dev  ○ qa  ○ prod"),
-        "in a project, tab goes on to its profiles: {shown}"
-    );
     press(&mut screen, &host, KeyCode::Enter);
     let name = KeyName::new("NEW_KEY").unwrap();
     assert!(host.keynook.value(&name).unwrap().is_some());
@@ -602,35 +598,43 @@ fn tab_keeps_a_new_key_private() {
 }
 
 #[test]
-fn tab_puts_a_new_key_in_a_profile() {
+fn new_key_on_your_keys_offers_no_profiles() {
     let home = tempfile::tempdir().unwrap();
     let host = host(home.path(), true);
     let mut screen = Screen::new(&host);
-    // GH_TOKEN is missing; enter on it starts a new key for it.
-    select(&mut screen, &host, "GH_TOKEN");
-    press(&mut screen, &host, KeyCode::Enter);
-    type_text(&mut screen, &host, "dev-token-1");
-    press(&mut screen, &host, KeyCode::Tab);
-    press(&mut screen, &host, KeyCode::Tab);
+    press(&mut screen, &host, KeyCode::Char('a'));
     let shown = drawn(&mut screen);
-    assert!(shown.contains("only this project's dev"), "{shown}");
-    assert!(shown.contains("● dev"), "{shown}");
-    press(&mut screen, &host, KeyCode::Enter);
+    assert!(shown.contains("Share  ● shared  ○ private"), "{shown}");
+    for profile in ["○ dev", "○ qa", "○ prod"] {
+        assert!(
+            !shown.contains(profile),
+            "profiles are on their page: {shown}"
+        );
+    }
+    // Tab and shift-tab only switch between shared and private.
+    press(&mut screen, &host, KeyCode::Tab);
+    press(&mut screen, &host, KeyCode::Tab);
+    assert!(drawn(&mut screen).contains("● shared  ○ private"));
+    press(&mut screen, &host, KeyCode::BackTab);
+    assert!(drawn(&mut screen).contains("○ shared  ● private"));
+}
+
+#[test]
+fn profile_values_stay_on_the_profiles_page() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
     let project = host.project.clone().unwrap();
     let token = KeyName::new("GH_TOKEN").unwrap();
-    let dev = keynook_core::project::EnvName::new("dev").unwrap();
-    assert_eq!(
-        host.keynook
-            .environment_value(&project, &dev, &token)
-            .unwrap()
-            .unwrap()
-            .exposed(),
-        "dev-token-1"
-    );
-    assert!(
-        host.keynook.value(&token).unwrap().is_none(),
-        "it isn't one of your own keys"
-    );
+    host.keynook
+        .add_to_environment(
+            &project,
+            &EnvName::new("dev").unwrap(),
+            &token,
+            &SecretValue::new("dev-token-1").unwrap(),
+            false,
+        )
+        .unwrap();
+    let mut screen = Screen::new(&host);
     let lines = render(&mut screen, 100, 24);
     let header = &lines[0];
     assert!(
@@ -640,52 +644,22 @@ fn tab_puts_a_new_key_in_a_profile() {
         "the header names the profile as a chip: {}",
         text(header)
     );
-    let row = lines.iter().find(|l| text(l).contains("GH_TOKEN")).unwrap();
-    assert!(
-        row.iter()
-            .any(|s| s.tone == Tone::Chip && s.text == " dev "),
-        "the row says where its value comes from: {}",
-        text(row)
-    );
     let shown = drawn(&mut screen);
+    assert!(
+        !shown.contains("GH_TOKEN"),
+        "profile keys stay on the Profiles page: {shown}"
+    );
+    assert!(
+        shown.contains("1 more comes from dev · p shows it"),
+        "{shown}"
+    );
+    press(&mut screen, &host, KeyCode::Char('p'));
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("GH_TOKEN"), "{shown}");
     assert!(
         !shown.contains("dev-token-1"),
         "values stay hidden: {shown}"
     );
-}
-
-#[test]
-fn new_key_lists_every_place_and_shift_tab_goes_back() {
-    let home = tempfile::tempdir().unwrap();
-    let host = host(home.path(), true);
-    let mut screen = Screen::new(&host);
-    press(&mut screen, &host, KeyCode::Char('a'));
-    let shown = drawn(&mut screen);
-    assert!(
-        shown.contains("Where  ● shared  ○ private  ○ dev  ○ qa  ○ prod"),
-        "every place, already while naming it: {shown}"
-    );
-    type_text(&mut screen, &host, "db_url");
-    // Back from shared goes round to the last profile.
-    press(&mut screen, &host, KeyCode::BackTab);
-    assert!(drawn(&mut screen).contains("○ qa  ● prod"));
-    press(&mut screen, &host, KeyCode::Enter);
-    let shown = drawn(&mut screen);
-    assert!(shown.contains("○ qa  ● prod"), "the place stays: {shown}");
-    assert!(shown.contains("only this project's prod"), "{shown}");
-    type_text(&mut screen, &host, "postgres://prod-1");
-    press(&mut screen, &host, KeyCode::Enter);
-    let project = host.project.clone().unwrap();
-    let name = KeyName::new("DB_URL").unwrap();
-    assert_eq!(
-        host.keynook
-            .environment_value(&project, &EnvName::new("prod").unwrap(), &name)
-            .unwrap()
-            .unwrap()
-            .exposed(),
-        "postgres://prod-1"
-    );
-    assert!(host.keynook.value(&name).unwrap().is_none());
 }
 
 /// Moves to the first row `wanted` takes, from the top.
@@ -979,6 +953,39 @@ fn a_wide_terminal_shows_the_view_in_a_centred_card() {
         .find(|l| l.contains('▌'))
         .expect("a rail on the selected row");
     assert!(selected.chars().position(|c| c == '▌').unwrap() > left);
+}
+
+#[test]
+fn panels_share_the_lists_rail_and_deleting_ones_are_red() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    let tones = |screen: &mut Screen, text_in: &str| -> Vec<Tone> {
+        render(screen, 100, 30)
+            .into_iter()
+            .find(|line| text(line).contains(text_in))
+            .unwrap_or_else(|| panic!("{text_in} isn't drawn"))
+            .iter()
+            .map(|s| s.tone)
+            .collect()
+    };
+    select(&mut screen, &host, "STRIPE_KEY");
+    press(&mut screen, &host, KeyCode::Char('d'));
+    assert!(tones(&mut screen, "Delete STRIPE_KEY").contains(&Tone::Error));
+    press(&mut screen, &host, KeyCode::Esc);
+    press(&mut screen, &host, KeyCode::Char('e'));
+    let title = tones(&mut screen, "Edit STRIPE_KEY");
+    assert!(title.contains(&Tone::Accent) && !title.contains(&Tone::Error));
+    press(&mut screen, &host, KeyCode::Esc);
+    // Settings: the chosen row has the rail, and on and off carry symbols.
+    press(&mut screen, &host, KeyCode::Char('s'));
+    let shown = drawn(&mut screen);
+    assert!(
+        shown.contains("▌ Ask before a project reads its keys"),
+        "{shown}"
+    );
+    assert!(shown.contains("● on"), "{shown}");
+    assert!(tones(&mut screen, "Ask before a project").contains(&Tone::Selected));
 }
 
 #[test]

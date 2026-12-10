@@ -250,7 +250,6 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     let hint_width = screen
         .hints
         .values()
-        .chain(screen.environment_hints.values())
         .map(|hint| hint.chars().count())
         .max()
         .unwrap_or(0)
@@ -285,25 +284,6 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
                 vec![span("   Nothing matches.", Tone::Dim)]
             }
             Row::Empty => Vec::new(),
-            Row::Need {
-                name,
-                key,
-                present,
-                environment: Some(environment),
-            } if *present => {
-                let mut line = vec![
-                    marker,
-                    span("● ", Tone::Good),
-                    span(format!("{:<name_width$}", name.as_str()), name_tone),
-                    span("  ", Tone::Plain),
-                ];
-                let value = line.len();
-                line.push(environment_detail(screen, name, hint_width));
-                line.push(span("  ", Tone::Plain));
-                line.push(span(format!(" {environment} "), Tone::Chip));
-                let _ = key;
-                fit_middle(line, value, width)
-            }
             Row::Need {
                 name, key, present, ..
             } => {
@@ -416,23 +396,6 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     lines
 }
 
-/// A profile value's hint, or the value while it is on show.
-fn environment_detail(screen: &Screen, name: &keynook_core::KeyName, pad: usize) -> Span {
-    if let Some(value) = screen
-        .revealed
-        .as_ref()
-        .and(screen.revealed_environment.get(name))
-    {
-        return span(value.exposed(), Tone::Accent);
-    }
-    let hint = screen
-        .environment_hints
-        .get(name)
-        .cloned()
-        .unwrap_or_default();
-    span(format!("{hint:<pad$}"), Tone::Dim)
-}
-
 /// A key's hint, or its value while it is on show.
 fn detail(screen: &Screen, key: &keynook_core::KeyName, pad: usize) -> Span {
     if let Some(value) = screen.revealed.as_ref().and_then(|shown| shown.get(key)) {
@@ -449,17 +412,24 @@ fn settings(screen: &Screen, selected: usize) -> Vec<Line> {
         .enumerate()
         .map(|(index, (label, value))| {
             let chosen = index == selected;
+            // On and off carry a symbol as well as a colour.
+            let value = match value.as_str() {
+                "on" => span("● on", Tone::Good),
+                "off" => span("○ off", Tone::Dim),
+                _ if chosen => span(value.clone(), Tone::Plain),
+                _ => span(value.clone(), Tone::Dim),
+            };
             vec![
                 if chosen {
-                    span("› ", Tone::Accent)
+                    span("▌ ", Tone::Accent)
                 } else {
                     span("  ", Tone::Plain)
                 },
                 span(
                     format!("{label:<width$}   "),
-                    if chosen { Tone::Strong } else { Tone::Plain },
+                    if chosen { Tone::Selected } else { Tone::Plain },
                 ),
-                span(value.clone(), Tone::Accent),
+                value,
             ]
         })
         .collect()
@@ -500,13 +470,13 @@ fn welcome(screen: &Screen, selected: usize) -> Vec<Line> {
         let chosen = index == selected;
         let mut line = vec![
             if chosen {
-                span("› ", Tone::Accent)
+                span("▌ ", Tone::Accent)
             } else {
                 span("  ", Tone::Plain)
             },
             span(
                 format!("{label:<width$}   "),
-                if chosen { Tone::Strong } else { Tone::Plain },
+                if chosen { Tone::Selected } else { Tone::Plain },
             ),
         ];
         line.extend(after);
@@ -727,56 +697,37 @@ fn field(label: &str, value: Vec<Span>) -> Line {
     line
 }
 
-/// The New key panel on your keys: every place the key can go in a row, ● on the chosen
-/// one, and what that means under it.
-fn new_key_panel(
-    screen: &Screen,
-    name: Vec<Span>,
-    value: Vec<Span>,
-    (share, place): (bool, Option<&crate::screen::Place>),
-    enter: &'static str,
-) -> Panel {
-    let chosen = place.map(|p| &p.profile);
-    let means = |share: bool, profile: Option<&keynook_core::project::EnvName>| match profile {
-        _ if share => "every new terminal and app gets it".to_owned(),
-        Some(profile) => format!("only this project's {profile}, under this name"),
-        None => "only through keynook run".to_owned(),
-    };
-    let places = screen.places();
-    let mut row = Vec::new();
-    for (index, (s, p)) in places.iter().enumerate() {
-        if index > 0 {
-            row.push(span("  ", Tone::Plain));
-        }
-        let label = match p {
-            _ if *s => "shared".to_owned(),
-            Some(profile) => profile.to_string(),
-            None => "private".to_owned(),
-        };
-        if *s == share && p.as_ref() == chosen {
-            row.push(span(format!("● {label}"), Tone::Accent));
+/// The New key panel on your keys: shared or private side by side, ● on the chosen one,
+/// and what that means under it. Profile values are added on the Profiles page.
+fn new_key_panel(name: Vec<Span>, value: Vec<Span>, share: bool, enter: &'static str) -> Panel {
+    const SHARED: &str = "every new terminal and app gets it";
+    const PRIVATE: &str = "only through keynook run";
+    let choice = |label: &str, on: bool| {
+        if on {
+            span(format!("● {label}"), Tone::Accent)
         } else {
-            row.push(span(format!("○ {label}"), Tone::Dim));
+            span(format!("○ {label}"), Tone::Dim)
         }
-    }
-    // As wide as the longest meaning, so tab doesn't resize the panel.
-    let width = places
-        .iter()
-        .map(|(s, p)| means(*s, p.as_ref()).chars().count())
-        .max()
-        .unwrap_or(0);
+    };
+    let means = if share { SHARED } else { PRIVATE };
+    // As wide as the longer meaning, so tab doesn't resize the panel.
+    let width = SHARED.len().max(PRIVATE.len());
     Panel {
         title: "New key".into(),
         body: vec![
             field("Name", name),
             field("Value", value),
-            field("Where", row),
             field(
-                "",
-                vec![span(format!("{:<width$}", means(share, chosen)), Tone::Dim)],
+                "Share",
+                vec![
+                    choice("shared", share),
+                    span("  ", Tone::Plain),
+                    choice("private", !share),
+                ],
             ),
+            field("", vec![span(format!("{means:<width$}"), Tone::Dim)]),
         ],
-        keys: vec![("enter", enter), ("tab", "place"), ("esc", "cancel")],
+        keys: vec![("enter", enter), ("tab", "switch"), ("esc", "cancel")],
     }
 }
 
@@ -834,11 +785,10 @@ fn typing(text: String) -> Vec<Span> {
 fn panel(screen: &Screen) -> Option<Panel> {
     match &screen.mode {
         Mode::Prompt { prompt, text } => Some(match prompt {
-            Prompt::NewName { share, place } => new_key_panel(
-                screen,
+            Prompt::NewName { share } => new_key_panel(
                 typing(text.clone()),
                 vec![span("next", Tone::Dim)],
-                (*share, place.as_ref()),
+                *share,
                 "next",
             ),
             Prompt::RenameProfileKey(place, old) => Panel {
@@ -871,12 +821,11 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 name,
                 new: true,
                 share,
-                place,
+                ..
             } => new_key_panel(
-                screen,
                 vec![span(name.to_string(), Tone::Plain)],
                 typing("•".repeat(text.chars().count())),
-                (*share, place.as_ref()),
+                *share,
                 "save",
             ),
             Prompt::Value {
@@ -1014,16 +963,25 @@ fn panel(screen: &Screen) -> Option<Panel> {
 }
 
 /// A panel's keys line: `y share   esc cancel`.
+/// Whether a panel deletes something: its yes deletes or uninstalls.
+fn destroys(keys: &[(&str, &str)]) -> bool {
+    keys.iter().any(|(key, label)| {
+        *key == "y" && (label.starts_with("delete") || label.starts_with("uninstall"))
+    })
+}
+
 fn panel_keys(keys: &[(&str, &str)]) -> Line {
     let mut line = Vec::new();
+    let danger = destroys(keys);
     for (index, (key, label)) in keys.iter().enumerate() {
         if index > 0 {
             line.push(span("   ", Tone::Plain));
         }
-        let tone = if *key == "y" {
-            Tone::Error
-        } else {
-            Tone::Plain
+        // The key that goes ahead stands out: red when it deletes, else the accent.
+        let tone = match *key {
+            "y" if danger => Tone::Error,
+            "y" | "enter" => Tone::Accent,
+            _ => Tone::Plain,
         };
         line.push(span(*key, tone));
         line.push(span(format!(" {label}"), Tone::Dim));
@@ -1045,7 +1003,13 @@ fn framed(panel: Panel, inner: usize) -> Vec<Line> {
     };
     let mut lines = vec![vec![edge(format!("╭{}╮", "─".repeat(inner + 4)))]];
     lines.push(row(Vec::new()));
-    lines.push(row(vec![span(panel.title, Tone::Strong)]));
+    // The title has the list's rail: red on a panel that deletes something.
+    let rail = if destroys(&panel.keys) {
+        Tone::Error
+    } else {
+        Tone::Accent
+    };
+    lines.push(row(vec![span("▌ ", rail), span(panel.title, Tone::Strong)]));
     lines.push(row(Vec::new()));
     for line in panel.body {
         lines.push(row(line));
