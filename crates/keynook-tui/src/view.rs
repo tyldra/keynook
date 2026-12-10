@@ -6,7 +6,7 @@
 
 use keynook_core::{KeyName, SecretValue};
 
-use crate::screen::{Hint, Mode, Page, Place, Prompt, Row, SETTINGS_ROWS, Screen};
+use crate::screen::{Hint, MIN_PASSPHRASE, Mode, Page, Place, Prompt, Row, SETTINGS_ROWS, Screen};
 
 /// How a piece of text looks. The terminal's own colours carry these, so the view follows
 /// its theme; without colour, symbols, words and weight still tell states apart.
@@ -567,7 +567,7 @@ struct Panel {
     danger: bool,
 }
 
-const LABEL: usize = 10;
+const LABEL: usize = 12;
 
 fn field(label: &str, value: Line, active: bool, danger: bool) -> Line {
     let lead = match (active, danger) {
@@ -845,6 +845,44 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 back: cancel,
                 danger: false,
             },
+            Prompt::Backup { first } => {
+                let again = first.is_some();
+                let typed = typing(&dots(text), Tone::Plain);
+                let (passphrase, second) = if again {
+                    (dim(dots(first.as_ref().map_or("", |f| f.exposed()))), typed)
+                } else {
+                    (typed, dim("then once more"))
+                };
+                let warning = match &screen.message {
+                    Some((problem, true)) => vec![
+                        span(" ".repeat(3 + LABEL), Tone::Plain),
+                        span(problem.clone(), Tone::Error),
+                    ],
+                    _ if again => note("The same passphrase once more.", LABEL),
+                    _ => note(format!("{MIN_PASSPHRASE} characters or more."), LABEL),
+                };
+                Panel {
+                    title: "Back up every key".into(),
+                    context: dim("encrypted"),
+                    body: vec![
+                        field("Passphrase", passphrase, !again, false),
+                        field("Again", second, again, false),
+                        warning,
+                        Vec::new(),
+                        note(
+                            "Saves every key and profile value in one file in Downloads.",
+                            0,
+                        ),
+                        note(
+                            "Without the passphrase nobody can open it, Keynook included.",
+                            0,
+                        ),
+                    ],
+                    go: go("enter", if again { "save" } else { "next" }),
+                    back: cancel,
+                    danger: false,
+                }
+            }
             Prompt::NewProfile(project) => {
                 let has = profiles_of(screen, project);
                 Panel {
@@ -1001,7 +1039,7 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 .map(|(key, does)| {
                     vec![
                         span("   ", Tone::Plain),
-                        span(pad(key, LABEL + 4), Tone::Accent),
+                        span(pad(key, 14), Tone::Accent),
                         span(*does, Tone::Dim),
                     ]
                 })

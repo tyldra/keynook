@@ -46,11 +46,16 @@ pub trait Host {
     fn uninstall(&self) -> Result<(), KeynookError> {
         Err(KeynookError::new("Run keynook uninstall in a terminal."))
     }
-    /// Makes an encrypted backup once the view has closed, for the same reason.
-    fn backup(&self) -> Result<(), KeynookError> {
+    /// Saves every key in a file locked with `passphrase`, after the person approves, and
+    /// says where it went.
+    fn backup(&self, passphrase: &SecretValue) -> Result<String, KeynookError> {
+        let _ = passphrase;
         Err(KeynookError::new("Run keynook backup in a terminal."))
     }
 }
+
+/// The shortest passphrase a backup takes, as `keynook backup` asks.
+pub const MIN_PASSPHRASE: usize = 10;
 
 /// What the list may show of a stored value: its length and ending, or why it can't.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -192,6 +197,11 @@ pub enum Prompt {
     RenameProfileKey(Place, KeyName),
     /// A new name for a profile.
     RenameProfile(Place),
+    /// The passphrase for a backup of every key; `first` holds it once typed, while it's
+    /// typed again.
+    Backup {
+        first: Option<SecretValue>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1121,7 +1131,7 @@ impl Screen {
             }
             KeyCode::Char(c) if !c.is_control() => {
                 let c = match prompt {
-                    Prompt::Value { .. } => c,
+                    Prompt::Value { .. } | Prompt::Backup { .. } => c,
                     Prompt::NewProfile(_) | Prompt::RenameProfile(_) => c.to_ascii_lowercase(),
                     _ => c.to_ascii_uppercase(),
                 };
@@ -1150,6 +1160,40 @@ impl Screen {
             return;
         }
         match prompt {
+            Prompt::Backup { first: None } => {
+                let passphrase = SecretValue::new(text.clone()).ok();
+                match passphrase.filter(|_| text.chars().count() >= MIN_PASSPHRASE) {
+                    Some(first) => {
+                        self.mode = Mode::Prompt {
+                            prompt: Prompt::Backup { first: Some(first) },
+                            text: String::new(),
+                        }
+                    }
+                    None => {
+                        self.mode = Mode::Prompt { prompt, text };
+                        self.shake = SHAKE_FRAMES;
+                        self.fail(KeynookError::new(format!(
+                            "{MIN_PASSPHRASE} characters or more"
+                        )));
+                    }
+                }
+            }
+            Prompt::Backup { first: Some(first) } => {
+                if text != first.exposed() {
+                    self.mode = Mode::Prompt {
+                        prompt: Prompt::Backup { first: None },
+                        text: String::new(),
+                    };
+                    self.shake = SHAKE_FRAMES;
+                    return self.fail(KeynookError::new(
+                        "They don't match; type the passphrase again",
+                    ));
+                }
+                match host.backup(&first) {
+                    Ok(done) => self.say(done),
+                    Err(error) => self.fail(error),
+                }
+            }
             Prompt::NewProfile(project) => match EnvName::new(&text) {
                 Ok(profile) => {
                     match keynook.create_environment(&project, &profile) {
@@ -1399,10 +1443,10 @@ impl Screen {
                         return;
                     }
                     7 => {
-                        match host.backup() {
-                            Ok(()) => self.quit = true,
-                            Err(error) => self.fail(error),
-                        }
+                        self.mode = Mode::Prompt {
+                            prompt: Prompt::Backup { first: None },
+                            text: String::new(),
+                        };
                         return;
                     }
                     _ => {
@@ -1473,7 +1517,10 @@ impl Screen {
                 "Ask before .env files are read",
                 on(self.settings.file_approval),
             ),
-            ("Check for a newer version", "enter".to_owned()),
+            (
+                "Check for a newer version",
+                format!("you have {}", env!("CARGO_PKG_VERSION")),
+            ),
             ("Back up every key", "enter".to_owned()),
             ("Uninstall Keynook", "enter".to_owned()),
         ]

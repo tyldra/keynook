@@ -23,6 +23,7 @@ struct TestHost {
     person_says_yes: bool,
     asked: Cell<usize>,
     copied: Cell<usize>,
+    backups: std::cell::RefCell<Vec<String>>,
 }
 
 impl Host for TestHost {
@@ -46,6 +47,13 @@ impl Host for TestHost {
     }
     fn set_up_agents(&self) -> Result<String, KeynookError> {
         Ok("done for Claude Code".into())
+    }
+    fn backup(&self, passphrase: &SecretValue) -> Result<String, KeynookError> {
+        self.confirm_person("back up")?;
+        self.backups
+            .borrow_mut()
+            .push(passphrase.exposed().to_owned());
+        Ok("Saved 3 keys".into())
     }
     fn share(&self, name: &KeyName, on: bool) -> Result<String, KeynookError> {
         self.confirm_person("share")?;
@@ -96,6 +104,7 @@ fn new_host(home: &Path, yes: bool) -> TestHost {
         person_says_yes: yes,
         asked: Cell::new(0),
         copied: Cell::new(0),
+        backups: Default::default(),
     };
     approval_on(&host);
     host
@@ -421,6 +430,7 @@ fn empty_host(home: &Path, project: bool) -> TestHost {
         person_says_yes: true,
         asked: Cell::new(0),
         copied: Cell::new(0),
+        backups: Default::default(),
     };
     host.keynook.mark_welcomed().unwrap();
     host
@@ -610,7 +620,7 @@ fn a_new_key_is_shared_as_it_is_saved() {
     let mut screen = Screen::new(&host);
     type_new_key(&mut screen, &host, "NEW_KEY");
     let shown = drawn(&mut screen);
-    assert!(shown.contains("Share     shared   private"), "{shown}");
+    assert!(shown.contains("Share       shared   private"), "{shown}");
     assert_eq!(
         tone_in(&mut screen, "Share  ", "shared"),
         Some(Tone::Accent)
@@ -897,7 +907,7 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
         "{shown}"
     );
     assert_eq!(chips(&mut screen), Vec::<String>::new(), "none is picked");
-    assert!(shown.contains("Has        qa "), "{shown}");
+    assert!(shown.contains("Has          qa "), "{shown}");
     type_text(&mut screen, &host, "Staging");
     press(&mut screen, &host, KeyCode::Enter);
     assert!(
@@ -1325,8 +1335,11 @@ fn a_rename_starts_empty_and_waits_for_a_name() {
     select(&mut screen, &host, "STRIPE_KEY");
     press(&mut screen, &host, KeyCode::Char('r'));
     let shown = drawn(&mut screen);
-    assert!(shown.contains("From      STRIPE_KEY"), "{shown}");
-    assert!(shown.contains("▌ To        ▏"), "To starts empty: {shown}");
+    assert!(shown.contains("From        STRIPE_KEY"), "{shown}");
+    assert!(
+        shown.contains("▌ To          ▏"),
+        "To starts empty: {shown}"
+    );
     press(&mut screen, &host, KeyCode::Enter);
     assert!(
         matches!(screen.mode, Mode::Prompt { .. }),
@@ -1428,4 +1441,48 @@ fn brackets_change_the_default_profile() {
         host.keynook.plan(&project).unwrap().environment,
         Some(EnvName::new("dev").unwrap())
     );
+}
+
+#[test]
+fn settings_say_the_version_and_back_up_in_a_panel() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('s'));
+    let shown = drawn(&mut screen);
+    let version = format!("you have {}", env!("CARGO_PKG_VERSION"));
+    assert!(shown.contains(&version), "{shown}");
+    for _ in 0..7 {
+        press(&mut screen, &host, KeyCode::Down);
+    }
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(!screen.quit, "the backup stays in the view");
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("Back up every key"), "{shown}");
+    assert!(shown.contains("▌ Passphrase"), "{shown}");
+    // Too short: it stays, shakes and says why.
+    type_text(&mut screen, &host, "short");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert_eq!(screen.shake, SHAKE_FRAMES);
+    assert!(drawn(&mut screen).contains("10 characters or more"));
+    for _ in 0..5 {
+        press(&mut screen, &host, KeyCode::Backspace);
+    }
+    type_text(&mut screen, &host, "Correct Horse 1");
+    press(&mut screen, &host, KeyCode::Enter);
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("▌ Again"), "{shown}");
+    assert!(!shown.contains("Correct Horse"), "never drawn: {shown}");
+    // Typed differently: back to the start.
+    type_text(&mut screen, &host, "Correct Horse 2");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(drawn(&mut screen).contains("They don't match"));
+    assert!(host.backups.borrow().is_empty());
+    type_text(&mut screen, &host, "Correct Horse 1");
+    press(&mut screen, &host, KeyCode::Enter);
+    type_text(&mut screen, &host, "Correct Horse 1");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert_eq!(screen.mode, Mode::Browse);
+    assert_eq!(*host.backups.borrow(), ["Correct Horse 1"]);
+    assert!(drawn(&mut screen).contains("Saved 3 keys"));
 }

@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use keynook_core::KeynookError;
 use keynook_core::backup;
+use keynook_core::{KeynookError, SecretValue};
 
 use crate::context::Context;
 use crate::terminal;
@@ -40,19 +40,33 @@ pub fn save(context: &Context, to: Option<PathBuf>) -> Result<PathBuf, Failure> 
     };
     let passphrase = new_passphrase()?;
     terminal::dim("Encrypting…");
-    let contents = backup::collect(&context.keynook)?;
-    let data = backup::encrypt(&contents, &passphrase, backup::WORK_FACTOR)?;
-    backup::save(&file, &data)?;
-    terminal::say(&format!(
-        "Saved {} keys and {} profile values to {}",
-        contents.keys.len(),
-        contents.environment_values.len(),
-        context.display(&file)
-    ));
+    terminal::say(&write(context, &file, &passphrase)?);
     terminal::dim(
         "Keep the passphrase somewhere safe: without it, nobody can open the file, Keynook included.",
     );
     Ok(file)
+}
+
+/// Makes a backup from the full-screen view, where the person typed the passphrase, after
+/// they approve. Says where it went.
+pub fn save_from_view(context: &Context, passphrase: &SecretValue) -> Result<String, KeynookError> {
+    context.confirm_person("save every key to an encrypted backup")?;
+    let file = default_file(context);
+    let saved = write(context, &file, passphrase.exposed())?;
+    Ok(format!("{saved}. Keep the passphrase safe."))
+}
+
+/// Encrypts every key with `passphrase` into `file`, and says what it saved where.
+fn write(context: &Context, file: &Path, passphrase: &str) -> Result<String, KeynookError> {
+    let contents = backup::collect(&context.keynook)?;
+    let data = backup::encrypt(&contents, passphrase, backup::WORK_FACTOR)?;
+    backup::save(file, &data)?;
+    Ok(format!(
+        "Saved {} keys and {} profile values to {}",
+        contents.keys.len(),
+        contents.environment_values.len(),
+        context.display(file)
+    ))
 }
 
 /// `~/Downloads/Keynook KEYS (DO NOT TOUCH BACKUP) <date>.age`, numbered when one exists.

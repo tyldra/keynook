@@ -15,7 +15,6 @@ struct Host {
 
 #[derive(Clone, Copy)]
 enum After {
-    Backup,
     Uninstall,
 }
 
@@ -78,9 +77,8 @@ impl keynook_tui::Host for Host {
         Ok(())
     }
 
-    fn backup(&self) -> Result<(), KeynookError> {
-        self.after.set(Some(After::Backup));
-        Ok(())
+    fn backup(&self, passphrase: &SecretValue) -> Result<String, KeynookError> {
+        crate::backup::save_from_view(&self.context, passphrase)
     }
 }
 
@@ -100,7 +98,6 @@ pub fn run() -> Outcome {
         .map_err(|error| Failure::from(KeynookError::new(format!("The view stopped: {error}"))))?;
     match host.after.take() {
         None => Ok(()),
-        Some(After::Backup) => crate::backup::save(&host.context, None).map(|_| ()),
         Some(After::Uninstall) => {
             crate::lifecycle::backup_first(&host.context, false)?;
             finish_uninstall(&host.context)
