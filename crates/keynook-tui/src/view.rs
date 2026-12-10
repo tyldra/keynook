@@ -13,6 +13,10 @@ pub enum Tone {
     Good,
     Warn,
     Error,
+    /// A profile's name as a small tag, such as the one in use; reversed without colour.
+    Chip,
+    /// The selected row's name: bold, in the accent colour.
+    Selected,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -107,13 +111,6 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     let top = (height - card_height) / 2;
     let content = canvas(screen, inner, card_height - 4);
     let last = content.len().saturating_sub(1);
-    // Where canvas line `i` lands: past the top edge, and past each rule above it.
-    let place = |i: usize| top + 1 + i + usize::from(i >= 1) + usize::from(i >= last);
-    let x0 = left + 3;
-    if let Some((y, x)) = &mut screen.bar {
-        *y = place(*y);
-        *x = x.start + x0..x.end + x0;
-    }
     let pad = |n: usize| span(" ".repeat(n), Tone::Plain);
     let edge = |text: String| span(text, Tone::Dim);
     let rule = |l: char, r: char| vec![pad(left), edge(format!("{l}{}{r}", "─".repeat(outer - 2)))];
@@ -152,13 +149,10 @@ fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     }
     if let Some(environment) = screen.environment.as_ref().filter(|_| keys_page) {
         // The one in use, then the others; prod says it asks, in words, not colour alone.
+        header.push(span("  ", Tone::Plain));
+        header.push(span(format!(" {environment} "), Tone::Chip));
         if environment.is_protected() {
-            header.push(span(
-                format!("  ● {environment} · asks each time"),
-                Tone::Warn,
-            ));
-        } else {
-            header.push(span(format!("  ● {environment}"), Tone::Accent));
+            header.push(span(" asks each time", Tone::Warn));
         }
         let others: Vec<String> = screen
             .environments
@@ -167,7 +161,7 @@ fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
             .map(ToString::to_string)
             .collect();
         if !others.is_empty() {
-            header.push(span(format!(" ○ {}", others.join(" ")), Tone::Dim));
+            header.push(span(format!(" {}", others.join(" · ")), Tone::Dim));
         }
     }
     if screen.shell && keys_page {
@@ -200,13 +194,7 @@ fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     let footer = footer(screen, width);
     let body_height = height.saturating_sub(lines.len() + footer.len() + 1);
     let body = list(screen, width, body_height);
-    let list_top = lines.len();
-    screen.bar = None;
-    for (offset, line) in body.into_iter().take(body_height).enumerate() {
-        let index = screen.top + offset;
-        if index == screen.selected && screen.rows.get(index).is_some_and(Row::selectable) {
-            screen.bar = Some((list_top + offset, 0..width));
-        }
+    for line in body.into_iter().take(body_height) {
         lines.push(fit(line, width));
     }
     while lines.len() < height - footer.len() {
@@ -216,11 +204,7 @@ fn canvas(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
         lines.push(fit(line, width));
     }
     match panel(screen) {
-        Some(panel) => {
-            // The bar belongs to the list, which the panel dims.
-            screen.bar = None;
-            with_panel(lines, panel, width, nudge(screen.shake))
-        }
+        Some(panel) => with_panel(lines, panel, width, nudge(screen.shake)),
         None => lines,
     }
 }
@@ -262,17 +246,32 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
         .max()
         .unwrap_or(0)
         .min(36);
+    // The hints line up too, so the tags after them (profile, shared, →) form a column.
+    let hint_width = screen
+        .hints
+        .values()
+        .chain(screen.environment_hints.values())
+        .map(|hint| hint.chars().count())
+        .max()
+        .unwrap_or(0)
+        .min(28);
     let mut lines = Vec::new();
     for (index, row) in screen.rows.iter().enumerate().skip(screen.top).take(height) {
         let selected =
             index == screen.selected && matches!(screen.mode, Mode::Browse | Mode::Search);
+        // The selected row: a rail on its left, its name in the accent colour, and its
+        // details as bright as the names, while the other rows' stay dim.
         let marker = if selected {
-            span(" › ", Tone::Accent)
+            span(" ▌ ", Tone::Accent)
         } else {
             span("   ", Tone::Plain)
         };
-        let name_tone = if selected { Tone::Strong } else { Tone::Plain };
-        let line = match row {
+        let name_tone = if selected {
+            Tone::Selected
+        } else {
+            Tone::Plain
+        };
+        let mut line = match row {
             Row::Heading(title) => vec![span(format!("   {title}"), Tone::Dim)],
             Row::Blank => Vec::new(),
             Row::Empty if screen.search.is_empty() => vec![
@@ -299,8 +298,9 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
                     span("  ", Tone::Plain),
                 ];
                 let value = line.len();
-                line.push(environment_detail(screen, name));
-                line.push(span(format!("  from {environment}"), Tone::Dim));
+                line.push(environment_detail(screen, name, hint_width));
+                line.push(span("  ", Tone::Plain));
+                line.push(span(format!(" {environment} "), Tone::Chip));
                 let _ = key;
                 fit_middle(line, value, width)
             }
@@ -320,9 +320,9 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
                 ];
                 if *present {
                     let value = line.len();
-                    line.push(detail(screen, key));
+                    line.push(detail(screen, key, hint_width));
                     if key != name {
-                        line.push(span(format!("  from {key}"), Tone::Dim));
+                        line.push(span(format!("  → {key}"), Tone::Dim));
                     }
                     if screen.shared.contains(key) {
                         line.push(span("  ◆ shared", Tone::Accent));
@@ -398,7 +398,7 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
                     span("  ", Tone::Plain),
                     span(format!("{:<name_width$}", key.as_str()), name_tone),
                     span("  ", Tone::Plain),
-                    detail(screen, key),
+                    detail(screen, key, hint_width),
                 ];
                 if screen.shared.contains(key) {
                     line.push(span("  ◆ shared", Tone::Accent));
@@ -406,13 +406,18 @@ fn list(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
                 fit_middle(line, 4, width)
             }
         };
+        if selected {
+            for piece in line.iter_mut().filter(|piece| piece.tone == Tone::Dim) {
+                piece.tone = Tone::Plain;
+            }
+        }
         lines.push(line);
     }
     lines
 }
 
 /// A profile value's hint, or the value while it is on show.
-fn environment_detail(screen: &Screen, name: &keynook_core::KeyName) -> Span {
+fn environment_detail(screen: &Screen, name: &keynook_core::KeyName, pad: usize) -> Span {
     if let Some(value) = screen
         .revealed
         .as_ref()
@@ -420,25 +425,21 @@ fn environment_detail(screen: &Screen, name: &keynook_core::KeyName) -> Span {
     {
         return span(value.exposed(), Tone::Accent);
     }
-    span(
-        screen
-            .environment_hints
-            .get(name)
-            .cloned()
-            .unwrap_or_default(),
-        Tone::Dim,
-    )
+    let hint = screen
+        .environment_hints
+        .get(name)
+        .cloned()
+        .unwrap_or_default();
+    span(format!("{hint:<pad$}"), Tone::Dim)
 }
 
 /// A key's hint, or its value while it is on show.
-fn detail(screen: &Screen, key: &keynook_core::KeyName) -> Span {
+fn detail(screen: &Screen, key: &keynook_core::KeyName, pad: usize) -> Span {
     if let Some(value) = screen.revealed.as_ref().and_then(|shown| shown.get(key)) {
         return span(value.exposed(), Tone::Accent);
     }
-    span(
-        screen.hints.get(key).cloned().unwrap_or_default(),
-        Tone::Dim,
-    )
+    let hint = screen.hints.get(key).cloned().unwrap_or_default();
+    span(format!("{hint:<pad$}"), Tone::Dim)
 }
 
 fn settings(screen: &Screen, selected: usize) -> Vec<Line> {

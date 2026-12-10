@@ -631,12 +631,23 @@ fn tab_puts_a_new_key_in_a_profile() {
         host.keynook.value(&token).unwrap().is_none(),
         "it isn't one of your own keys"
     );
-    let shown = drawn(&mut screen);
+    let lines = render(&mut screen, 100, 24);
+    let header = &lines[0];
     assert!(
-        shown.contains("● dev"),
-        "the header names the profile: {shown}"
+        header
+            .iter()
+            .any(|s| s.tone == Tone::Chip && s.text == " dev "),
+        "the header names the profile as a chip: {}",
+        text(header)
     );
-    assert!(shown.contains("from dev"), "{shown}");
+    let row = lines.iter().find(|l| text(l).contains("GH_TOKEN")).unwrap();
+    assert!(
+        row.iter()
+            .any(|s| s.tone == Tone::Chip && s.text == " dev "),
+        "the row says where its value comes from: {}",
+        text(row)
+    );
+    let shown = drawn(&mut screen);
     assert!(
         !shown.contains("dev-token-1"),
         "values stay hidden: {shown}"
@@ -962,10 +973,42 @@ fn a_wide_terminal_shows_the_view_in_a_centred_card() {
             .iter()
             .any(|l| l.contains("│  ") && l.contains("OPENAI_API_KEY"))
     );
-    // The selected row's bar lies inside the card, on the row drawn with the marker.
-    let (y, x) = screen.bar.clone().expect("a bar under the selected row");
-    assert!(lines[y].contains('›'), "{}", lines[y]);
-    assert!(x.start > left && x.end < left + 124);
+    // The selected row carries the rail, inside the card.
+    let selected = lines
+        .iter()
+        .find(|l| l.contains('▌'))
+        .expect("a rail on the selected row");
+    assert!(selected.chars().position(|c| c == '▌').unwrap() > left);
+}
+
+#[test]
+fn the_selected_row_has_a_rail_an_accent_name_and_bright_details() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "STRIPE_KEY");
+    let lines = render(&mut screen, 100, 24);
+    let row = |name: &str| {
+        lines
+            .iter()
+            .rfind(|line| text(line).contains(name))
+            .unwrap_or_else(|| panic!("{name} isn't drawn"))
+            .clone()
+    };
+    let chosen = row("STRIPE_KEY");
+    assert!(text(&chosen).contains('▌'));
+    assert!(
+        chosen
+            .iter()
+            .any(|s| s.tone == Tone::Selected && s.text.contains("STRIPE_KEY"))
+    );
+    assert!(chosen.iter().all(|s| s.tone != Tone::Dim), "{chosen:?}");
+    let other = row("OPENAI_API_KEY");
+    assert!(!text(&other).contains('▌'));
+    assert!(
+        other.iter().any(|s| s.tone == Tone::Dim),
+        "the others stay dim"
+    );
 }
 
 #[test]

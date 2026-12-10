@@ -207,9 +207,6 @@ pub struct Screen {
     pub hints: HashMap<KeyName, String>,
     /// The keys shared with every program.
     pub shared: std::collections::BTreeSet<KeyName>,
-    /// Where the selected row sits on the screen last drawn, a line and its columns, for
-    /// the soft bar under it; `render` sets it.
-    pub bar: Option<(usize, std::ops::Range<usize>)>,
     /// Frames left of the open panel's shake, after a key it doesn't take.
     pub shake: u8,
     pub selected: usize,
@@ -257,7 +254,6 @@ impl Screen {
             rows: Vec::new(),
             hints: HashMap::new(),
             shared: Default::default(),
-            bar: None,
             shake: 0,
             selected: 0,
             top: 0,

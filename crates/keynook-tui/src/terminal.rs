@@ -68,26 +68,13 @@ fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::
     let mut out = stdout();
     queue!(out, cursor::MoveTo(0, 0))?;
     let lines = render(screen, width, height);
-    // The selected row gets a soft bar across the screen, so moving with the arrows shows
-    // at a glance; the › marker still carries it without colour.
-    let bar = screen.bar.clone().filter(|_| colour);
     for (row, line) in lines.iter().enumerate() {
-        let across = bar
-            .as_ref()
-            .filter(|(y, _)| *y == row)
-            .map(|(_, x)| x.clone());
         queue!(
             out,
             cursor::MoveTo(0, row as u16),
             terminal::Clear(terminal::ClearType::CurrentLine)
         )?;
-        let mut used = 0;
         for piece in line {
-            let start = used;
-            used += piece.text.chars().count();
-            if across.as_ref().is_some_and(|x| x.contains(&start)) {
-                queue!(out, SetBackgroundColor(Color::DarkGrey))?;
-            }
             if colour {
                 match piece.tone {
                     Tone::Plain => {}
@@ -97,19 +84,26 @@ fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::
                     Tone::Good => queue!(out, SetForegroundColor(Color::Green))?,
                     Tone::Warn => queue!(out, SetForegroundColor(Color::Yellow))?,
                     Tone::Error => queue!(out, SetForegroundColor(Color::Red))?,
+                    Tone::Chip => queue!(
+                        out,
+                        SetBackgroundColor(Color::Magenta),
+                        SetForegroundColor(Color::Black)
+                    )?,
+                    Tone::Selected => queue!(
+                        out,
+                        SetAttribute(Attribute::Bold),
+                        SetForegroundColor(Color::Cyan)
+                    )?,
                 }
-            } else if piece.tone == Tone::Strong {
-                queue!(out, SetAttribute(Attribute::Bold))?;
+            } else {
+                // Without colour, weight and reverse still mark them.
+                match piece.tone {
+                    Tone::Strong | Tone::Selected => queue!(out, SetAttribute(Attribute::Bold))?,
+                    Tone::Chip => queue!(out, SetAttribute(Attribute::Reverse))?,
+                    _ => {}
+                }
             }
             queue!(out, Print(&piece.text), SetAttribute(Attribute::Reset))?;
-        }
-        if let Some(x) = across.filter(|x| x.end > used) {
-            queue!(
-                out,
-                SetBackgroundColor(Color::DarkGrey),
-                Print(" ".repeat(x.end - used)),
-                SetAttribute(Attribute::Reset)
-            )?;
         }
     }
     out.flush()
