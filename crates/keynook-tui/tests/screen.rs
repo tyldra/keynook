@@ -728,12 +728,21 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
         Some(profile("prod"))
     );
 
-    // a adds a value to the selected profile; tab doesn't move it anywhere else.
+    // a adds a value to the selected profile; tab and shift-tab pick another of the
+    // project's profiles, and never share it or keep it as your own key.
     press(&mut screen, &host, KeyCode::Char('a'));
-    assert!(drawn(&mut screen).contains("New key in app prod"));
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("New key in app"), "{shown}");
+    assert!(shown.contains("○ dev  ● prod"), "{shown}");
+    assert!(shown.contains("prod asks you every time"), "{shown}");
     type_text(&mut screen, &host, "new_key");
+    press(&mut screen, &host, KeyCode::Tab);
+    assert!(drawn(&mut screen).contains("● dev  ○ prod"));
     press(&mut screen, &host, KeyCode::Enter);
     type_text(&mut screen, &host, "new-value-1");
+    press(&mut screen, &host, KeyCode::BackTab);
+    assert!(drawn(&mut screen).contains("○ dev  ● prod"));
+    press(&mut screen, &host, KeyCode::Tab);
     press(&mut screen, &host, KeyCode::Tab);
     press(&mut screen, &host, KeyCode::Enter);
     let stored = |name: &str| {

@@ -724,6 +724,60 @@ fn field(label: &str, value: Vec<Span>) -> Line {
     line
 }
 
+/// The project's profiles in a row, ● on the one a new key goes in.
+fn profile_choice(screen: &Screen, place: &crate::screen::Place) -> Vec<Span> {
+    let mut line = Vec::new();
+    for (index, profile) in screen.profiles_of(&place.project).into_iter().enumerate() {
+        if index > 0 {
+            line.push(span("  ", Tone::Plain));
+        }
+        if *profile == place.profile {
+            line.push(span(format!("● {profile}"), Tone::Accent));
+        } else {
+            line.push(span(format!("○ {profile}"), Tone::Dim));
+        }
+    }
+    line
+}
+
+/// The New key panel on the Profiles page: the profile it goes in, and what tab does.
+fn profile_key_panel(
+    screen: &Screen,
+    place: &crate::screen::Place,
+    name: Vec<Span>,
+    value: Vec<Span>,
+    enter: &'static str,
+) -> Panel {
+    // "Profile" is wider than the other panels' labels, so these take a wider column.
+    let field = |label: &str, spans: Vec<Span>| {
+        let mut line = vec![span(format!("{label:<9}"), Tone::Dim)];
+        line.extend(spans);
+        line
+    };
+    let mut body = vec![
+        field("Name", name),
+        field("Value", value),
+        field("Profile", profile_choice(screen, place)),
+    ];
+    if place.profile.is_protected() {
+        body.push(Vec::new());
+        body.push(vec![span(
+            format!("{} asks you every time its keys go out.", place.profile),
+            Tone::Warn,
+        )]);
+    }
+    let mut keys = vec![("enter", enter)];
+    if screen.profiles_of(&place.project).len() > 1 {
+        keys.push(("tab", "profile"));
+    }
+    keys.push(("esc", "cancel"));
+    Panel {
+        title: format!("New key in {}", place.project.name()),
+        body,
+        keys,
+    }
+}
+
 fn typing(text: String) -> Vec<Span> {
     vec![span(text, Tone::Plain), span("▏", Tone::Accent)]
 }
@@ -739,6 +793,18 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 ],
                 keys: vec![("enter", "next"), ("esc", "cancel")],
             },
+            Prompt::Value {
+                name,
+                new: true,
+                place: Some(place),
+                ..
+            } if screen.page == Page::Profiles => profile_key_panel(
+                screen,
+                place,
+                vec![span(name.to_string(), Tone::Plain)],
+                typing("•".repeat(text.chars().count())),
+                "save",
+            ),
             Prompt::Value {
                 name,
                 new: true,
@@ -775,12 +841,7 @@ fn panel(screen: &Screen) -> Option<Panel> {
                     (false, Some(_)) if profile.is_some() => "next profile",
                     (false, Some(_)) => "profile",
                 };
-                // A key added on the Profiles page stays in the profile it was added to.
-                let keys = if screen.page == Page::Profiles {
-                    vec![("enter", "save"), ("esc", "cancel")]
-                } else {
-                    vec![("enter", "save"), ("tab", tab), ("esc", "cancel")]
-                };
+                let keys = vec![("enter", "save"), ("tab", tab), ("esc", "cancel")];
                 Panel {
                     title: "New key".into(),
                     body: vec![
@@ -822,14 +883,13 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 body: vec![field("To", typing(text.clone()))],
                 keys: vec![("enter", "rename"), ("esc", "cancel")],
             },
-            Prompt::NewProfileKey(place) => Panel {
-                title: format!("New key in {} {}", place.project.name(), place.profile),
-                body: vec![
-                    field("Name", typing(text.clone())),
-                    field("Value", vec![span("next", Tone::Dim)]),
-                ],
-                keys: vec![("enter", "next"), ("esc", "cancel")],
-            },
+            Prompt::NewProfileKey(place) => profile_key_panel(
+                screen,
+                place,
+                typing(text.clone()),
+                vec![span("next", Tone::Dim)],
+                "next",
+            ),
             Prompt::NewProfile(project) => Panel {
                 title: format!("New profile for {}", project.name()),
                 body: vec![

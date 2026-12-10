@@ -875,6 +875,35 @@ impl Screen {
         }
     }
 
+    /// The profiles of `project` the Profiles page lists, in order.
+    pub fn profiles_of(&self, project: &Project) -> Vec<&EnvName> {
+        self.rows
+            .iter()
+            .filter_map(|row| match row {
+                Row::Profile { place, .. } if place.project == *project => Some(&place.profile),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The profile after `place` in its project, or before it with `back`, round again.
+    fn next_profile(&self, place: &Place, back: bool) -> Place {
+        let profiles = self.profiles_of(&place.project);
+        let Some(at) = profiles.iter().position(|p| **p == place.profile) else {
+            return place.clone();
+        };
+        let count = profiles.len();
+        let next = if back {
+            (at + count - 1) % count
+        } else {
+            (at + 1) % count
+        };
+        Place {
+            project: place.project.clone(),
+            profile: profiles[next].clone(),
+        }
+    }
+
     /// Where tab sends a new key next: your own key shared, then private, then each
     /// profile of the project (dev, qa and prod always offered), then round again.
     pub fn next_place(
@@ -1062,8 +1091,21 @@ impl Screen {
                 self.mode = Mode::Browse;
                 return;
             }
+            // On the Profiles page, tab picks which of the project's profiles a new key goes
+            // in, and shift-tab goes back.
+            KeyCode::Tab | KeyCode::BackTab if self.page == Page::Profiles => {
+                if let Prompt::NewProfileKey(place)
+                | Prompt::Value {
+                    new: true,
+                    place: Some(place),
+                    ..
+                } = &mut prompt
+                {
+                    *place = self.next_profile(place, key.code == KeyCode::BackTab);
+                }
+            }
             // A new key is shared as it's saved; tab keeps it private, or puts it in one of
-            // the project's profiles. One added on the Profiles page stays where it was put.
+            // the project's profiles.
             KeyCode::Tab => {
                 if let Prompt::Value {
                     new: true,
@@ -1071,7 +1113,6 @@ impl Screen {
                     place,
                     ..
                 } = &mut prompt
-                    && self.page == Page::Keys
                 {
                     let (next_share, next) =
                         self.next_place(*share, place.as_ref().map(|p| &p.profile));
