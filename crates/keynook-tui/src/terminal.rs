@@ -94,11 +94,18 @@ fn draw(screen: &mut Screen, width: usize, height: usize, colour: bool) -> std::
                         SetAttribute(Attribute::Bold),
                         SetForegroundColor(Color::Cyan)
                     )?,
+                    Tone::Danger => queue!(
+                        out,
+                        SetAttribute(Attribute::Bold),
+                        SetForegroundColor(Color::Red)
+                    )?,
                 }
             } else {
                 // Without colour, weight and reverse still mark them.
                 match piece.tone {
-                    Tone::Strong | Tone::Selected => queue!(out, SetAttribute(Attribute::Bold))?,
+                    Tone::Strong | Tone::Selected | Tone::Danger => {
+                        queue!(out, SetAttribute(Attribute::Bold))?
+                    }
                     Tone::Chip => queue!(out, SetAttribute(Attribute::Reverse))?,
                     _ => {}
                 }

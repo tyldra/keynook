@@ -4,8 +4,7 @@ use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use keynook_core::approval::duration_text;
 use keynook_core::project::{EnvName, Project, ProjectId};
 use keynook_core::settings::{CLIPBOARD_CHOICES, GRANT_CHOICES, Settings, UNTIL_REVOKED};
-use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
-use time::OffsetDateTime;
+use keynook_core::{KeyName, Keynook, KeynookError, SecretValue, ValueHint};
 
 /// What the view needs from the program around it.
 pub trait Host {
@@ -53,11 +52,18 @@ pub trait Host {
     }
 }
 
+/// What the list may show of a stored value: its length and ending, or why it can't.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Hint {
+    Value(ValueHint),
+    /// Listed, but gone by the time it was read.
+    Gone,
+    Unreadable,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Row {
-    Heading(String),
-    /// A name the project reads, and whether its key is there. `profile` names the
-    /// project profile that holds its value, when one does.
+    /// A name the project reads whose key is missing; `key` is the key that fills it.
     Need {
         name: KeyName,
         key: KeyName,
@@ -72,17 +78,19 @@ pub enum Row {
         project: Project,
         folder: String,
     },
-    /// One of its profiles: how many values it holds, and whether the project uses it now.
+    /// One of its profiles: how many values it holds, how many keys the project reads that
+    /// it alone lacks, and whether it is the project's default.
     Profile {
         place: Place,
         keys: usize,
+        missing: usize,
         current: bool,
     },
     /// A value a profile holds, and its hint.
     ProfileKey {
         place: Place,
         name: KeyName,
-        hint: String,
+        hint: Hint,
     },
     /// A line of help in the list, such as how to make the first profile.
     Note(String),
@@ -136,11 +144,28 @@ pub struct Place {
     pub profile: EnvName,
 }
 
-/// What the list shows: your keys and the project's needs, or every project's profiles.
+/// The three pages, in the order the page bar shows them: your keys with what the project
+/// lacks on top, every project's profiles, and the settings.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Keys,
     Profiles,
+    Settings,
+}
+
+impl Page {
+    pub const ALL: [Page; 3] = [Page::Keys, Page::Profiles, Page::Settings];
+
+    /// The page to the right, or to the left with `back`, round again.
+    fn beside(self, back: bool) -> Page {
+        let at = Self::ALL.iter().position(|p| *p == self).unwrap_or(0);
+        let count = Self::ALL.len();
+        Self::ALL[if back {
+            (at + count - 1) % count
+        } else {
+            (at + 1) % count
+        }]
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -187,9 +212,8 @@ pub enum Mode {
         name: KeyName,
         share: bool,
     },
-    Settings {
-        selected: usize,
-    },
+    /// Every key and what it does.
+    Help,
     /// The first time the view opens: what Keynook does and the first steps.
     Welcome {
         selected: usize,
@@ -202,13 +226,12 @@ pub const SHAKE_FRAMES: u8 = 6;
 pub struct Screen {
     pub project: Option<Project>,
     pub rows: Vec<Row>,
-    pub hints: HashMap<KeyName, String>,
+    pub hints: HashMap<KeyName, Hint>,
     /// The keys shared with every program.
     pub shared: std::collections::BTreeSet<KeyName>,
     /// Frames left of the open panel's shake, after a key it doesn't take.
     pub shake: u8,
     pub selected: usize,
-    pub top: usize,
     pub search: String,
     pub mode: Mode,
     /// The one value on show, until the selection moves or tab is pressed again.
@@ -216,11 +239,11 @@ pub struct Screen {
     pub revealed: Option<HashMap<KeyName, SecretValue>>,
     pub message: Option<(String, bool)>,
     pub settings: Settings,
-    pub access: String,
+    /// The selected row on the Settings page.
+    pub setting: usize,
     /// The person confirmed once; showing and copying don't ask again in this view.
     unlocked: bool,
     pub quit: bool,
-    pub help: bool,
     /// What setting up coding agents from the welcome said, once done.
     pub agents_set_up: Option<String>,
     /// What the secret store is called here, such as "Keychain".
@@ -250,16 +273,14 @@ impl Screen {
             shared: Default::default(),
             shake: 0,
             selected: 0,
-            top: 0,
             search: String::new(),
             mode: Mode::Browse,
             revealed: None,
             message: None,
             settings: host.keynook().settings(),
-            access: String::new(),
+            setting: 0,
             unlocked: false,
             quit: false,
-            help: false,
             agents_set_up: None,
             store_name: host.keynook().store_name,
             environment: None,
@@ -299,42 +320,29 @@ impl Screen {
         let filter = self.search.to_uppercase();
         let matches = |name: &KeyName| filter.is_empty() || name.as_str().contains(&filter);
         let mut rows = Vec::new();
-        self.access = access_text(keynook, self.project.as_ref(), &self.settings);
         self.environment = None;
         self.environments.clear();
         self.shell = false;
+        let mut missing = Vec::new();
         if let Some(project) = &self.project
             && let Ok(plan) = keynook.plan(project)
         {
             self.environment = plan.environment.clone();
             self.environments = plan.entry.environments.iter().cloned().collect();
             self.shell = plan.entry.shell;
-            // Names the profile in use fills stay on the Profiles page; here they are
-            // only counted.
-            let from_profile = plan.needs.iter().filter(|n| n.in_environment).count();
-            let needs: Vec<Row> = plan
+            // What the project reads and lacks goes on top; the rest of what it reads is
+            // among your keys, or in its profiles on the Profiles page.
+            missing = plan
                 .needs
                 .iter()
-                .filter(|n| !n.in_environment)
-                .filter(|n| n.present || n.is_key())
+                .filter(|n| !n.present && n.is_key())
                 .filter(|n| matches(&n.need.name))
                 .map(|n| Row::Need {
                     name: n.need.name.clone(),
                     key: n.need.key.clone(),
-                    present: n.present,
+                    present: false,
                 })
                 .collect();
-            if (!needs.is_empty() || from_profile > 0) && self.page == Page::Keys {
-                rows.push(Row::Heading("Needed here".into()));
-                rows.extend(needs);
-                if let Some(profile) = plan.environment.as_ref().filter(|_| from_profile > 0) {
-                    rows.push(Row::Note(match from_profile {
-                        1 => format!("1 more comes from {profile} · p shows it"),
-                        n => format!("{n} more come from {profile} · p shows them"),
-                    }));
-                }
-                rows.push(Row::Blank);
-            }
         }
         let all: Vec<Row> = keys
             .into_iter()
@@ -343,13 +351,18 @@ impl Screen {
             .collect();
         match self.page {
             Page::Keys => {
-                rows.push(Row::Heading("All keys".into()));
+                let gap = !missing.is_empty();
+                rows.extend(missing);
+                if gap {
+                    rows.push(Row::Blank);
+                }
                 if all.is_empty() {
                     rows.push(Row::Empty);
                 }
                 rows.extend(all);
             }
             Page::Profiles => rows = self.profile_rows(keynook),
+            Page::Settings => {}
         }
         self.rows = rows;
         // Values on show follow an add, a change, a rename or a delete.
@@ -370,7 +383,8 @@ impl Screen {
     }
 
     /// The Profiles page: the project here first, then every other project with a profile,
-    /// each with its profiles and the values they hold.
+    /// each with its profiles and the values they hold. A project's name heads its profiles
+    /// only when there is more than one project.
     fn profile_rows(&self, keynook: &Keynook) -> Vec<Row> {
         let projects = match keynook.profile_projects(self.project.as_ref()) {
             Ok(projects) => projects,
@@ -382,19 +396,22 @@ impl Screen {
             )];
         }
         let home = &keynook.environment.home;
+        let headed = projects.len() > 1;
         let mut rows = Vec::new();
         for (project, entry) in projects {
-            if !rows.is_empty() {
-                rows.push(Row::Blank);
+            if headed {
+                if !rows.is_empty() {
+                    rows.push(Row::Blank);
+                }
+                let folder = match project.root.strip_prefix(home) {
+                    Ok(inside) => format!("~/{}", inside.display()),
+                    Err(_) => project.root.display().to_string(),
+                };
+                rows.push(Row::Project {
+                    project: project.clone(),
+                    folder,
+                });
             }
-            let folder = match project.root.strip_prefix(home) {
-                Ok(inside) => format!("~/{}", inside.display()),
-                Err(_) => project.root.display().to_string(),
-            };
-            rows.push(Row::Project {
-                project: project.clone(),
-                folder,
-            });
             if entry.environments.is_empty() {
                 rows.push(Row::Note(
                     "No profiles yet. Press n to make one, such as dev, qa or prod.".into(),
@@ -402,7 +419,11 @@ impl Screen {
                 continue;
             }
             let current = entry.current_environment();
-            for profile in &entry.environments {
+            let gaps = profile_gaps(keynook, &project, &entry.environments);
+            for (index, profile) in entry.environments.iter().enumerate() {
+                if index > 0 || headed {
+                    rows.push(Row::Blank);
+                }
                 let place = Place {
                     project: project.clone(),
                     profile: profile.clone(),
@@ -411,6 +432,7 @@ impl Screen {
                 rows.push(Row::Profile {
                     place: place.clone(),
                     keys: names.as_ref().map_or(0, Vec::len),
+                    missing: gaps.get(index).copied().unwrap_or(0),
                     current: current.as_ref() == Some(profile),
                 });
                 let names = match names {
@@ -420,8 +442,11 @@ impl Screen {
                         continue;
                     }
                 };
+                if names.is_empty() {
+                    rows.push(Row::Note("  empty: press a to add its first value".into()));
+                }
                 let read = keynook.environment_values(&project, profile, &names);
-                let hints: Vec<(KeyName, String)> = hints(&names, read, |name| {
+                let hints: Vec<(KeyName, Hint)> = hints(&names, read, |name| {
                     keynook.environment_value(&project, profile, name)
                 });
                 for (name, hint) in hints {
@@ -436,25 +461,22 @@ impl Screen {
         rows
     }
 
-    /// Shows the Profiles page, on the profile the project here uses.
-    fn open_profiles(&mut self, host: &dyn Host) {
-        self.page = Page::Profiles;
-        self.top = 0;
+    /// Shows `page`. The Profiles page opens on the project's default profile.
+    fn go(&mut self, page: Page, host: &dyn Host) {
+        self.page = page;
+        self.search.clear();
+        self.selected = 0;
+        self.setting = 0;
         self.reload(host);
+        if page != Page::Profiles {
+            return;
+        }
         let here = self.project.as_ref();
         if let Some(index) = self.rows.iter().position(|row| {
             matches!(row, Row::Profile { place, current: true, .. } if Some(&place.project) == here)
         }) {
             self.selected = index;
         }
-    }
-
-    /// Back to your keys and what the project needs.
-    fn close_profiles(&mut self, host: &dyn Host) {
-        self.page = Page::Keys;
-        self.top = 0;
-        self.selected = 0;
-        self.reload(host);
     }
 
     fn select_row(&mut self, row: &Row) {
@@ -554,7 +576,14 @@ impl Screen {
                     self.reload(host);
                 }
             }
-            Mode::Settings { selected } => self.settings_key(key, selected, host),
+            Mode::Help => {
+                if matches!(
+                    key.code,
+                    KeyCode::Esc | KeyCode::Char('?' | 'q') | KeyCode::Enter
+                ) {
+                    self.mode = Mode::Browse;
+                }
+            }
             Mode::ConfirmRemoveProfile(place, _) => {
                 if self.answer(key) {
                     match host
@@ -624,19 +653,39 @@ impl Screen {
     }
 
     fn browse(&mut self, key: KeyEvent, host: &dyn Host) {
-        if self.page == Page::Profiles {
-            return self.profiles_page(key, host);
-        }
+        // Keys every page takes.
         match key.code {
             KeyCode::Char('q') => self.quit = true,
+            KeyCode::Left | KeyCode::Right => {
+                let page = self.page.beside(key.code == KeyCode::Left);
+                self.go(page, host);
+            }
+            KeyCode::Char('p') => {
+                let page = if self.page == Page::Profiles {
+                    Page::Keys
+                } else {
+                    Page::Profiles
+                };
+                self.go(page, host);
+            }
+            KeyCode::Char('s') => {
+                let page = if self.page == Page::Settings {
+                    Page::Keys
+                } else {
+                    Page::Settings
+                };
+                self.go(page, host);
+            }
+            KeyCode::Char('?') => self.mode = Mode::Help,
             KeyCode::Esc => {
                 if !self.search.is_empty() {
                     self.search.clear();
                     self.reload(host);
-                } else if self.revealed.take().is_none() {
-                    self.quit = true;
+                } else if self.revealed.take().is_none() && self.page != Page::Keys {
+                    self.go(Page::Keys, host);
                 }
             }
+            _ if self.page == Page::Settings => self.settings_key(key, host),
             KeyCode::Down | KeyCode::Char('j') => self.step(1),
             KeyCode::Up | KeyCode::Char('k') => self.step(-1),
             KeyCode::PageDown => self.step(10),
@@ -644,8 +693,18 @@ impl Screen {
             KeyCode::Home | KeyCode::Char('g') => self.step(-10_000),
             KeyCode::End | KeyCode::Char('G') => self.step(10_000),
             KeyCode::Char('/') => self.mode = Mode::Search,
-            KeyCode::Char('?') => self.help = !self.help,
-            KeyCode::Char('s') => self.mode = Mode::Settings { selected: 0 },
+            KeyCode::Tab => self.reveal(host),
+            KeyCode::Char('c') => self.copy(host),
+            KeyCode::Char('[') => self.shift_default(true, host),
+            KeyCode::Char(']') => self.shift_default(false, host),
+            _ if self.page == Page::Profiles => self.profiles_page(key, host),
+            _ => self.keys_page(key, host),
+        }
+    }
+
+    /// Keys on your keys: each acts on the selected key.
+    fn keys_page(&mut self, key: KeyEvent, host: &dyn Host) {
+        match key.code {
             KeyCode::Char('a') => {
                 self.mode = Mode::Prompt {
                     prompt: Prompt::NewName { share: true },
@@ -653,11 +712,7 @@ impl Screen {
                 }
             }
             KeyCode::Enter => match self.selected_row().cloned() {
-                Some(Row::Need {
-                    key,
-                    present: false,
-                    ..
-                }) => {
+                Some(Row::Need { key, .. }) => {
                     self.mode = Mode::Prompt {
                         prompt: Prompt::Value {
                             name: key,
@@ -672,17 +727,7 @@ impl Screen {
                 None => {}
             },
             KeyCode::Char('e') => {
-                if let Some((name, place)) = self.selected_profile_value() {
-                    self.mode = Mode::Prompt {
-                        prompt: Prompt::Value {
-                            name,
-                            new: false,
-                            share: false,
-                            place: Some(place),
-                        },
-                        text: String::new(),
-                    };
-                } else if let Some(name) = self.selected_key().cloned() {
+                if let Some(name) = self.selected_key().cloned() {
                     let new = !self.hints.contains_key(&name);
                     self.mode = Mode::Prompt {
                         prompt: Prompt::Value {
@@ -695,7 +740,6 @@ impl Screen {
                     };
                 }
             }
-            KeyCode::Char('p') => self.open_profiles(host),
             KeyCode::Char('r') => {
                 if let Some(name) = self
                     .selected_key()
@@ -703,15 +747,13 @@ impl Screen {
                     .filter(|n| self.hints.contains_key(n))
                 {
                     self.mode = Mode::Prompt {
-                        text: name.to_string(),
+                        text: String::new(),
                         prompt: Prompt::Rename(name),
                     };
                 }
             }
             KeyCode::Char('d') | KeyCode::Delete => {
-                if let Some((name, place)) = self.selected_profile_value() {
-                    self.mode = Mode::ConfirmDelete(name, Some(place));
-                } else if let Some(name) = self
+                if let Some(name) = self
                     .selected_key()
                     .cloned()
                     .filter(|n| self.hints.contains_key(n))
@@ -719,7 +761,6 @@ impl Screen {
                     self.mode = Mode::ConfirmDelete(name, None);
                 }
             }
-            KeyCode::Char('c') => self.copy(host),
             KeyCode::Char('w') => {
                 if let Some(name) = self
                     .selected_key()
@@ -730,9 +771,33 @@ impl Screen {
                     self.mode = Mode::ConfirmShare { name, share };
                 }
             }
-            KeyCode::Tab => self.reveal(host),
             _ => {}
         }
+    }
+
+    /// Makes the profile before or after the default the project's default.
+    fn shift_default(&mut self, back: bool, host: &dyn Host) {
+        let Some(project) = self.project.clone() else {
+            return self.say("Open Keynook in a project to pick its default profile");
+        };
+        let count = self.environments.len();
+        if count == 0 {
+            return self.say("Make a profile first: p, then n");
+        }
+        let at = self
+            .environment
+            .as_ref()
+            .and_then(|e| self.environments.iter().position(|x| x == e));
+        let next = match (at, back) {
+            (Some(i), false) => (i + 1) % count,
+            (Some(i), true) => (i + count - 1) % count,
+            (None, _) => 0,
+        };
+        let place = Place {
+            project,
+            profile: self.environments[next].clone(),
+        };
+        self.use_profile(&place, host);
     }
 
     /// The selected value when it comes from a profile, and where it lives.
@@ -749,22 +814,6 @@ impl Screen {
         let row = self.selected_row().cloned();
         let place = row.as_ref().and_then(Row::place).cloned();
         match key.code {
-            KeyCode::Char('q') => self.quit = true,
-            KeyCode::Esc => {
-                if self.revealed.take().is_none() {
-                    self.close_profiles(host);
-                }
-            }
-            KeyCode::Char('p') => self.close_profiles(host),
-            KeyCode::Down | KeyCode::Char('j') => self.step(1),
-            KeyCode::Up | KeyCode::Char('k') => self.step(-1),
-            KeyCode::PageDown => self.step(10),
-            KeyCode::PageUp => self.step(-10),
-            KeyCode::Home | KeyCode::Char('g') => self.step(-10_000),
-            KeyCode::End | KeyCode::Char('G') => self.step(10_000),
-            KeyCode::Char('?') => self.help = !self.help,
-            KeyCode::Char('s') => self.mode = Mode::Settings { selected: 0 },
-            KeyCode::Tab => self.reveal(host),
             KeyCode::Char('n') => match place.map(|p| p.project).or_else(|| self.project.clone()) {
                 Some(project) => {
                     self.mode = Mode::Prompt {
@@ -774,7 +823,7 @@ impl Screen {
                 }
                 None => self.say("Open Keynook in a project to make its first profile"),
             },
-            KeyCode::Char('a') => match place {
+            KeyCode::Char('a') => match place.or_else(|| self.default_place()) {
                 Some(place) => {
                     self.mode = Mode::Prompt {
                         prompt: Prompt::NewProfileKey(place),
@@ -790,24 +839,23 @@ impl Screen {
                     ..
                 }) => self.use_profile(&place, host),
                 Some(Row::Profile { place, .. }) => self.say(format!(
-                    "{} uses {} already",
-                    place.project.name(),
-                    place.profile
+                    "{} is {}'s default already",
+                    place.profile,
+                    place.project.name()
                 )),
                 Some(Row::ProfileKey { .. }) => self.copy(host),
                 _ => {}
             },
-            KeyCode::Char('c') => self.copy(host),
             KeyCode::Char('r') => match row {
                 Some(Row::ProfileKey { place, name, .. }) => {
                     self.mode = Mode::Prompt {
-                        text: name.to_string(),
+                        text: String::new(),
                         prompt: Prompt::RenameProfileKey(place, name),
                     }
                 }
                 Some(Row::Profile { place, .. }) => {
                     self.mode = Mode::Prompt {
-                        text: place.profile.to_string(),
+                        text: String::new(),
                         prompt: Prompt::RenameProfile(place),
                     }
                 }
@@ -839,7 +887,17 @@ impl Screen {
         }
     }
 
-    /// Makes `place` the profile its project's commands and shells use.
+    /// The default profile of the project here, where a new profile value goes when no
+    /// profile is selected.
+    fn default_place(&self) -> Option<Place> {
+        Some(Place {
+            project: self.project.clone()?,
+            profile: self.environment.clone()?,
+        })
+    }
+
+    /// Makes `place` its project's default profile: what plain `keynook run` and its shells
+    /// get. Every profile stays usable by name.
     fn use_profile(&mut self, place: &Place, host: &dyn Host) {
         let (project, profile) = (place.project.name(), &place.profile);
         match host
@@ -849,10 +907,12 @@ impl Screen {
             Ok(()) => {
                 self.say(if profile.is_protected() {
                     format!(
-                        "{project} uses {profile} now; its keys go out only after you approve, each time"
+                        "{profile} is {project}'s default now; its keys go out only after you approve, each time"
                     )
                 } else {
-                    format!("{project} uses {profile} now")
+                    format!(
+                        "{profile} is {project}'s default now: plain keynook run and its shells get it"
+                    )
                 });
                 self.reload(host);
             }
@@ -1079,6 +1139,16 @@ impl Screen {
 
     fn finish(&mut self, prompt: Prompt, text: String, host: &dyn Host) {
         let keynook = host.keynook();
+        let renaming = matches!(
+            prompt,
+            Prompt::Rename(_) | Prompt::RenameProfile(_) | Prompt::RenameProfileKey(..)
+        );
+        if renaming && text.trim().is_empty() {
+            // Nothing typed yet: the rename stays open.
+            self.mode = Mode::Prompt { prompt, text };
+            self.shake = SHAKE_FRAMES;
+            return;
+        }
         match prompt {
             Prompt::NewProfile(project) => match EnvName::new(&text) {
                 Ok(profile) => {
@@ -1087,14 +1157,15 @@ impl Screen {
                         Ok(false) => self.say(format!("{} already has {profile}", project.name())),
                         Err(error) => return self.fail(error),
                     }
-                    if self.page == Page::Keys {
-                        self.open_profiles(host);
-                    } else {
+                    if self.page == Page::Profiles {
                         self.reload(host);
+                    } else {
+                        self.go(Page::Profiles, host);
                     }
                     self.select_row(&Row::Profile {
                         place: Place { project, profile },
                         keys: 0,
+                        missing: 0,
                         current: false,
                     });
                 }
@@ -1152,7 +1223,7 @@ impl Screen {
                             self.select_row(&Row::ProfileKey {
                                 place,
                                 name: new,
-                                hint: String::new(),
+                                hint: Hint::Gone,
                             });
                         }
                         Err(error) => self.fail(error),
@@ -1172,6 +1243,7 @@ impl Screen {
                                 profile: new,
                             },
                             keys: 0,
+                            missing: 0,
                             current: false,
                         });
                     }
@@ -1203,7 +1275,7 @@ impl Screen {
                             self.select_row(&Row::ProfileKey {
                                 place,
                                 name,
-                                hint: String::new(),
+                                hint: Hint::Gone,
                             });
                         }
                         Err(error) => self.fail(error),
@@ -1263,29 +1335,15 @@ impl Screen {
         }
     }
 
-    fn settings_key(&mut self, key: KeyEvent, selected: usize, host: &dyn Host) {
+    /// Keys on the Settings page: up and down pick a setting, enter changes it or runs it.
+    fn settings_key(&mut self, key: KeyEvent, host: &dyn Host) {
+        let selected = self.setting;
         match key.code {
-            KeyCode::Esc | KeyCode::Char('q') | KeyCode::Char('s') => {
-                self.mode = Mode::Browse;
-                self.reload(host);
-            }
             KeyCode::Down | KeyCode::Char('j') => {
-                self.mode = Mode::Settings {
-                    selected: (selected + 1).min(SETTINGS_ROWS - 1),
-                };
+                self.setting = (selected + 1).min(SETTINGS_ROWS - 1);
             }
-            KeyCode::Up | KeyCode::Char('k') => {
-                self.mode = Mode::Settings {
-                    selected: selected.saturating_sub(1),
-                };
-            }
-            KeyCode::Enter
-            | KeyCode::Char(' ')
-            | KeyCode::Right
-            | KeyCode::Left
-            | KeyCode::Char('l')
-            | KeyCode::Char('h') => {
-                let back = matches!(key.code, KeyCode::Left | KeyCode::Char('h'));
+            KeyCode::Up | KeyCode::Char('k') => self.setting = selected.saturating_sub(1),
+            KeyCode::Enter | KeyCode::Char(' ') => {
                 let mut settings = self.settings.clone();
                 match selected {
                     0 => {
@@ -1298,7 +1356,7 @@ impl Screen {
                         settings.approval = !settings.approval;
                     }
                     1 => {
-                        let minutes = cycle(&GRANT_CHOICES, settings.grant_minutes, back);
+                        let minutes = cycle(&GRANT_CHOICES, settings.grant_minutes, false);
                         if minutes == UNTIL_REVOKED
                             && let Err(error) =
                                 host.confirm_person("keep each approval until you revoke it")
@@ -1319,7 +1377,7 @@ impl Screen {
                     }
                     3 => {
                         settings.clipboard_seconds =
-                            cycle(&CLIPBOARD_CHOICES, settings.clipboard_seconds, back)
+                            cycle(&CLIPBOARD_CHOICES, settings.clipboard_seconds, false)
                     }
                     4 => return self.toggle_shell(host),
                     5 => {
@@ -1415,9 +1473,9 @@ impl Screen {
                 "Ask before .env files are read",
                 on(self.settings.file_approval),
             ),
-            ("Check for a newer version", "now".to_owned()),
-            ("Back up every key", "to an encrypted file…".to_owned()),
-            ("Uninstall Keynook", "…".to_owned()),
+            ("Check for a newer version", "enter".to_owned()),
+            ("Back up every key", "enter".to_owned()),
+            ("Uninstall Keynook", "enter".to_owned()),
         ]
     }
 }
@@ -1432,19 +1490,19 @@ fn cycle(choices: &[u32], current: u32, back: bool) -> u32 {
 }
 
 /// Each key's hint, from values read all at once. When that fails, each is read on its own,
-/// so one unreadable value shows as "can't read" without hiding the rest.
+/// so one unreadable value shows as such without hiding the rest.
 fn hints<T>(
     keys: &[KeyName],
     read: Result<Vec<(KeyName, Option<SecretValue>)>, KeynookError>,
     one: impl Fn(&KeyName) -> Result<Option<SecretValue>, KeynookError>,
 ) -> T
 where
-    T: FromIterator<(KeyName, String)>,
+    T: FromIterator<(KeyName, Hint)>,
 {
     let hint = |value: Result<Option<SecretValue>, KeynookError>| match value {
-        Ok(Some(value)) => value.hint(),
-        Ok(None) => "gone".into(),
-        Err(_) => "can't read".into(),
+        Ok(Some(value)) => Hint::Value(ValueHint::of(&value)),
+        Ok(None) => Hint::Gone,
+        Err(_) => Hint::Unreadable,
     };
     match read {
         Ok(read) => read
@@ -1458,22 +1516,36 @@ where
     }
 }
 
-fn access_text(keynook: &Keynook, project: Option<&Project>, settings: &Settings) -> String {
-    if !settings.approval {
-        return "approval off".into();
-    }
-    let Some(project) = project else {
-        return String::new();
-    };
-    let now = OffsetDateTime::now_utc();
-    match keynook.grants().active(&project.id, now) {
-        Some(until) if keynook_core::approval::is_until_revoked(until, now) => {
-            "approved until revoked".into()
-        }
-        Some(until) => format!(
-            "approved · {} min left",
-            ((until - now).whole_seconds() + 59) / 60
-        ),
-        None => "asks before running".into(),
-    }
+/// How many keys the project reads that each profile lacks, leaving out those every
+/// profile lacks: those are missing from your own keys, and show on the main page.
+fn profile_gaps(
+    keynook: &Keynook,
+    project: &Project,
+    profiles: &std::collections::BTreeSet<EnvName>,
+) -> Vec<usize> {
+    let lacks: Vec<std::collections::BTreeSet<KeyName>> = profiles
+        .iter()
+        .map(|profile| {
+            keynook
+                .env_file_plan(project, Some(profile))
+                .map(|plan| {
+                    plan.needs
+                        .iter()
+                        .filter(|n| !n.present && n.is_key())
+                        .map(|n| n.need.name.clone())
+                        .collect()
+                })
+                .unwrap_or_default()
+        })
+        .collect();
+    let everywhere: std::collections::BTreeSet<KeyName> = lacks
+        .iter()
+        .skip(1)
+        .fold(lacks.first().cloned().unwrap_or_default(), |all, one| {
+            all.intersection(one).cloned().collect()
+        });
+    lacks
+        .iter()
+        .map(|one| one.difference(&everywhere).count())
+        .collect()
 }

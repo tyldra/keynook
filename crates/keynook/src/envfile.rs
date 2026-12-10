@@ -24,7 +24,7 @@ use crate::terminal;
 pub struct EnvFile {
     /// on or off; or where the pipe goes, the project's .env by default.
     path: Option<std::path::PathBuf>,
-    /// Serve this profile of the project (dev, qa, prod...) instead of its current one.
+    /// Serve this profile of the project (dev, qa, prod...) instead of its default one.
     #[arg(long, alias = "env", value_name = "PROFILE")]
     profile: Option<String>,
     /// The command to run while the pipe is there, after --.

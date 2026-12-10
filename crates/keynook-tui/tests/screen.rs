@@ -10,7 +10,10 @@ use keynook_core::paths::KeynookEnvironment;
 use keynook_core::project::{EnvName, Project};
 use keynook_core::store::MemoryStore;
 use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
-use keynook_tui::{Host, Mode, Page, Row, SHAKE_FRAMES, Screen, Tone, render, text};
+use keynook_tui::{
+    Host, MIN_HEIGHT, MIN_WIDTH, Mode, Page, Row, SETTINGS_ROWS, SHAKE_FRAMES, Screen, Tone,
+    render, text,
+};
 
 const VALUE: &str = "sk-live-abcdefghijklmnop";
 
@@ -118,6 +121,38 @@ fn select(screen: &mut Screen, host: &TestHost, name: &str) {
     panic!("{name} isn't in the list");
 }
 
+/// The profiles drawn as chips: in a panel, the panel's own, since everything behind it is dimmed.
+fn chips(screen: &mut Screen) -> Vec<String> {
+    render(screen, 100, 30)
+        .iter()
+        .flatten()
+        .filter(|s| s.tone == Tone::Chip)
+        .map(|s| s.text.trim().to_owned())
+        .collect()
+}
+
+/// The tone `word` is drawn in, on the first line that has `on`.
+fn tone_in(screen: &mut Screen, on: &str, word: &str) -> Option<Tone> {
+    let lines = render(screen, 100, 30);
+    let line = lines.iter().find(|line| text(line).contains(on))?;
+    let cells: Vec<(char, Tone)> = line
+        .iter()
+        .flat_map(|s| s.text.chars().map(move |c| (c, s.tone)))
+        .collect();
+    let chars: String = cells.iter().map(|(c, _)| c).collect();
+    let at = chars.find(word)?;
+    Some(cells[chars[..at].chars().count()].1)
+}
+
+/// The tone of the first piece of text that is exactly `piece`.
+fn tone_of(screen: &mut Screen, piece: &str) -> Option<Tone> {
+    render(screen, 100, 30)
+        .iter()
+        .flatten()
+        .find(|s| s.text == piece)
+        .map(|s| s.tone)
+}
+
 fn drawn(screen: &mut Screen) -> String {
     render(screen, 100, 24)
         .iter()
@@ -140,7 +175,6 @@ fn opens_with_values_hidden_and_the_project_first() {
     );
     assert!(shown.contains("missing"));
     assert!(!shown.contains("PORT"), "settings-like names stay out");
-    assert!(shown.contains("All keys"));
     assert!(shown.contains("STRIPE_KEY"));
     assert_eq!(screen.selected_key().map(KeyName::as_str), Some("GH_TOKEN"));
 }
@@ -160,7 +194,7 @@ fn tab_shows_every_value_only_after_the_person_confirms() {
         shown.contains("rk_test_1234567890"),
         "every value shows, not only the selected one"
     );
-    assert!(shown.contains("values shown"), "the header says so");
+    assert!(shown.contains("values showing"), "the header says so");
     press(&mut screen, &host, KeyCode::Down);
     assert!(
         drawn(&mut screen).contains(VALUE),
@@ -235,7 +269,7 @@ fn add_edit_and_delete_open_a_panel_over_the_dimmed_list() {
         ('e', "Edit OPENAI_API_KEY"),
         ('r', "Rename OPENAI_API_KEY"),
         ('d', "Delete OPENAI_API_KEY"),
-        ('s', "Settings"),
+        ('w', "Share OPENAI_API_KEY"),
     ] {
         press(&mut screen, &host, KeyCode::Char(key));
         let lines = render(&mut screen, 100, 30);
@@ -285,7 +319,7 @@ fn search_narrows_the_list() {
     press(&mut screen, &host, KeyCode::Char('/'));
     type_text(&mut screen, &host, "stripe");
     let lines: Vec<String> = render(&mut screen, 100, 24).iter().map(text).collect();
-    let header = lines.iter().position(|l| l.contains("keynook")).unwrap();
+    let header = lines.iter().position(|l| l.contains("Profiles")).unwrap();
     let search = lines.iter().position(|l| l.contains("/ stripe")).unwrap();
     assert!(
         search > header && search <= header + 2,
@@ -399,7 +433,10 @@ fn with_no_keys_it_says_how_to_add_the_first() {
         let host = empty_host(home.path(), in_project);
         let mut screen = Screen::new(&host);
         let shown = drawn(&mut screen);
-        assert!(shown.contains("No keys yet. Press a to add one"), "{shown}");
+        assert!(
+            shown.contains("You keep no keys yet. Press a to add your first"),
+            "{shown}"
+        );
         assert!(shown.contains("keynook scan"), "{shown}");
         assert_eq!(
             shown.contains("OPENAI_API_KEY"),
@@ -408,7 +445,8 @@ fn with_no_keys_it_says_how_to_add_the_first() {
         );
         type_text(&mut screen, &host, "/zzz");
         let searched = drawn(&mut screen);
-        assert!(!searched.contains("No keys yet"), "{searched}");
+        assert!(!searched.contains("no keys yet"), "{searched}");
+        assert!(searched.contains("No key matches zzz."), "{searched}");
     }
 }
 
@@ -455,13 +493,23 @@ fn w_shares_the_selected_key_after_a_panel_and_again_stops() {
     let host = host(home.path(), true);
     let mut screen = Screen::new(&host);
     select(&mut screen, &host, "STRIPE_KEY");
+    let row = |screen: &mut Screen| {
+        drawn(screen)
+            .lines()
+            .find(|l| l.contains("STRIPE_KEY"))
+            .unwrap()
+            .trim_end()
+            .to_owned()
+    };
+    assert!(row(&mut screen).ends_with("private"));
     assert!(
         drawn(&mut screen).contains("w share"),
         "the footer offers w"
     );
     press(&mut screen, &host, KeyCode::Char('w'));
     let shown = drawn(&mut screen);
-    assert!(shown.contains("Share STRIPE_KEY everywhere"), "{shown}");
+    assert!(shown.contains("Share STRIPE_KEY"), "{shown}");
+    assert!(shown.contains("private → shared"), "{shown}");
     assert!(shown.contains("coding agents included"), "{shown}");
     press(&mut screen, &host, KeyCode::Esc);
     assert!(
@@ -471,11 +519,7 @@ fn w_shares_the_selected_key_after_a_panel_and_again_stops() {
     press(&mut screen, &host, KeyCode::Char('w'));
     press(&mut screen, &host, KeyCode::Char('y'));
     assert_eq!(host.asked.get(), 1, "sharing asks the person");
-    let shown = drawn(&mut screen);
-    assert!(shown.contains("◆ shared"), "{shown}");
-    assert!(shown.contains("◆ 1 key shared everywhere"), "{shown}");
-    press(&mut screen, &host, KeyCode::Char('w'));
-    press(&mut screen, &host, KeyCode::Esc);
+    assert!(row(&mut screen).ends_with("shared"));
     let shown = drawn(&mut screen);
     assert!(
         shown.contains("w unshare"),
@@ -484,9 +528,7 @@ fn w_shares_the_selected_key_after_a_panel_and_again_stops() {
     press(&mut screen, &host, KeyCode::Char('w'));
     assert!(drawn(&mut screen).contains("Stop sharing STRIPE_KEY"));
     press(&mut screen, &host, KeyCode::Char('y'));
-    let shown = drawn(&mut screen);
-    assert!(!shown.contains("◆ shared"), "{shown}");
-    assert!(!shown.contains("shared everywhere"), "{shown}");
+    assert!(row(&mut screen).ends_with("private"));
 }
 
 #[test]
@@ -508,7 +550,8 @@ fn the_footer_keeps_more_and_quit_on_a_narrow_terminal() {
     let home = tempfile::tempdir().unwrap();
     let host = host(home.path(), true);
     let mut screen = Screen::new(&host);
-    for width in [60, 80, 100] {
+    select(&mut screen, &host, "OPENAI_API_KEY");
+    for width in [MIN_WIDTH, 80, 100] {
         let lines = render(&mut screen, width, 20);
         let footer = lines
             .iter()
@@ -516,11 +559,10 @@ fn the_footer_keeps_more_and_quit_on_a_narrow_terminal() {
             .rfind(|l| l.contains("q quit"))
             .unwrap();
         assert!(
-            footer
-                .trim_end_matches(['│', ' '])
-                .ends_with("? more  q quit"),
+            footer.trim_end().ends_with("? more  q quit"),
             "{width}: {footer}"
         );
+        assert!(footer.contains("enter copy"), "{width}: {footer}");
         if width >= 80 {
             assert!(footer.contains("w share"), "{width}: {footer}");
         }
@@ -537,10 +579,10 @@ fn approvals_until_revoked_need_the_person() {
     press(&mut screen, &host, KeyCode::Down);
     // 15 minutes, then 1, 4 and 8 hours, then until revoked.
     for _ in 0..3 {
-        press(&mut screen, &host, KeyCode::Right);
+        press(&mut screen, &host, KeyCode::Enter);
     }
     assert_eq!(host.asked.get(), 0, "a fixed length asks nothing");
-    press(&mut screen, &host, KeyCode::Right);
+    press(&mut screen, &host, KeyCode::Enter);
     assert_eq!(host.asked.get(), 1);
     assert_eq!(
         host.keynook.settings().grant_minutes,
@@ -568,12 +610,16 @@ fn a_new_key_is_shared_as_it_is_saved() {
     let mut screen = Screen::new(&host);
     type_new_key(&mut screen, &host, "NEW_KEY");
     let shown = drawn(&mut screen);
-    assert!(shown.contains("Share  ● shared  ○ private"), "{shown}");
+    assert!(shown.contains("Share     shared   private"), "{shown}");
+    assert_eq!(
+        tone_in(&mut screen, "Share  ", "shared"),
+        Some(Tone::Accent)
+    );
     assert!(
-        shown.contains("every new terminal and app gets it"),
+        shown.contains("Every new terminal and app gets it."),
         "{shown}"
     );
-    assert!(shown.contains("tab switch"), "{shown}");
+    assert!(shown.contains("tab private"), "{shown}");
     press(&mut screen, &host, KeyCode::Enter);
     let name = KeyName::new("NEW_KEY").unwrap();
     assert!(host.keynook.value(&name).unwrap().is_some());
@@ -589,7 +635,11 @@ fn tab_keeps_a_new_key_private() {
     type_new_key(&mut screen, &host, "NEW_KEY");
     press(&mut screen, &host, KeyCode::Tab);
     let shown = drawn(&mut screen);
-    assert!(shown.contains("○ shared  ● private"), "{shown}");
+    assert!(shown.contains("Only keynook run hands it out."), "{shown}");
+    assert_eq!(
+        tone_in(&mut screen, "Share  ", "private"),
+        Some(Tone::Plain)
+    );
     press(&mut screen, &host, KeyCode::Enter);
     let name = KeyName::new("NEW_KEY").unwrap();
     assert!(host.keynook.value(&name).unwrap().is_some());
@@ -604,19 +654,31 @@ fn new_key_on_your_keys_offers_no_profiles() {
     let mut screen = Screen::new(&host);
     press(&mut screen, &host, KeyCode::Char('a'));
     let shown = drawn(&mut screen);
-    assert!(shown.contains("Share  ● shared  ○ private"), "{shown}");
-    for profile in ["○ dev", "○ qa", "○ prod"] {
-        assert!(
-            !shown.contains(profile),
-            "profiles are on their page: {shown}"
-        );
-    }
+    assert!(
+        shown.contains("New key") && shown.contains("your keys"),
+        "{shown}"
+    );
+    assert!(
+        chips(&mut screen).is_empty(),
+        "profiles are on their page: {shown}"
+    );
     // Tab and shift-tab only switch between shared and private.
+    assert_eq!(
+        tone_in(&mut screen, "Share  ", "shared"),
+        Some(Tone::Accent)
+    );
     press(&mut screen, &host, KeyCode::Tab);
     press(&mut screen, &host, KeyCode::Tab);
-    assert!(drawn(&mut screen).contains("● shared  ○ private"));
+    assert_eq!(
+        tone_in(&mut screen, "Share  ", "shared"),
+        Some(Tone::Accent)
+    );
     press(&mut screen, &host, KeyCode::BackTab);
-    assert!(drawn(&mut screen).contains("○ shared  ● private"));
+    assert_eq!(tone_in(&mut screen, "Share  ", "shared"), Some(Tone::Dim));
+    assert_eq!(
+        tone_in(&mut screen, "Share  ", "private"),
+        Some(Tone::Plain)
+    );
 }
 
 #[test]
@@ -636,22 +698,19 @@ fn profile_values_stay_on_the_profiles_page() {
         .unwrap();
     let mut screen = Screen::new(&host);
     let lines = render(&mut screen, 100, 24);
-    let header = &lines[0];
+    let header = &lines[1];
     assert!(
         header
             .iter()
             .any(|s| s.tone == Tone::Chip && s.text == " dev "),
-        "the header names the profile as a chip: {}",
+        "the header names the default profile as a chip: {}",
         text(header)
     );
+    assert!(text(header).contains("default  dev "), "{}", text(header));
     let shown = drawn(&mut screen);
     assert!(
         !shown.contains("GH_TOKEN"),
         "profile keys stay on the Profiles page: {shown}"
-    );
-    assert!(
-        shown.contains("1 more comes from dev · p shows it"),
-        "{shown}"
     );
     press(&mut screen, &host, KeyCode::Char('p'));
     let shown = drawn(&mut screen);
@@ -717,22 +776,29 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
     press(&mut screen, &host, KeyCode::Char('p'));
     assert_eq!(screen.page, Page::Profiles);
     let shown = drawn(&mut screen);
-    assert!(shown.contains("keynook  Profiles"), "{shown}");
+    // Below the page bar, which names the default.
+    let list: String = shown.lines().skip(2).collect::<Vec<_>>().join("\n");
     let at = |text: &str| {
-        shown
-            .find(text)
+        list.find(text)
             .unwrap_or_else(|| panic!("{text} isn't shown: {shown}"))
     };
-    let order = [
-        "app", "● dev", "GH_TOKEN", "○ prod", "blog", "○ qa", "BLOG_KEY",
-    ];
+    let order = ["app", "dev", "GH_TOKEN", "prod", "blog", "qa", "BLOG_KEY"];
     assert!(
         order.windows(2).all(|pair| at(pair[0]) < at(pair[1])),
         "the project here first, then the others: {shown}"
     );
     assert!(!shown.contains("quiet"), "{shown}");
-    assert!(shown.contains("asks every time"), "prod warns: {shown}");
-    assert!(shown.contains("in use"), "{shown}");
+    assert!(
+        !shown.contains("in use"),
+        "every profile is in use: {shown}"
+    );
+    assert!(shown.contains("ready   1 value"), "{shown}");
+    assert_eq!(chips(&mut screen), ["dev"], "only the default is a chip");
+    assert!(shown.contains("a add key  r rename  d delete"), "{shown}");
+    assert!(
+        !shown.contains("make default"),
+        "dev is the default already: {shown}"
+    );
     for hidden in ["token-1", "blog-secret"] {
         assert!(!shown.contains(hidden), "values stay hidden: {shown}");
     }
@@ -740,31 +806,39 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
         screen
             .selected_row()
             .is_some_and(|row| is_profile(row, "app", "dev")),
-        "opens on the profile in use"
+        "opens on the default profile"
     );
 
-    // Enter on prod uses it.
+    // Enter on prod makes it the default.
     select_row(&mut screen, &host, |row| is_profile(row, "app", "prod"));
+    assert!(drawn(&mut screen).contains("enter make default"));
     press(&mut screen, &host, KeyCode::Enter);
     assert_eq!(
         host.keynook.plan(&project).unwrap().environment,
         Some(profile("prod"))
     );
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("prod is app's default now"), "{shown}");
+    assert_eq!(chips(&mut screen), ["prod"]);
 
     // a adds a value to the selected profile; tab and shift-tab pick another of the
     // project's profiles, and never share it or keep it as your own key.
     press(&mut screen, &host, KeyCode::Char('a'));
     let shown = drawn(&mut screen);
-    assert!(shown.contains("New key in app"), "{shown}");
-    assert!(shown.contains("○ dev  ● prod"), "{shown}");
-    assert!(!shown.contains("prod asks you every time"), "{shown}");
+    assert!(
+        shown.contains("New key") && shown.contains("app  │"),
+        "{shown}"
+    );
+    assert!(shown.contains("Goes in app's prod profile."), "{shown}");
+    assert_eq!(chips(&mut screen), ["prod"], "prod is picked");
+    assert!(shown.contains(" dev   prod "), "both are offered: {shown}");
     type_text(&mut screen, &host, "new_key");
     press(&mut screen, &host, KeyCode::Tab);
-    assert!(drawn(&mut screen).contains("● dev  ○ prod"));
+    assert_eq!(chips(&mut screen), ["dev"]);
     press(&mut screen, &host, KeyCode::Enter);
     type_text(&mut screen, &host, "new-value-1");
     press(&mut screen, &host, KeyCode::BackTab);
-    assert!(drawn(&mut screen).contains("○ dev  ● prod"));
+    assert_eq!(chips(&mut screen), ["prod"]);
     press(&mut screen, &host, KeyCode::Tab);
     press(&mut screen, &host, KeyCode::Tab);
     press(&mut screen, &host, KeyCode::Enter);
@@ -788,16 +862,17 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
     assert_eq!(stored("NEW_KEY").as_deref(), Some("changed-2"));
     // r renames it, keeping its value.
     press(&mut screen, &host, KeyCode::Char('r'));
-    assert!(drawn(&mut screen).contains("Rename NEW_KEY in prod"));
-    for _ in 0.."NEW_KEY".len() {
-        press(&mut screen, &host, KeyCode::Backspace);
-    }
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("Rename NEW_KEY"), "{shown}");
+    assert!(shown.contains("Renames it in prod only."), "{shown}");
     type_text(&mut screen, &host, "renamed");
     press(&mut screen, &host, KeyCode::Enter);
     assert_eq!(stored("NEW_KEY"), None);
     assert_eq!(stored("RENAMED").as_deref(), Some("changed-2"));
     press(&mut screen, &host, KeyCode::Char('d'));
-    assert!(drawn(&mut screen).contains("Delete RENAMED from prod"));
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("Delete RENAMED"), "{shown}");
+    assert!(shown.contains("Your own key stays."), "{shown}");
     press(&mut screen, &host, KeyCode::Char('y'));
     assert_eq!(stored("RENAMED"), None);
 
@@ -812,7 +887,13 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
 
     // n makes a profile in the selected row's project.
     press(&mut screen, &host, KeyCode::Char('n'));
-    assert!(drawn(&mut screen).contains("New profile for blog"));
+    let shown = drawn(&mut screen);
+    assert!(
+        shown.contains("New profile") && shown.contains("blog  │"),
+        "{shown}"
+    );
+    assert_eq!(chips(&mut screen), Vec::<String>::new(), "none is picked");
+    assert!(shown.contains("Has        qa "), "{shown}");
     type_text(&mut screen, &host, "Staging");
     press(&mut screen, &host, KeyCode::Enter);
     assert!(
@@ -828,14 +909,14 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
             .selected_row()
             .is_some_and(|row| is_profile(row, "blog", "staging"))
     );
-    assert!(drawn(&mut screen).contains("no keys · a to add one"));
+    assert!(drawn(&mut screen).contains("empty: press a to add its first value"));
 
     // r on a profile renames it; the project's values go with it.
     select_row(&mut screen, &host, |row| is_profile(row, "blog", "qa"));
     press(&mut screen, &host, KeyCode::Char('r'));
-    assert!(drawn(&mut screen).contains("Rename the qa profile"));
-    press(&mut screen, &host, KeyCode::Backspace);
-    press(&mut screen, &host, KeyCode::Backspace);
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("Rename qa"), "{shown}");
+    assert!(shown.contains("Its values move with it."), "{shown}");
     type_text(&mut screen, &host, "Beta");
     press(&mut screen, &host, KeyCode::Enter);
     let blog_profiles = host.keynook.projects().load(&blog).unwrap();
@@ -856,7 +937,7 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
     // tab shows every value on the page, and the header says so.
     press(&mut screen, &host, KeyCode::Tab);
     let shown = drawn(&mut screen);
-    assert!(shown.contains("values shown"), "{shown}");
+    assert!(shown.contains("values showing"), "{shown}");
     assert!(
         shown.contains("prod-token-1") && shown.contains("blog-secret-9"),
         "{shown}"
@@ -867,7 +948,12 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
     // d on a profile asks, then deletes it and its values; your own keys stay.
     select_row(&mut screen, &host, |row| is_profile(row, "app", "dev"));
     press(&mut screen, &host, KeyCode::Char('d'));
-    assert!(drawn(&mut screen).contains("Delete the dev profile of app"));
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("Delete dev"), "{shown}");
+    assert!(
+        shown.contains("Its 1 value can't be recovered. Your own keys stay."),
+        "{shown}"
+    );
     press(&mut screen, &host, KeyCode::Char('y'));
     assert!(
         host.keynook
@@ -881,12 +967,12 @@ fn p_shows_every_project_with_its_profiles_and_keys() {
             .unwrap()
             .is_some()
     );
-    assert!(!drawn(&mut screen).contains("○ dev"));
+    assert!(!screen.rows.iter().any(|row| is_profile(row, "app", "dev")));
 
     // p, or esc, goes back to the keys.
     press(&mut screen, &host, KeyCode::Char('p'));
     assert_eq!(screen.page, Page::Keys);
-    assert!(drawn(&mut screen).contains("All keys"));
+    assert!(drawn(&mut screen).contains("OPENAI_API_KEY"));
     press(&mut screen, &host, KeyCode::Char('p'));
     press(&mut screen, &host, KeyCode::Esc);
     assert_eq!(screen.page, Page::Keys);
@@ -938,30 +1024,28 @@ fn settings_offer_project_shells_updates_and_uninstall() {
 }
 
 #[test]
-fn a_wide_terminal_shows_the_view_in_a_centred_card() {
+fn the_view_spans_the_window_and_asks_for_room_when_it_is_too_small() {
     let home = tempfile::tempdir().unwrap();
     let host = host(home.path(), true);
     let mut screen = Screen::new(&host);
-    let lines: Vec<String> = render(&mut screen, 160, 30).iter().map(text).collect();
-    let top = lines.iter().find(|l| l.contains('╭')).unwrap();
-    let bottom = lines.iter().find(|l| l.contains('╰')).unwrap();
-    let left = top.chars().position(|c| c == '╭').unwrap();
-    assert_eq!(
-        left, 18,
-        "centred: (160 - 124) / 2 columns on the left: {top}"
-    );
-    assert_eq!(bottom.chars().position(|c| c == '╰'), Some(left));
-    assert!(
-        lines
+    for (width, height) in [(MIN_WIDTH, MIN_HEIGHT), (160, 40)] {
+        let lines: Vec<String> = render(&mut screen, width, height)
             .iter()
-            .any(|l| l.contains("│  ") && l.contains("OPENAI_API_KEY"))
-    );
-    // The selected row carries the rail, inside the card.
-    let selected = lines
-        .iter()
-        .find(|l| l.contains('▌'))
-        .expect("a rail on the selected row");
-    assert!(selected.chars().position(|c| c == '▌').unwrap() > left);
+            .map(text)
+            .collect();
+        assert_eq!(lines.len(), height);
+        assert!(lines.iter().all(|l| l.chars().count() <= width));
+        let footer = lines.iter().rfind(|l| l.contains("q quit")).unwrap();
+        assert!(footer.ends_with("q quit    "), "{width}: {footer:?}");
+        assert!(
+            lines[1].starts_with("    app   Profiles   Settings"),
+            "{:?}",
+            lines[1]
+        );
+    }
+    let small = render(&mut screen, MIN_WIDTH - 1, 30);
+    assert!(text(&small[0]).starts_with("Make the window at least 72 by 18"));
+    assert!(!small.iter().map(text).any(|l| l.contains("OPENAI_API_KEY")));
 }
 
 #[test]
@@ -980,11 +1064,20 @@ fn panels_share_the_lists_rail_and_deleting_ones_are_red() {
     };
     select(&mut screen, &host, "STRIPE_KEY");
     press(&mut screen, &host, KeyCode::Char('d'));
-    assert!(tones(&mut screen, "Delete STRIPE_KEY").contains(&Tone::Error));
+    assert!(tones(&mut screen, "Delete STRIPE_KEY").contains(&Tone::Danger));
+    let row = tones(&mut screen, "▌ STRIPE_KEY");
+    assert!(
+        row.contains(&Tone::Error) && row.contains(&Tone::Danger),
+        "a red rail"
+    );
     press(&mut screen, &host, KeyCode::Esc);
     press(&mut screen, &host, KeyCode::Char('e'));
     let title = tones(&mut screen, "Edit STRIPE_KEY");
-    assert!(title.contains(&Tone::Accent) && !title.contains(&Tone::Error));
+    assert!(title.contains(&Tone::Selected) && !title.contains(&Tone::Danger));
+    assert!(
+        tones(&mut screen, "▌ New").contains(&Tone::Accent),
+        "the field typed in has the rail"
+    );
     press(&mut screen, &host, KeyCode::Esc);
     // Settings: the chosen row has the rail, and on and off carry symbols.
     press(&mut screen, &host, KeyCode::Char('s'));
@@ -995,6 +1088,13 @@ fn panels_share_the_lists_rail_and_deleting_ones_are_red() {
     );
     assert!(shown.contains("● on"), "{shown}");
     assert!(tones(&mut screen, "Ask before a project").contains(&Tone::Selected));
+    // Uninstalling is red, rail included, whether or not it's chosen.
+    assert!(tones(&mut screen, "Uninstall Keynook").contains(&Tone::Error));
+    for _ in 0..SETTINGS_ROWS {
+        press(&mut screen, &host, KeyCode::Down);
+    }
+    let row = tones(&mut screen, "▌ Uninstall Keynook");
+    assert_eq!(row[..2], [Tone::Error, Tone::Danger], "{row:?}");
 }
 
 #[test]
@@ -1086,7 +1186,7 @@ fn a_yes_or_no_panel_takes_only_y_and_esc_and_shakes_at_anything_else() {
 }
 
 #[test]
-fn tab_keeps_the_new_key_panel_still_and_its_keys_centred() {
+fn tab_keeps_the_new_key_panel_still_with_esc_on_its_right() {
     let home = tempfile::tempdir().unwrap();
     let host = host(home.path(), true);
     let mut screen = Screen::new(&host);
@@ -1105,22 +1205,16 @@ fn tab_keeps_the_new_key_panel_still_and_its_keys_centred() {
         (top, keys)
     };
     let (before, keys) = frame(&mut screen);
-    assert!(
-        drawn(&mut screen).contains("● shared"),
-        "new keys are shared"
-    );
     press(&mut screen, &host, KeyCode::Tab);
-    assert!(drawn(&mut screen).contains("● private"));
     let (after, _) = frame(&mut screen);
     assert_eq!(before, after, "tab doesn't move or resize the panel");
-    // Inside the panel's edges, as much room left of the keys as right of them.
+    // What goes ahead on the left, esc on the right, two columns in from each edge.
     let chars: Vec<char> = keys.chars().collect();
     let left_edge = chars.iter().position(|&c| c == '│').unwrap();
     let right_edge = chars.iter().rposition(|&c| c == '│').unwrap();
     let inside: String = chars[left_edge + 1..right_edge].iter().collect();
-    let lead = inside.len() - inside.trim_start().len();
-    let trail = inside.len() - inside.trim_end().len();
-    assert!(lead.abs_diff(trail) <= 1, "centred: {inside:?}");
+    assert!(inside.starts_with("  enter save"), "{inside:?}");
+    assert!(inside.ends_with("esc cancel  "), "{inside:?}");
 }
 
 #[test]
@@ -1128,6 +1222,7 @@ fn the_bottom_line_groups_the_selected_keys_actions_apart_from_the_rest() {
     let home = tempfile::tempdir().unwrap();
     let host = host(home.path(), true);
     let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "OPENAI_API_KEY");
     let shown: Vec<String> = render(&mut screen, 160, 30).iter().map(text).collect();
     let footer = shown.iter().rfind(|l| l.contains("q quit")).unwrap();
     for hint in [
@@ -1138,7 +1233,6 @@ fn the_bottom_line_groups_the_selected_keys_actions_apart_from_the_rest() {
         "w share",
         "tab show values",
         "a add",
-        // In a project, p profiles takes the room; / search stays under ? more.
         "p profiles",
         "s settings",
         "? more",
@@ -1146,10 +1240,14 @@ fn the_bottom_line_groups_the_selected_keys_actions_apart_from_the_rest() {
     ] {
         assert!(footer.contains(hint), "{hint} in {footer}");
     }
-    // The key's actions first, then a gap, then the rest ending at the card's right edge.
+    // The key's actions on the left, then a gap, then the rest at the right edge.
+    assert!(footer.starts_with("    enter copy"), "{footer:?}");
     let gap = footer.find("w share").unwrap() + "w share".len();
     assert!(footer[gap..].starts_with("     "), "{footer}");
-    assert!(footer.trim_end().ends_with("q quit   │"), "{footer:?}");
+    assert!(footer.ends_with("q quit    "), "{footer:?}");
+    // A rule sits above it, across the window.
+    let rule = &shown[shown.len() - 3];
+    assert!(rule.trim().chars().all(|c| c == '─') && rule.chars().count() == 158);
 }
 
 #[test]
@@ -1209,8 +1307,116 @@ fn a_long_value_shortens_in_the_middle_and_keeps_its_row_whole() {
             "the value's end shows: {row}"
         );
         assert!(
-            row.contains("◆ shared"),
+            row.trim_end().ends_with("shared"),
             "what follows the value stays: {row}"
         );
     }
+}
+
+#[test]
+fn a_rename_starts_empty_and_waits_for_a_name() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "STRIPE_KEY");
+    press(&mut screen, &host, KeyCode::Char('r'));
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("From      STRIPE_KEY"), "{shown}");
+    assert!(shown.contains("▌ To        ▏"), "To starts empty: {shown}");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(
+        matches!(screen.mode, Mode::Prompt { .. }),
+        "nothing typed keeps it open"
+    );
+    assert_eq!(screen.shake, SHAKE_FRAMES);
+    type_text(&mut screen, &host, "card_key");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert_eq!(screen.mode, Mode::Browse);
+    assert!(
+        host.keynook
+            .value(&KeyName::new("CARD_KEY").unwrap())
+            .unwrap()
+            .is_some()
+    );
+}
+
+#[test]
+fn the_page_bar_moves_with_the_arrows_and_esc_comes_back() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    for (key, page) in [
+        (KeyCode::Right, Page::Profiles),
+        (KeyCode::Right, Page::Settings),
+        (KeyCode::Right, Page::Keys),
+        (KeyCode::Left, Page::Settings),
+    ] {
+        press(&mut screen, &host, key);
+        assert_eq!(screen.page, page);
+    }
+    let bar = text(&render(&mut screen, 100, 24)[1]);
+    assert!(bar.starts_with("    app   Profiles   Settings"), "{bar}");
+    assert_eq!(
+        tone_of(&mut screen, "Settings"),
+        Some(Tone::Selected),
+        "the page on show is bright"
+    );
+    assert_eq!(tone_of(&mut screen, "app"), Some(Tone::Dim));
+    press(&mut screen, &host, KeyCode::Esc);
+    assert_eq!(screen.page, Page::Keys);
+    press(&mut screen, &host, KeyCode::Esc);
+    assert!(!screen.quit, "esc never quits");
+    press(&mut screen, &host, KeyCode::Char('q'));
+    assert!(screen.quit);
+}
+
+#[test]
+fn question_mark_lists_every_key_in_a_panel() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('?'));
+    assert_eq!(screen.mode, Mode::Help);
+    let shown = drawn(&mut screen);
+    for line in [
+        "[ ]           change the default profile",
+        "enter         copy; add a missing key; make a profile the default",
+        "esc close",
+    ] {
+        assert!(shown.contains(line), "{line}: {shown}");
+    }
+    press(&mut screen, &host, KeyCode::Char('?'));
+    assert_eq!(screen.mode, Mode::Browse);
+}
+
+#[test]
+fn brackets_change_the_default_profile() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path(), true);
+    let project = host.project.clone().unwrap();
+    for name in ["dev", "qa"] {
+        host.keynook
+            .add_to_environment(
+                &project,
+                &EnvName::new(name).unwrap(),
+                &KeyName::new("GH_TOKEN").unwrap(),
+                &SecretValue::new("token-123").unwrap(),
+                false,
+            )
+            .unwrap();
+    }
+    let mut screen = Screen::new(&host);
+    assert_eq!(chips(&mut screen), ["dev"]);
+    press(&mut screen, &host, KeyCode::Char(']'));
+    assert_eq!(chips(&mut screen), ["qa"]);
+    let shown = drawn(&mut screen);
+    assert!(
+        shown.contains("qa is app's default now: plain keynook run and its shells get it"),
+        "{shown}"
+    );
+    press(&mut screen, &host, KeyCode::Char('['));
+    assert_eq!(
+        host.keynook.plan(&project).unwrap().environment,
+        Some(EnvName::new("dev").unwrap())
+    );
 }

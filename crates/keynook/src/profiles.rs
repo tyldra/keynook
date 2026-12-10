@@ -8,9 +8,10 @@ use crate::{Failure, Outcome};
 
 /// The project here's profiles (dev, qa, prod...), each with its own values.
 ///
-/// Without a name, lists them with the current one marked. With one, makes it current:
-/// keynook run, env-file and shells inside the project use it from then on, and
-/// keynook run --profile NAME uses another for one command. A name a profile doesn't hold
+/// Without a name, lists them with the default one marked. With one, makes it the default:
+/// what keynook run, env-file and shells inside the project use when no profile is named.
+/// Every profile stays usable by name: keynook run --profile NAME, or .env.NAME with
+/// keynook env-file on. A name a profile doesn't hold
 /// comes from your own key of that name, so keys that are the same everywhere live once.
 ///
 /// Add values with: keynook add KEY --profile qa, or start an empty one with --new.
@@ -123,7 +124,7 @@ impl Profile {
             ""
         };
         terminal::say(&format!(
-            "{} uses {environment} now.{protected}",
+            "{environment} is {}'s default now: plain keynook run and its shells get it.{protected}",
             project.name()
         ));
         Ok(())
@@ -218,7 +219,7 @@ fn listed(
     })
 }
 
-/// One line a profile: ● on the current one, how many keys, and whether it asks each time.
+/// One line a profile: ● on the default one, how many keys, and whether it asks each time.
 fn print_profiles(listed: &[ListedEnvironment], indent: &str) {
     let width = listed.iter().map(|e| e.name.len()).max().unwrap_or(0);
     for environment in listed {
@@ -232,7 +233,7 @@ fn print_profiles(listed: &[ListedEnvironment], indent: &str) {
             n => format!("{n} keys"),
         };
         if environment.current {
-            detail.push_str(", current");
+            detail.push_str(", default");
         }
         if environment.protected {
             detail.push_str(", asks every time");

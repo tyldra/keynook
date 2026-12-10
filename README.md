@@ -191,8 +191,8 @@ cd ~/code/shop
 keynook add DATABASE_URL --profile dev     # asks for the value, typing hidden
 keynook add DATABASE_URL --profile qa
 keynook add DATABASE_URL --profile prod
-keynook profile                            # ● dev (current), ○ qa, ○ prod
-keynook profile qa                         # shop uses qa from now on
+keynook profile                            # ● dev (default), ○ qa, ○ prod
+keynook profile qa                         # qa is shop's default from now on
 ```
 
 A name a profile doesn't hold comes from your own key, so keys that are the same everywhere (`OPENAI_API_KEY`, say) are stored once. `development` and `production` mean `dev` and `prod`. `keynook scan` moves the values of `.env.qa`, `.env.production` and the like into the matching profile.
@@ -260,7 +260,7 @@ keynook unshare OPENAI_API_KEY        # make a shared key private
 keynook share                         # lists the shared keys (--json for scripts)
 ```
 
-In the full-screen view, press `w` on a key to share or unshare it. The New key panel shares a key as you add it; press `tab` there to keep it private. Shared keys show ◆ shared, and the header counts them.
+In the full-screen view, press `w` on a key to share or unshare it. The New key panel shares a key as you add it; press `tab` there to keep it private. Shared keys say shared, and private ones private.
 
 A shared key goes to every new terminal, and every app you open from then on, with no `keynook run`. Apps already open keep what they had until you reopen them; new terminal tabs pick up keys you share or change.
 
@@ -279,7 +279,7 @@ cd ~/code/shop
 keynook shell on           # asks first when approval is on
 ```
 
-A terminal that enters `~/code/shop` (or a folder in it) gets the project's keys, from its current profile, and loses them when it leaves; a shared key it covered goes back to its shared value. Other folders cost nothing: the shell block matches the folder with the shell's own commands and runs Keynook only on entering, leaving, or after a key or the profile changed. Only shells see these keys, not apps opened from the Dock, and any program started there, coding agents included, can read them. `keynook shell off` stops it. zsh, bash and fish; not PowerShell yet.
+A terminal that enters `~/code/shop` (or a folder in it) gets the project's keys, from its default profile, and loses them when it leaves; a shared key it covered goes back to its shared value. Other folders cost nothing: the shell block matches the folder with the shell's own commands and runs Keynook only on entering, leaving, or after a key or the profile changed. Only shells see these keys, not apps opened from the Dock, and any program started there, coding agents included, can read them. `keynook shell off` stops it. zsh, bash and fish; not PowerShell yet.
 
 ## Coding agents
 
@@ -300,7 +300,7 @@ With approval on, an agent can't approve itself: approving, turning approval off
 
 ## The full-screen view
 
-`keynook` on its own opens a quiet list, in a centred card on a wide terminal: the keys the project here needs at the top, with ● for present and ○ for missing, and all your keys below. Values stay hidden; tab shows them all after you approve, and tab again or escape hides them. It takes its colours from your terminal. The first time it opens, a short welcome offers to add your first key and set up your coding agents.
+`keynook` on its own opens a quiet list across the window, with three pages: the project here, Profiles and Settings. The keys the project reads and you don't have are at the top, marked missing, and all your keys below, each value as dots ending in its last four characters. The page bar names the project's default profile. Values stay hidden; tab shows them all after you approve, and tab again or escape hides them. It takes its colours from your terminal. The first time it opens, a short welcome offers to add your first key and set up your coding agents.
 
 <p align="center">
   <picture>
@@ -319,13 +319,16 @@ With approval on, an agent can't approve itself: approving, turning approval off
 | Press | To |
 | --- | --- |
 | `↑` `↓`, or `j` `k` | Move |
+| `←` `→` | The next or previous page |
 | enter, or `c` | Copy the selected value; the clipboard clears itself. On a missing key, add its value |
 | tab | Show or hide every value |
 | `a`, `e`, `r`, `d` | Add a key, give it a new value, rename it, delete it (asks first). In New key, tab switches between shared and private; a profile's values are added on the Profiles page |
 | `w` | Share the selected key with every terminal and app, or stop sharing it |
-| `p` | Switch to the Profiles page: each project, its profiles and the values in each. Enter uses a profile or copies a value; `a` adds a value to the selected profile (tab picks another of the project's profiles), `e` changes one, `r` renames a value or a profile, `d` deletes a value or a whole profile (asks first), `n` makes a profile. `p` or esc goes back to your keys |
+| `p` | Switch to the Profiles page: each project, its profiles and the values in each. Each profile says ready or how many keys it lacks. Enter makes a profile the default or copies a value; `a` adds a value to the selected profile (tab picks another of the project's profiles), `e` changes one, `r` renames a value or a profile, `d` deletes a value or a whole profile (asks first), `n` makes a profile. `p` or esc goes back to your keys |
+| `[` `]` | Make the previous or next profile the project's default: what plain `keynook run` and its shells get. Every profile stays usable by name |
 | `/` | Search |
-| `s` | Settings, loading this project's keys in its shells, checking for a newer version, and uninstalling |
+| `s` | The Settings page: approval, masking, the clipboard, loading this project's keys in its shells, checking for a newer version, a backup, and uninstalling. Enter changes or runs the selected one |
+| esc | Clear the search, hide values, or go back to your keys |
 | `?` | Every key it takes |
 | `q` | Quit |
 
@@ -348,7 +351,7 @@ In a pipe or a script, plain `keynook` prints the names instead.
 | --- | --- |
 | `keynook run -- CMD` | Run a command with the keys the project here needs, after approval. `--profile NAME` uses a profile; `-k NAME` adds a key; `--no-mask` shows values in the output (a person at a terminal only) |
 | `keynook status` | What the project here reads, which key fills each name, and whether it's approved. `--json` for scripts and agents; it never holds a value |
-| `keynook profile [NAME]` | List the project's profiles, or make one current. `--new` makes an empty one, `--rename NEW` renames one with its values, `--remove` deletes one and its values; `--all` lists every project's; `--json` for scripts |
+| `keynook profile [NAME]` | List the project's profiles, or make one the default. `--new` makes an empty one, `--rename NEW` renames one with its values, `--remove` deletes one and its values; `--all` lists every project's; `--json` for scripts |
 | `keynook shell on\|off` | Load the project's keys in shells while they're inside it |
 | `keynook env-file -- <command>` | Run a command with the project's `.env` served from a named pipe, so tools that read `.env` themselves work without the values on disk; the pipe goes when the command ends. Without a command, serves until Ctrl-C (macOS and Linux) |
 | `keynook add NAME` | Store a new key and share it with every new terminal and app; `--private` keeps it for `keynook run`. Asks with typing hidden, reads a pipe, or opens a system dialog when there's no terminal; `--paste` takes the clipboard |

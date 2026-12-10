@@ -18,7 +18,7 @@ name it reads, with `add_with` on a missing one.
   names. When the person says environment, stage or env, they mean a profile. A name a
   profile doesn't hold comes from the person's own key of that name.
 - `keynook run --profile qa -- <command>` uses one for one command; without it the
-  project's current profile is used.
+  project's default profile is used.
 - `prod` and `live` ask the person every time their keys go out, even with approval off.
 
 ## Profiles as .env files
@@ -80,4 +80,4 @@ Not on Windows; use `keynook run` there.
 ## Shells
 
 With `keynook shell on` (the person's choice), shells inside the project already have its
-keys, from its current profile, so its own commands run without `keynook run` in front.
+keys, from its default profile, so its own commands run without `keynook run` in front.

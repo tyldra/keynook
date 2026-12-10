@@ -31,7 +31,7 @@ pub struct Run {
     /// Show the command's output as it is, values included.
     #[arg(long)]
     no_mask: bool,
-    /// Use this profile of the project (dev, qa, prod...) instead of its current one.
+    /// Use this profile of the project (dev, qa, prod...) instead of its default one.
     #[arg(long, alias = "env", value_name = "PROFILE")]
     profile: Option<String>,
     /// The command and its arguments.

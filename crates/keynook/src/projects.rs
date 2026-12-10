@@ -377,7 +377,7 @@ impl Revoke {
 
 /// Load the project here's keys in your shells while you're inside its folder.
 ///
-/// on: a shell that enters the project gets its keys, from its current profile, and
+/// on: a shell that enters the project gets its keys, from its default profile, and
 /// loses them when it leaves, so the project's own commands (npm run dev and the like) need
 /// no keynook in front. New terminals pick it up. Programs started there, coding agents
 /// included, can read those keys, as with any variable. off: stops it. Without on or off,

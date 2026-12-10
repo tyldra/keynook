@@ -10,7 +10,7 @@ before working on it; `keynook profile --all --json` gives each project's folder
   current `profile` and `profiles`, `shell`, `env_files`, and `needs`: each name it reads
   with `present`, `in_profile` and, when missing, `add_with`.
 - `keynook list --json`: the person's own keys. `--profile qa` lists a profile's names.
-- `keynook profile --json`: the project's profiles, the current one and the names in each.
+- `keynook profile --json`: the project's profiles, the default one (`current`) and the names in each.
 - `keynook profile --all --json`: every project that has profiles, with its folder.
 - `keynook share --json`: the keys every terminal and app gets.
 - `keynook settings --json`: `approval`, `grant_minutes` (0: until revoked), `mask`,
@@ -31,7 +31,7 @@ before working on it; `keynook profile --all --json` gives each project's folder
 - `keynook add NAME --profile qa` stores a value in the project's qa profile, which is
   made with its first key; `keynook set NAME --profile qa` replaces one.
 - `keynook rename OLD NEW --profile qa` renames a value in that profile.
-- `keynook profile qa` makes qa the project's current profile.
+- `keynook profile qa` makes qa the project's default profile: what plain `keynook run` and its shells get. Every profile stays usable by name.
 - `keynook profile staging --new` makes an empty profile without switching to it.
 - `keynook profile qa --rename staging` renames a profile; its values move with it.
 - `dev`, `qa`, `prod` are the usual names; `development` and `production` mean `dev`
