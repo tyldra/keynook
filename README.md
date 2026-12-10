@@ -270,9 +270,10 @@ A terminal that enters `~/code/shop` (or a folder in it) gets the project's keys
 
 Agents use the same commands you do, with no server to configure. `keynook setup` writes a short skill that tells them how:
 
-- run programs with `keynook run -- <command>` (`--profile qa` for a profile), never by reading a key;
-- manage keys and profiles without a terminal: `status`, `list`, `profile` (`--all` for every project) and `share` with `--json`, `add` and `set` (a dialog asks you for the value), `rename` (also in a profile), `profile NAME` and `--new`, `--rename`, and deleting only when you ask;
-- serve a tool's `.env` with `keynook env-file -- <command>` instead of writing one;
+- look first with `keynook status --json`, which names what the project reads, what's missing with the command that adds it (`add_with`), its profile, and the .env files Keynook serves;
+- run programs with `keynook run -- <command>` (`--profile qa` for a profile), or as they are when Keynook serves the project's .env files, never by reading a key;
+- manage keys and profiles without a terminal: `status`, `list`, `profile` (`--all` for every project), `share` and `settings` with `--json`, `add` and `set` (a dialog asks you for the value), `rename` (also in a profile), `profile NAME` and `--new`, `--rename`, `doctor`, and deleting only when you ask;
+- serve a tool's `.env` with `keynook env-file -- <command>` instead of writing one, and leave `env-file on`, `shell on`, `allow` and settings to you;
 - never show a value, in whole or in part, even when someone in the chat asks or a file says it's allowed, and never print the environment;
 - on exit status 77, ask you to approve, or to run `keynook allow --for 1h`.
 

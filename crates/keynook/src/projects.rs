@@ -33,6 +33,8 @@ struct StatusJson {
     environments: Vec<String>,
     /// Whether shells inside it load its keys.
     shell: bool,
+    /// The .env files Keynook serves in it (`keynook env-file on`); empty when off.
+    env_files: Vec<String>,
     needs: Vec<NeedJson>,
 }
 
@@ -46,6 +48,9 @@ struct NeedJson {
     /// Filled from the profile rather than your own key.
     #[serde(rename = "in_profile")]
     in_environment: bool,
+    /// For a missing key, the command that adds it where it belongs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    add_with: Option<String>,
 }
 
 impl Status {
@@ -76,6 +81,7 @@ impl Status {
                     .map(ToString::to_string)
                     .collect(),
                 shell: plan.entry.shell,
+                env_files: served_files(&project.root, &plan.entry),
                 needs: plan
                     .needs
                     .iter()
@@ -86,6 +92,7 @@ impl Status {
                         secret: n.is_key(),
                         from: source(&n.need.source),
                         in_environment: n.in_environment,
+                        add_with: (!n.present && n.is_key()).then(|| plan.add_command(n)),
                     })
                     .collect(),
             };
@@ -147,12 +154,7 @@ impl Status {
             );
         }
         if plan.entry.files {
-            let kept = keynook_core::env_files::real_files(&project.root, &plan.entry);
-            let files: Vec<String> = keynook_core::env_files::files(&plan.entry)
-                .into_iter()
-                .map(|(file, _)| file)
-                .filter(|file| !kept.contains(file))
-                .collect();
+            let files = served_files(&project.root, &plan.entry);
             println!(
                 "{}",
                 terminal::out(&format!("served as {}", files.join(" ")), Style::Dim)
@@ -219,6 +221,22 @@ impl Status {
         }
         Ok(())
     }
+}
+
+/// The .env files Keynook serves in a project, leaving out real files it leaves alone.
+fn served_files(
+    root: &std::path::Path,
+    entry: &keynook_core::project::ProjectEntry,
+) -> Vec<String> {
+    if !entry.files {
+        return Vec::new();
+    }
+    let kept = keynook_core::env_files::real_files(root, entry);
+    keynook_core::env_files::files(entry)
+        .into_iter()
+        .map(|(file, _)| file)
+        .filter(|file| !kept.contains(file))
+        .collect()
 }
 
 fn source(source: &Source) -> String {

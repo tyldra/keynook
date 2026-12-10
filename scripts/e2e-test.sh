@@ -204,6 +204,7 @@ expect_has "profile --all lists other projects' profiles" "$profiles" '"qa"'
 expect_lacks "profile --all holds no value" "$profiles" "dev-value"
 kn profile qa --remove --yes >/dev/null 2>&1
 expect_has "profile --remove deletes it" "$(kn profile 2>&1)" "no profiles"
+expect_has "settings --json gives every setting" "$(kn settings --json)" '"grant_minutes"'
 kn need E2E_PROFILED --remove >/dev/null 2>&1
 kn need E2E_PROFILED_NEW --remove >/dev/null 2>&1
 
@@ -245,6 +246,8 @@ if [ "$system" != windows ]; then
   expect_has "env-file on serves .env" "$(within 10 cat .env)" 'E2E_WORK="work-value-123456"'
   expect_has "env-file on serves each profile" "$(within 10 cat .env.e2eqa)" 'E2E_WORK="work-value-123456"'
   expect_has "status says the files are served" "$(kn status 2>&1)" ".env.e2eqa"
+  expect_has "status --json lists the served files" "$(kn status --json)" '"env_files"'
+  expect_has "doctor sees the files served" "$(kn doctor 2>&1)" "Serving .env files"
   kn env-file off >/dev/null 2>&1 || fail "env-file off: $(kn env-file off 2>&1)"
   [ ! -e .env.e2eqa ] && [ ! -e .env ] || fail "env-file off left a pipe"
   ok "env-file off removes the pipes"

@@ -237,6 +237,7 @@ impl Command {
             || matches!(self, Self::Share(s) if s.is_json())
             || matches!(self, Self::List(l) if l.is_json())
             || matches!(self, Self::Profile(e) if e.is_json())
+            || matches!(self, Self::Settings(s) if s.is_json())
     }
 }
 

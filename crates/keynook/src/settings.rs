@@ -18,11 +18,15 @@ use crate::{Failure, Outcome};
 ///   keynook settings grant never        each project asks once, until you revoke it
 ///   keynook settings mask off           show values in keynook run's output
 ///   keynook settings clipboard 30       seconds until a copied value is cleared
+///   keynook settings --json             every setting, for scripts and agents
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct SettingsCommand {
     name: Option<String>,
     value: Option<String>,
+    /// Every setting as JSON, for scripts and agents.
+    #[arg(long, conflicts_with = "name")]
+    json: bool,
 }
 
 fn switch(value: &str) -> Result<bool, Failure> {
@@ -34,10 +38,28 @@ fn switch(value: &str) -> Result<bool, Failure> {
 }
 
 impl SettingsCommand {
+    pub fn is_json(&self) -> bool {
+        self.json
+    }
+
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let file = context.keynook.settings_file();
         let mut settings = file.load();
+        if self.json {
+            // grant_minutes 0 means each approval lasts until revoked.
+            let json = serde_json::json!({
+                "approval": settings.approval,
+                "grant_minutes": settings.grant_minutes,
+                "mask": settings.mask,
+                "clipboard_seconds": settings.clipboard_seconds,
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json).unwrap_or_default()
+            );
+            return Ok(());
+        }
         let Some(name) = &self.name else {
             let row = |name: &str, value: String| {
                 println!("{name:<10} {value}");

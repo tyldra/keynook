@@ -257,6 +257,34 @@ pub fn start_service(
     Ok(())
 }
 
+/// Whether the service runs; None where this system has none to ask.
+pub fn service_running(
+    environment: &KeynookEnvironment,
+    runner: &dyn CommandRunner,
+) -> Option<bool> {
+    #[cfg(target_os = "macos")]
+    {
+        let target = format!("{}/{SERVICE_LABEL}", gui_domain(environment));
+        let printed = runner
+            .run("/bin/launchctl", &["print", &target], None)
+            .ok()?;
+        Some(printed.status == 0 && printed.stdout_text().contains("state = running"))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let _ = environment;
+        let active = runner
+            .run("systemctl", &["--user", "is-active", LINUX_UNIT], None)
+            .ok()?;
+        Some(active.status == 0)
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = (environment, runner);
+        None
+    }
+}
+
 /// Stops the service and removes its file; the server removes its pipes as it stops.
 /// Returns what went wrong.
 pub fn stop_service(environment: &KeynookEnvironment, runner: &dyn CommandRunner) -> Vec<String> {

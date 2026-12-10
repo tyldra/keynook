@@ -189,6 +189,55 @@ impl Doctor {
                 "Set them up: keynook setup",
             ),
         }
+        let served: Vec<(std::path::PathBuf, keynook_core::project::ProjectEntry)> = context
+            .keynook
+            .projects()
+            .all()
+            .into_iter()
+            .filter(|(_, entry)| entry.files)
+            .filter_map(|(_, entry)| Some((entry.root.clone()?, entry)))
+            .collect();
+        if !served.is_empty() {
+            let names: Vec<String> = served
+                .iter()
+                .map(|(root, _)| context.display(root))
+                .collect();
+            let preview =
+                context.environment.is_preview() && !context.environment.home_is_stand_in();
+            let running = if preview {
+                None
+            } else {
+                keynook_core::env_files::service_running(&context.environment, &SystemCommandRunner)
+            };
+            // A server answering them keeps a pipe at each file it serves.
+            let unserved: Vec<String> = served
+                .iter()
+                .filter(|(root, entry)| {
+                    let kept = keynook_core::env_files::real_files(root, entry);
+                    keynook_core::env_files::files(entry)
+                        .iter()
+                        .filter(|(file, _)| !kept.contains(file))
+                        .any(|(file, _)| !keynook_core::env_files::is_pipe(&root.join(file)))
+                })
+                .map(|(root, _)| context.display(root))
+                .collect();
+            if running == Some(false) || !unserved.is_empty() {
+                let which = if unserved.is_empty() {
+                    &names
+                } else {
+                    &unserved
+                };
+                bad(
+                    &format!(
+                        "The .env files of {} aren't being served, so tools reading them find nothing.",
+                        which.join(", ")
+                    ),
+                    "Start the server again: keynook env-file on, in one of those projects",
+                );
+            } else {
+                good(&format!("Serving .env files for {}.", names.join(", ")));
+            }
+        }
         let leftovers = legacy::find(&context.environment, zdotdir.as_deref());
         if leftovers.is_empty() {
             good("Nothing left over from older versions.");
