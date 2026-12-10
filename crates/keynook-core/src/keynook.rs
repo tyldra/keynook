@@ -43,6 +43,16 @@ pub struct NeedState {
     pub present: bool,
     /// Whether the plan's profile fills it, rather than your own key.
     pub in_environment: bool,
+    /// Whether another of the project's profiles holds it, so this one should too.
+    pub in_other_profile: bool,
+}
+
+impl NeedState {
+    /// Whether it's a key worth listing and warning about: a name that reads like a secret,
+    /// or one a profile of the project holds, such as REDIS_URL, rather than a setting.
+    pub fn is_key(&self) -> bool {
+        self.need.looks_secret() || self.in_other_profile
+    }
 }
 
 impl Plan {
@@ -51,12 +61,20 @@ impl Plan {
         self.needs.iter().filter(|n| n.present).map(|n| &n.need)
     }
 
-    /// Secret-looking needs with no key: worth telling people about.
-    pub fn missing(&self) -> impl Iterator<Item = &Need> {
-        self.needs
-            .iter()
-            .filter(|n| !n.present && n.need.looks_secret())
-            .map(|n| &n.need)
+    /// Keys it needs that have no value: worth telling people about.
+    pub fn missing(&self) -> impl Iterator<Item = &NeedState> {
+        self.needs.iter().filter(|n| !n.present && n.is_key())
+    }
+
+    /// The command that adds a missing key where it belongs: to the plan's profile when
+    /// another profile holds it, else to your own keys.
+    pub fn add_command(&self, state: &NeedState) -> String {
+        match &self.environment {
+            Some(environment) if state.in_other_profile => {
+                format!("keynook add {} --profile {environment}", state.need.name)
+            }
+            _ => format!("keynook add {}", state.need.key),
+        }
     }
 }
 
@@ -220,6 +238,12 @@ impl Keynook {
             .as_ref()
             .map(|env| names_under(&listed, &environment_scope(&project.id, env)))
             .unwrap_or_default();
+        let in_other_profiles: BTreeSet<KeyName> = entry
+            .environments
+            .iter()
+            .filter(|other| Some(*other) != environment.as_ref())
+            .flat_map(|other| names_under(&listed, &environment_scope(&project.id, other)))
+            .collect();
         let mut list = needs::needs(&project.root, &entry);
         for name in &in_environment {
             if !entry.removed.contains(name) && !list.iter().any(|need| &need.name == name) {
@@ -238,6 +262,7 @@ impl Keynook {
                 NeedState {
                     present: here || stored.contains(&need.key),
                     in_environment: here,
+                    in_other_profile: !here && in_other_profiles.contains(&need.name),
                     need,
                 }
             })
@@ -752,7 +777,9 @@ mod tests {
             vec!["OPENAI_API_KEY"]
         );
         assert_eq!(
-            plan.missing().map(|n| n.name.as_str()).collect::<Vec<_>>(),
+            plan.missing()
+                .map(|n| n.need.name.as_str())
+                .collect::<Vec<_>>(),
             vec!["GH_TOKEN"]
         );
         let Access::Granted(Some(until)) = k.access(&plan, Some("npm start"), now()) else {
@@ -871,6 +898,49 @@ mod tests {
 
     fn secret(raw: &str) -> SecretValue {
         SecretValue::new(raw).unwrap()
+    }
+
+    #[test]
+    fn a_name_another_profile_holds_is_missing_from_a_profile_without_it() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("shop");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            root.join(".env.example"),
+            "REDIS_URL=\nPORT=\nOPENAI_API_KEY=\n",
+        )
+        .unwrap();
+        let k = keynook(home.path(), MemoryStore::default(), Approval::Approved);
+        let project = Project::find(&root);
+        k.add_to_environment(
+            &project,
+            &env("dev"),
+            &name("REDIS_URL"),
+            &secret("redis://dev"),
+            false,
+        )
+        .unwrap();
+        k.create_environment(&project, &env("staging")).unwrap();
+        let dev = k.plan_in(&project, Some(&env("dev"))).unwrap();
+        assert_eq!(
+            dev.missing()
+                .map(|n| dev.add_command(n))
+                .collect::<Vec<_>>(),
+            vec!["keynook add OPENAI_API_KEY"]
+        );
+        // REDIS_URL reads like a setting, but dev holds it, so staging lacks it too; PORT
+        // stays a setting.
+        let staging = k.plan_in(&project, Some(&env("staging"))).unwrap();
+        assert_eq!(
+            staging
+                .missing()
+                .map(|n| staging.add_command(n))
+                .collect::<Vec<_>>(),
+            vec![
+                "keynook add OPENAI_API_KEY",
+                "keynook add REDIS_URL --profile staging"
+            ]
+        );
     }
 
     #[test]

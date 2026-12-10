@@ -60,13 +60,23 @@ impl Run {
                     },
                     present: true,
                     in_environment: false,
+                    in_other_profile: false,
                 });
             }
         }
-        for need in plan.missing() {
+        for state in plan.missing() {
+            let place = match &plan.environment {
+                Some(environment) if state.in_other_profile => {
+                    format!("{} has no value in {environment}", state.need.name)
+                }
+                _ => format!(
+                    "{} isn't in the {}",
+                    state.need.key, context.keynook.store_name
+                ),
+            };
             terminal::dim(&format!(
-                "keynook: {} isn't in the {}; add it with: keynook add {}",
-                need.key, context.keynook.store_name, need.key
+                "keynook: {place}; add it with: {}",
+                plan.add_command(state)
             ));
         }
         let shown = self.command.join(" ");

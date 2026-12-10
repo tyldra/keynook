@@ -83,7 +83,7 @@ impl Status {
                         name: n.need.name.to_string(),
                         key: n.need.key.to_string(),
                         present: n.present,
-                        secret: n.need.looks_secret(),
+                        secret: n.is_key(),
                         from: source(&n.need.source),
                         in_environment: n.in_environment,
                     })
@@ -150,7 +150,7 @@ impl Status {
         let shown: Vec<_> = plan
             .needs
             .iter()
-            .filter(|n| n.present || n.need.looks_secret())
+            .filter(|n| n.present || n.is_key())
             .collect();
         if shown.is_empty() {
             println!("No keys needed here. Add a name with: keynook need NAME");
@@ -168,10 +168,10 @@ impl Status {
             } else {
                 terminal::out("○", Style::Yellow)
             };
-            let mut detail = if state.present {
-                String::new()
-            } else {
-                "missing".to_owned()
+            let mut detail = match &plan.environment {
+                _ if state.present => String::new(),
+                Some(environment) if state.in_other_profile => format!("missing in {environment}"),
+                _ => "missing".to_owned(),
             };
             if state.in_environment {
                 detail = format!(

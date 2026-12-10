@@ -326,7 +326,7 @@ impl Screen {
                 .needs
                 .iter()
                 .filter(|n| !n.in_environment)
-                .filter(|n| n.present || n.need.looks_secret())
+                .filter(|n| n.present || n.is_key())
                 .filter(|n| matches(&n.need.name))
                 .map(|n| Row::Need {
                     name: n.need.name.clone(),

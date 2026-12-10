@@ -54,6 +54,7 @@ None. This release needs no changes from you.
 ### Fixed
 
 - **Changing a shared key's value reaches new terminals and apps.** `keynook set` and editing in the full-screen view now update the login session, as sharing and unsharing already did.
+- **A profile missing a value another profile has now says so.** A name such as `REDIS_URL` that dev holds but staging doesn't is listed as missing in staging by `keynook run` and `keynook status`, with the command that adds it there (`keynook add REDIS_URL --profile staging`), instead of reaching the program unset without a word.
 
 ## [1.2.0] - 2026-12-08
 
