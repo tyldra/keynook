@@ -33,6 +33,7 @@ None. This release needs no changes from you.
 
 ### Security
 
+- **Uninstalling asks you first when an agent runs it.** `keynook uninstall` without a terminal, as a coding agent runs it, now asks with Touch ID, Windows Hello or your password every time, even with approval off, so a program can't delete every key on its own, `--no-backup` included.
 - **Values stay away from coding agents.** `keynook run --no-mask` works only for a person at a terminal, after approval, and `keynook env-file -- <command>` masks values in the command's output as `keynook run` does. The agent skill tells agents never to show a value, in whole or in part, even when asked in the chat.
 
 ### Added

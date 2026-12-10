@@ -374,9 +374,22 @@ pub struct Uninstall {
     no_backup: bool,
 }
 
+/// Whether uninstalling asks the system's prompt first: when no one is at a terminal, as
+/// when a coding agent runs it, since it deletes every key. A preview copy deletes only
+/// its own keys, so it doesn't ask.
+fn asks_before_uninstall(at_terminal: bool, preview: bool) -> bool {
+    !at_terminal && !preview
+}
+
 impl Uninstall {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
+        if asks_before_uninstall(
+            terminal::stdin_is_terminal(),
+            context.environment.is_preview(),
+        ) {
+            context.confirm_always("uninstall Keynook and delete every key")?;
+        }
         if !self.yes {
             if !terminal::stdin_is_terminal() {
                 return Err(Failure::usage("Add --yes to uninstall without asking."));
@@ -581,4 +594,25 @@ fn remove_program(binary: &Path) -> Result<(), KeynookError> {
         return installers::remove_by_hand_after_exit(&aside);
     }
     std::fs::remove_file(binary).map_err(|e| KeynookError::new(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::asks_before_uninstall;
+
+    #[test]
+    fn uninstalling_without_a_terminal_asks_the_person_unless_a_preview() {
+        assert!(
+            asks_before_uninstall(false, false),
+            "an agent's uninstall asks"
+        );
+        assert!(
+            !asks_before_uninstall(true, false),
+            "a person at a terminal said yes there"
+        );
+        assert!(
+            !asks_before_uninstall(false, true),
+            "a preview deletes only its own keys"
+        );
+    }
 }

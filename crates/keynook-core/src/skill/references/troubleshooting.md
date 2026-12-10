@@ -25,6 +25,7 @@ value; don't try them. Backups are yours to start when asked (see
 [managing.md](managing.md)), but never open, decrypt or read a backup file, and never ask
 for its passphrase.
 
-`keynook uninstall` only when the person asks for exactly that. It first saves an
+`keynook uninstall` only when the person asks for exactly that. Run by you, it asks the
+person with the system prompt first, every time. It first saves an
 encrypted backup, which needs the person at their own terminal; never add `--no-backup`
 unless the person said to delete the keys without one.

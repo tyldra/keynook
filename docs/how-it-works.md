@@ -53,7 +53,7 @@ A new version cleans up after older ones by itself. Keynook keeps the version th
 
 ## Everything Keynook adds
 
-`keynook uninstall` first saves an encrypted backup (see the README) unless given `--no-backup`, which asks for approval. Without a terminal for the backup's passphrase, it stops. Then it removes all of it, and the program:
+`keynook uninstall` first saves an encrypted backup (see the README) unless given `--no-backup`, which asks for approval. Without a terminal, as when a coding agent runs it, it asks the system's approval prompt every time, even with approval off, and without a terminal for the backup's passphrase it stops; a preview copy, which deletes only its own keys, doesn't ask. Then it removes all of it, and the program:
 
 | What | macOS | Linux | Windows |
 | --- | --- | --- | --- |

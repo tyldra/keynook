@@ -54,6 +54,12 @@ impl Context {
         if !self.keynook.settings().approval {
             return Ok(());
         }
+        self.confirm_always(what)
+    }
+
+    /// Asks the system whether the person agrees to `what`, even with approval turned off:
+    /// for what can't be undone, such as uninstalling.
+    pub fn confirm_always(&self, what: &str) -> Result<(), KeynookError> {
         let request = Request {
             project: what.to_owned(),
             command: None,

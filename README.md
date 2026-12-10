@@ -383,7 +383,7 @@ Key names are environment variable names: uppercase letters, digits and undersco
 
 `keynook update` installs the newest version the way this copy was installed. A copy from an install script also updates itself unless you run `keynook update --auto off`; one from a package manager updates with your other packages.
 
-To remove Keynook and everything it added, your keys included, run `keynook uninstall` rather than your package manager's uninstall: it removes the program with the package manager that installed it. Before it deletes anything, it saves an encrypted backup of every key to your Downloads folder, named `Keynook KEYS (DO NOT TOUCH BACKUP) <date>.age`, after you choose its passphrase; `--no-backup` skips that. Your package manager's own uninstall removes only the program and leaves your keys in the store.
+To remove Keynook and everything it added, your keys included, run `keynook uninstall` rather than your package manager's uninstall: it removes the program with the package manager that installed it. Before it deletes anything, it saves an encrypted backup of every key to your Downloads folder, named `Keynook KEYS (DO NOT TOUCH BACKUP) <date>.age`, after you choose its passphrase; `--no-backup` skips that. Run by a program without a terminal, such as a coding agent, it asks you with Touch ID, Windows Hello or your password first, every time, even with approval off. Your package manager's own uninstall removes only the program and leaves your keys in the store.
 
 ### Backups
 

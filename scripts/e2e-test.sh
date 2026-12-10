@@ -375,6 +375,29 @@ if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_
       ;;
   esac
   real() { within 60 "$bin" "$@"; }
+  # In a pseudo-terminal, as a person runs it: without one, uninstalling asks the system
+  # prompt, which nobody answers on a runner.
+  real_at_terminal() {
+    case $system in
+      macos) within 60 script -q /dev/null "$bin" "$@" ;;
+      linux) within 60 script -qec "$(printf '%q ' "$bin" "$@")" /dev/null ;;
+      windows)
+        within 60 python -c '
+import sys, time
+from winpty import PtyProcess
+process = PtyProcess.spawn(sys.argv[1:])
+while process.isalive():
+    try:
+        process.read(4096)
+    except EOFError:
+        break
+while process.isalive():
+    time.sleep(0.1)
+sys.exit(process.exitstatus or 0)
+' "$(cygpath -w "$bin")" "$@"
+        ;;
+    esac
+  }
   # What a 0.x setup left: the startup block, the login item and its files.
   mkdir -p "$(dirname "$startup")" "$config"
   printf 'echo before\n# >>> keynook >>>\nsource keynook\n# <<< keynook <<<\necho after\n' >>"$startup"
@@ -404,7 +427,7 @@ if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_
   ok "the first command removes the 0.x files"
   printf 'real-value' | real add E2E_REAL >/dev/null 2>&1 || fail "add failed"
   names+=(E2E_REAL)
-  real uninstall --yes --no-backup >/dev/null 2>&1 || fail "uninstall failed: $("$bin" uninstall --yes --no-backup 2>&1 || true)"
+  real_at_terminal uninstall --yes --no-backup >/dev/null 2>&1 || fail "uninstall failed: $(real_at_terminal uninstall --yes --no-backup 2>&1 || true)"
   [ ! -e "$bin" ] || fail "uninstall left the program"
   ok "uninstall removes the program"
   [ ! -e "$config" ] || fail "uninstall left $config"
