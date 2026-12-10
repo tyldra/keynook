@@ -31,7 +31,9 @@ Approval starts off: `keynook run` hands a project its keys without asking, and 
 
 The prompt names the project, the command and the number of keys. When no prompt can be shown and Keynook runs in a terminal, it asks there instead; with neither, the command doesn't run and `keynook run` exits with status 77. A project with no keys to hand out never asks.
 
-A project's `prod` environment asks every time its keys go out, even with approval off, and keeps no approval. With approval on, these go through the same prompt, so a program asking for keys can't do them for itself: approving a project for longer (`allow`), turning approval or masking off, approvals until revoked, `--no-mask`, `get`, `copy`, loading a project's keys in its shells, sharing, and showing or copying a value in the full-screen view. With it off, none of them ask.
+A project's `prod` environment asks every time its keys go out, even with approval off, and keeps no approval. Backups: `keynook backup` and `restore` need standard input and output to be a terminal and ask for approval. The file is written readable only by you and never replaces another. Its passphrase goes through scrypt (work factor 2^18), and the contents are encrypted with ChaCha20-Poly1305, as age does.
+
+With approval on, these go through the same prompt, so a program asking for keys can't do them for itself: approving a project for longer (`allow`), turning approval or masking off, approvals until revoked, `--no-mask`, `get`, `copy`, loading a project's keys in its shells, sharing, and showing or copying a value in the full-screen view. With it off, none of them ask.
 
 ## Updates
 
@@ -51,7 +53,7 @@ A new version cleans up after older ones by itself. Keynook keeps the version th
 
 ## Everything Keynook adds
 
-`keynook uninstall` removes all of it, then the program:
+`keynook uninstall` first saves an encrypted backup (see the README) unless given `--no-backup`, which asks for approval. Without a terminal for the backup's passphrase, it stops. Then it removes all of it, and the program:
 
 | What | macOS | Linux | Windows |
 | --- | --- | --- | --- |

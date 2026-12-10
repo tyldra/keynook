@@ -332,7 +332,9 @@ In a pipe or a script, plain `keynook` prints the names instead.
 | `keynook doctor` | Check the store, approval, plain-text keys, the agent skill and leftovers from older versions |
 | `keynook update` | Install the newest version the way this copy was installed. `--check` only says whether one is out; `--auto off` stops automatic updates |
 | `keynook news` | Messages from the maintainers that apply to this computer |
-| `keynook uninstall` | Remove everything Keynook added, your keys included, then Keynook itself |
+| `keynook backup` | Save every key, environment value and project setting in one file locked with a passphrase you choose |
+| `keynook restore FILE` | Put back the keys from a backup, keeping any value you have now |
+| `keynook uninstall` | Save a backup, then remove everything Keynook added, your keys included, then Keynook itself |
 
 Key names are environment variable names: uppercase letters, digits and underscores. Keynook refuses names the system relies on, such as `PATH`, `HOME` and anything starting with `DYLD_`.
 
@@ -340,7 +342,13 @@ Key names are environment variable names: uppercase letters, digits and undersco
 
 `keynook update` installs the newest version the way this copy was installed. A copy from an install script also updates itself unless you run `keynook update --auto off`; one from a package manager updates with your other packages.
 
-To remove Keynook and everything it added, your keys included, run `keynook uninstall` rather than your package manager's uninstall: it removes the program with the package manager that installed it.
+To remove Keynook and everything it added, your keys included, run `keynook uninstall` rather than your package manager's uninstall: it removes the program with the package manager that installed it. Before it deletes anything, it saves an encrypted backup of every key to your Downloads folder, named `Keynook KEYS (DO NOT TOUCH BACKUP) <date>.age`, after you choose its passphrase; `--no-backup` skips that. Your package manager's own uninstall removes only the program and leaves your keys in the store.
+
+### Backups
+
+`keynook backup` saves your keys, every project's environment values, which keys are shared and what you set for each project in one file, encrypted with a passphrase you choose, and only you can read the file. `keynook restore <file>` puts them back on this or another computer; a key you already have keeps its current value, and Keynook lists it. Both ask for approval and need you at a terminal, so a coding agent can't make or open one.
+
+The file is in [age](https://age-encryption.org)'s passphrase format, so `age -d` opens it without Keynook too; inside is JSON. Keep the passphrase somewhere safe: without it, nobody can open the file.
 
 **Coming from 0.x:** the first command after the update removes what 0.x set up: the block in your shell's startup file, the login item, the keys it put in the login session and its old files. Your keys stay where they are. A project's 0.x `.keynook` file still lists its names, and the profile it had becomes `keynook use` choices. Terminals and apps no longer get keys by themselves: start programs with `keynook run`. The [changelog](CHANGELOG.md) lists what changed.
 

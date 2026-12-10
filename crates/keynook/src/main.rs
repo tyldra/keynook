@@ -1,6 +1,7 @@
 //! keynook: keeps API keys in your system's secret store and hands them to one command at a
 //! time, after you approve.
 
+mod backup;
 mod clipboard;
 mod context;
 mod envfile;
@@ -77,6 +78,8 @@ macro_rules! groups {
 
 \x1b[1mKeynook\x1b[0m
   scan       Move keys written in plain text into the store
+  backup     Save every key in one encrypted file
+  restore    Put back the keys from a backup
   settings   Approval, its length, masking, the clipboard
   setup      Teach the coding agents here to use Keynook
   doctor     Check everything
@@ -133,6 +136,8 @@ enum Command {
     Share(share::Share),
     Unshare(share::Unshare),
     Scan(scan::Scan),
+    Backup(backup::Backup),
+    Restore(backup::Restore),
     Settings(settings::SettingsCommand),
     Setup(lifecycle::Setup),
     Doctor(lifecycle::Doctor),
@@ -180,6 +185,8 @@ impl Command {
             Self::Share(c) => c.run(),
             Self::Unshare(c) => c.run(),
             Self::Scan(c) => c.run(),
+            Self::Backup(c) => c.run(),
+            Self::Restore(c) => c.run(),
             Self::Settings(c) => c.run(),
             Self::Setup(c) => c.run(),
             Self::Doctor(c) => c.run(),

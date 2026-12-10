@@ -69,8 +69,11 @@ Everything here works without a terminal, and none of it prints a value.
 - Keys in plain text (a `.env` with values, `.env.qa`, an `export` in a startup file):
   tell the person; `keynook scan` moves them in, each `.env.<name>` into that environment.
 - Deleting (`keynook remove NAME --yes`, `keynook env NAME --remove --yes`) and
-  `keynook uninstall`: only when the person asks for exactly that.
+  `keynook uninstall`: only when the person asks for exactly that. Uninstall first saves
+  an encrypted backup, which needs the person at their own terminal; never add
+  `--no-backup` unless the person said to delete the keys without one.
 - Something doesn't work: `keynook doctor`.
 
-`keynook get`, `keynook copy`, `--no-mask` and the full-screen view work only for a person
-at a terminal; don't try them.
+`keynook get`, `keynook copy`, `--no-mask`, `keynook backup`, `keynook restore` and the
+full-screen view work only for a person at a terminal; don't try them. Never open, decrypt
+or read a backup file, and never ask for its passphrase.

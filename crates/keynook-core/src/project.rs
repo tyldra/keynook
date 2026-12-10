@@ -367,6 +367,44 @@ impl ProjectBook {
         })
     }
 
+    /// Puts back an entry from a backup: as it was when this computer has none for that
+    /// project, else with the backup's environments added. Says whether anything changed.
+    pub fn restore(&self, entry: &ProjectEntry) -> Result<bool> {
+        let Some(id) = &entry.id else {
+            return Ok(false);
+        };
+        let file = self.file(id);
+        let mut merged = match std::fs::read(&file) {
+            Ok(data) => match serde_json::from_slice::<ProjectEntry>(&data) {
+                Ok(current) => current,
+                Err(_) => return Ok(false),
+            },
+            Err(_) => ProjectEntry::default(),
+        };
+        let before = merged.clone();
+        if merged == ProjectEntry::default() {
+            merged = entry.clone();
+        } else {
+            merged
+                .environments
+                .extend(entry.environments.iter().cloned());
+            if merged.current.is_none() {
+                merged.current = entry.current.clone();
+            }
+        }
+        if merged == before {
+            return Ok(false);
+        }
+        make_private_directory(&self.directory).map_err(|error| {
+            KeynookError::new(format!(
+                "Couldn't create {}: {error}",
+                self.directory.display()
+            ))
+        })?;
+        self.rewrite(&file, &merged)?;
+        Ok(true)
+    }
+
     /// Every saved entry, for renames and the overview.
     pub fn all(&self) -> Vec<(PathBuf, ProjectEntry)> {
         let Ok(folder) = std::fs::read_dir(&self.directory) else {

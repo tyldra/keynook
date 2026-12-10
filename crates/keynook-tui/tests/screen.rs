@@ -238,7 +238,7 @@ fn add_edit_and_delete_open_a_panel_over_the_dimmed_list() {
         ('s', "Settings"),
     ] {
         press(&mut screen, &host, KeyCode::Char(key));
-        let lines = render(&mut screen, 100, 24);
+        let lines = render(&mut screen, 100, 30);
         let row = lines
             .iter()
             .find(|l| text(l).contains(title))
@@ -257,15 +257,20 @@ fn add_edit_and_delete_open_a_panel_over_the_dimmed_list() {
             left.abs_diff(right) <= 1,
             "{title}'s panel is centred: {left} and {right}"
         );
-        let list_line = lines
-            .iter()
-            .find(|l| text(l).contains("STRIPE_KEY"))
-            .unwrap();
+        // A tall panel covers some of the list; whatever shows of it is dimmed.
+        let spans = || lines.iter().flatten();
         assert!(
-            list_line
-                .iter()
-                .any(|s| s.text.contains("STRIPE_KEY") && s.tone == Tone::Dim),
-            "the list behind is dimmed"
+            spans().any(
+                |s| (s.text.contains("STRIPE_KEY") || s.text.contains("OPENAI_API_KEY"))
+                    && s.tone == Tone::Dim
+            ),
+            "{title} leaves some of the list in view, dimmed"
+        );
+        assert!(
+            spans()
+                .filter(|s| s.text.contains("STRIPE_KEY"))
+                .all(|s| s.tone == Tone::Dim),
+            "the list behind {title} is dimmed"
         );
         press(&mut screen, &host, KeyCode::Esc);
         assert_eq!(screen.mode, Mode::Browse);
@@ -662,6 +667,7 @@ fn settings_offer_project_shells_updates_and_uninstall() {
     for row in [
         "Shells in this project load its keys",
         "Check for a newer version",
+        "Back up every key",
         "Uninstall Keynook",
     ] {
         assert!(shown.contains(row), "{row}: {shown}");
@@ -677,8 +683,9 @@ fn settings_offer_project_shells_updates_and_uninstall() {
         1,
         "loading keys in shells asks the person"
     );
-    press(&mut screen, &host, KeyCode::Down);
-    press(&mut screen, &host, KeyCode::Down);
+    for _ in 0..3 {
+        press(&mut screen, &host, KeyCode::Down);
+    }
     press(&mut screen, &host, KeyCode::Enter);
     assert!(matches!(screen.mode, Mode::ConfirmUninstall));
     press(&mut screen, &host, KeyCode::Esc);

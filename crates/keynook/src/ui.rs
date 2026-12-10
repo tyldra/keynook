@@ -9,8 +9,14 @@ use crate::{Failure, Outcome, clipboard, terminal};
 struct Host {
     context: Context,
     project: Option<Project>,
-    /// What uninstalling from the view did, printed once the view has closed.
-    farewell: std::cell::RefCell<Option<(Vec<String>, Vec<String>)>>,
+    /// What to do once the view has closed: these ask for a passphrase in the terminal.
+    after: std::cell::Cell<Option<After>>,
+}
+
+#[derive(Clone, Copy)]
+enum After {
+    Backup,
+    Uninstall,
 }
 
 impl keynook_tui::Host for Host {
@@ -68,7 +74,12 @@ impl keynook_tui::Host for Host {
     }
 
     fn uninstall(&self) -> Result<(), KeynookError> {
-        *self.farewell.borrow_mut() = Some(crate::lifecycle::uninstall(&self.context));
+        self.after.set(Some(After::Uninstall));
+        Ok(())
+    }
+
+    fn backup(&self) -> Result<(), KeynookError> {
+        self.after.set(Some(After::Backup));
         Ok(())
     }
 }
@@ -83,11 +94,23 @@ pub fn run() -> Outcome {
     let host = Host {
         context,
         project,
-        farewell: Default::default(),
+        after: Default::default(),
     };
     keynook_tui::run(&host)
         .map_err(|error| Failure::from(KeynookError::new(format!("The view stopped: {error}"))))?;
-    if let Some((done, problems)) = host.farewell.take() {
+    match host.after.take() {
+        None => Ok(()),
+        Some(After::Backup) => crate::backup::save(&host.context, None).map(|_| ()),
+        Some(After::Uninstall) => {
+            crate::lifecycle::backup_first(&host.context, false)?;
+            finish_uninstall(&host.context)
+        }
+    }
+}
+
+fn finish_uninstall(context: &Context) -> Outcome {
+    let (done, problems) = crate::lifecycle::uninstall(context);
+    {
         for line in &done {
             println!("{line}");
         }

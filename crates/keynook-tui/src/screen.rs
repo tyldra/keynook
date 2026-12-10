@@ -42,9 +42,14 @@ pub trait Host {
     fn check_updates(&self) -> Result<String, KeynookError> {
         Err(KeynookError::new("Run keynook update in a terminal."))
     }
-    /// Uninstalls Keynook, as `keynook uninstall --yes` does; the view closes after.
+    /// Uninstalls Keynook once the view has closed, after an encrypted backup: its
+    /// passphrase is typed in the terminal.
     fn uninstall(&self) -> Result<(), KeynookError> {
         Err(KeynookError::new("Run keynook uninstall in a terminal."))
+    }
+    /// Makes an encrypted backup once the view has closed, for the same reason.
+    fn backup(&self) -> Result<(), KeynookError> {
+        Err(KeynookError::new("Run keynook backup in a terminal."))
     }
 }
 
@@ -162,8 +167,9 @@ pub struct Screen {
     pub shell: bool,
 }
 
-/// Approval, its length, masking, the clipboard, shells in this project, updates, uninstall.
-pub const SETTINGS_ROWS: usize = 7;
+/// Approval, its length, masking, the clipboard, shells in this project, updates, a backup,
+/// uninstall.
+pub const SETTINGS_ROWS: usize = 8;
 /// The welcome's choices: add a key, set up coding agents, go to the keys.
 pub const WELCOME_ROWS: usize = 3;
 
@@ -963,6 +969,13 @@ impl Screen {
                         }
                         return;
                     }
+                    6 => {
+                        match host.backup() {
+                            Ok(()) => self.quit = true,
+                            Err(error) => self.fail(error),
+                        }
+                        return;
+                    }
                     _ => {
                         self.mode = Mode::ConfirmUninstall;
                         return;
@@ -1028,6 +1041,7 @@ impl Screen {
             ),
             ("Shells in this project load its keys", shell),
             ("Check for a newer version", "now".to_owned()),
+            ("Back up every key", "to an encrypted file…".to_owned()),
             ("Uninstall Keynook", "…".to_owned()),
         ]
     }

@@ -320,6 +320,9 @@ pub struct Uninstall {
     /// Don't ask first.
     #[arg(long, short)]
     yes: bool,
+    /// Delete the keys without saving an encrypted backup first.
+    #[arg(long)]
+    no_backup: bool,
 }
 
 impl Uninstall {
@@ -343,6 +346,7 @@ impl Uninstall {
                 return Err(Failure::Exit(1));
             }
         }
+        backup_first(&context, self.no_backup)?;
         let (done, problems) = uninstall(&context);
         for line in &done {
             println!("{line}");
@@ -356,6 +360,32 @@ impl Uninstall {
         }
         Err(Failure::Exit(1))
     }
+}
+
+/// Saves an encrypted backup before uninstall deletes the keys. Without a person at a
+/// terminal to choose its passphrase, uninstall stops unless told --no-backup.
+pub fn backup_first(context: &Context, no_backup: bool) -> Outcome {
+    let anything = context
+        .keynook
+        .store
+        .stored_names()
+        .map(|names| !names.is_empty())
+        .unwrap_or(false);
+    if !anything {
+        return Ok(());
+    }
+    if no_backup {
+        return Ok(context.confirm_person("delete every key without a backup")?);
+    }
+    if !(terminal::stdin_is_terminal() && terminal::is_terminal(terminal::Stream::Out)) {
+        return Err(KeynookError::with_hint(
+            "Uninstalling deletes your keys, so Keynook saves an encrypted backup first, which needs you at a terminal for its passphrase.",
+            "Run keynook uninstall in your own terminal, or add --no-backup to delete them without one.",
+        )
+        .into());
+    }
+    terminal::say("First, an encrypted backup of every key, in case you want them back.");
+    crate::backup::save(context, None).map(|_| ())
 }
 
 /// Every step goes on when one before it fails; the failures are reported.

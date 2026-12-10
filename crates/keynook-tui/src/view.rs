@@ -726,16 +726,17 @@ fn panel(screen: &Screen) -> Option<Panel> {
             title: "Uninstall Keynook".into(),
             body: vec![
                 vec![span(
+                    "Saves an encrypted backup first, then deletes every key",
+                    Tone::Dim,
+                )],
+                vec![span(
                     format!(
-                        "Deletes every key and environment value from the {},",
+                        "and environment value from the {}, the agent skill,",
                         screen.store_name
                     ),
                     Tone::Dim,
                 )],
-                vec![span(
-                    "the agent skill, the shell block and Keynook itself.",
-                    Tone::Dim,
-                )],
+                vec![span("the shell block and Keynook itself.", Tone::Dim)],
             ],
             keys: vec![("y", "uninstall"), ("esc", "keep")],
         }),

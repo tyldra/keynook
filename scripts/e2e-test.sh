@@ -283,7 +283,8 @@ else
 fi
 
 # A preview copy's uninstall: its keys, its folder and the skill it wrote; never the program.
-kn uninstall --yes >/dev/null 2>&1 || fail "uninstall: $(kn uninstall --yes 2>&1)"
+expect_has "uninstall without a terminal asks for one, for the backup" "$(kn uninstall --yes 2>&1)" "backup"
+kn uninstall --yes --no-backup >/dev/null 2>&1 || fail "uninstall: $(kn uninstall --yes --no-backup 2>&1)"
 [ ! -e "$KEYNOOK_CONFIG_DIR" ] || fail "uninstall left $KEYNOOK_CONFIG_DIR"
 ok "uninstall removes Keynook's folder"
 [ ! -e "$agents/.claude/skills/keynook" ] || fail "uninstall left the skill"
@@ -339,7 +340,7 @@ if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_
   ok "the first command removes the 0.x files"
   printf 'real-value' | real add E2E_REAL >/dev/null 2>&1 || fail "add failed"
   names+=(E2E_REAL)
-  real uninstall --yes >/dev/null 2>&1 || fail "uninstall failed: $("$bin" uninstall --yes 2>&1 || true)"
+  real uninstall --yes --no-backup >/dev/null 2>&1 || fail "uninstall failed: $("$bin" uninstall --yes --no-backup 2>&1 || true)"
   [ ! -e "$bin" ] || fail "uninstall left the program"
   ok "uninstall removes the program"
   [ ! -e "$config" ] || fail "uninstall left $config"

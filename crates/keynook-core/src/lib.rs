@@ -3,6 +3,7 @@
 //! behind traits, so the rules run in tests without touching the system.
 
 pub mod approval;
+pub mod backup;
 pub mod dotenv;
 pub mod error;
 pub mod grants;

@@ -39,7 +39,8 @@ None. This release needs no changes from you.
 
 - **Environments: dev, qa, prod.** A project can hold its own values for each environment under the same names, as `.env.development`, `.env.qa` and `.env.production` would, without the files: `keynook add DATABASE_URL --env qa`, `keynook env qa` to choose one, and `keynook run --env prod -- npm start` for one command, so package.json scripts can name theirs. A name an environment doesn't hold comes from your own key. prod asks you every time its keys go out, even with approval off. `keynook scan` moves `.env.qa` and the like into their environment, and the full-screen view shows the one in use, switches with `v`, and puts a new key in one with tab.
 - **A project's keys in its own shells.** `keynook shell on` gives a terminal the project's keys when it enters the project's folder and takes them away when it leaves, so its own commands need no `keynook` in front. Other folders cost nothing.
-- **Settings in the full-screen view** now load this project's keys in its shells, check for a newer version and uninstall Keynook.
+- **Encrypted backups.** `keynook backup` saves every key, environment value and project setting in one file locked with a passphrase you choose, in age's format, and `keynook restore` puts them back, on this or another computer. `keynook uninstall` saves one to your Downloads folder before it deletes anything.
+- **Settings in the full-screen view** now load this project's keys in its shells, check for a newer version, make a backup and uninstall Keynook.
 - **`keynook env-file` runs your command too.** `keynook env-file -- docker compose up` serves the project's `.env` from a pipe while the command runs and removes it when the command ends, so one terminal is enough and no pipe is left behind. It asks for approval once, before the command starts, and exits with the command's own status.
 
 ### Changed
