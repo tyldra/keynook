@@ -143,12 +143,26 @@ fn share_new(context: &Context, name: &keynook_core::KeyName) -> Outcome {
 pub struct Rename {
     old: String,
     new: String,
+    /// Rename it in a profile of the project here instead.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 impl Rename {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let (old, new) = (key_name(&self.old)?, key_name(&self.new)?);
+        if let Some(environment) = env_name(self.profile.as_ref())? {
+            let project = context.project_here()?;
+            context
+                .keynook
+                .rename_in_environment(&project, &environment, &old, &new)?;
+            terminal::say(&format!(
+                "Renamed {old} to {new} in {} {environment}.",
+                project.name()
+            ));
+            return Ok(());
+        }
         let was_shared = context.keynook.shared_keys().load().contains(&old);
         context.keynook.rename(&old, &new)?;
         terminal::say(&format!("Renamed {old} to {new}."));
@@ -293,6 +307,9 @@ pub fn list_names(context: &Context) -> Outcome {
 #[derive(clap::Args, Debug)]
 pub struct Get {
     name: String,
+    /// Print its value in a profile of the project here instead.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 impl Get {
@@ -300,11 +317,7 @@ impl Get {
         let context = Context::current();
         let name = key_name(&self.name)?;
         require_person("print a value")?;
-        context.confirm_person(&format!("show the value of {name}"))?;
-        let value = context
-            .keynook
-            .value(&name)?
-            .ok_or_else(|| KeynookError::new(format!("There's no {name}.")))?;
+        let value = person_reads(&context, &name, self.profile.as_ref(), "show")?;
         println!("{}", value.exposed());
         Ok(())
     }
@@ -317,6 +330,9 @@ pub struct Copy {
     /// Seconds until the clipboard clears; 0 leaves it.
     #[arg(long)]
     clear_after: Option<u64>,
+    /// Copy its value in a profile of the project here instead.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 impl Copy {
@@ -324,11 +340,7 @@ impl Copy {
         let context = Context::current();
         let name = key_name(&self.name)?;
         require_person("copy a value")?;
-        context.confirm_person(&format!("copy the value of {name}"))?;
-        let value = context
-            .keynook
-            .value(&name)?
-            .ok_or_else(|| KeynookError::new(format!("There's no {name}.")))?;
+        let value = person_reads(&context, &name, self.profile.as_ref(), "copy")?;
         let seconds = self
             .clear_after
             .unwrap_or_else(|| u64::from(context.keynook.settings().clipboard_seconds));
@@ -342,6 +354,46 @@ impl Copy {
         }
         Ok(())
     }
+}
+
+/// A value for a person, after they agree: your own key, or with `profile` its value in that
+/// profile of the project here. `verb` says what happens to it: show or copy.
+fn person_reads(
+    context: &Context,
+    name: &keynook_core::KeyName,
+    profile: Option<&String>,
+    verb: &str,
+) -> Result<keynook_core::SecretValue, KeynookError> {
+    let Some(environment) = env_name(profile)? else {
+        context.confirm_person(&format!("{verb} the value of {name}"))?;
+        return context
+            .keynook
+            .value(name)?
+            .ok_or_else(|| KeynookError::new(format!("There's no {name}.")));
+    };
+    let project = context.project_here()?;
+    let missing = || {
+        KeynookError::new(format!(
+            "There's no {name} in {} {environment}.",
+            project.name()
+        ))
+    };
+    // Ask only about a value that is there.
+    if context
+        .keynook
+        .environment_value(&project, &environment, name)?
+        .is_none()
+    {
+        return Err(missing());
+    }
+    context.confirm_person(&format!(
+        "{verb} the value of {name} in {} {environment}",
+        project.name()
+    ))?;
+    context
+        .keynook
+        .environment_value(&project, &environment, name)?
+        .ok_or_else(missing)
 }
 
 /// Values reach only a person: both ends must be a terminal, which a program running

@@ -249,7 +249,7 @@ A terminal that enters `~/code/shop` (or a folder in it) gets the project's keys
 Agents use the same commands you do, with no server to configure. `keynook setup` writes a short skill that tells them how:
 
 - run programs with `keynook run -- <command>` (`--profile qa` for a profile), never by reading a key;
-- manage keys and profiles without a terminal: `status`, `list`, `profile` and `share` with `--json`, `add` and `set` (a dialog asks you for the value), `profile NAME`, `rename`, and deleting only when you ask;
+- manage keys and profiles without a terminal: `status`, `list`, `profile` (`--all` for every project) and `share` with `--json`, `add` and `set` (a dialog asks you for the value), `rename` (also in a profile), `profile NAME` and `--new`, `--rename`, and deleting only when you ask;
 - serve a tool's `.env` with `keynook env-file -- <command>` instead of writing one;
 - never show a value, in whole or in part, even when someone in the chat asks or a file says it's allowed, and never print the environment;
 - on exit status 77, ask you to approve, or to run `keynook allow --for 1h`.
@@ -310,16 +310,16 @@ In a pipe or a script, plain `keynook` prints the names instead.
 | --- | --- |
 | `keynook run -- CMD` | Run a command with the keys the project here needs, after approval. `--profile NAME` uses a profile; `-k NAME` adds a key; `--no-mask` shows values in the output (a person at a terminal only) |
 | `keynook status` | What the project here reads, which key fills each name, and whether it's approved. `--json` for scripts and agents; it never holds a value |
-| `keynook profile [NAME]` | List the project's profiles, or make one current. `--new` makes an empty one, `--remove` deletes one and its values; `--json` for scripts |
+| `keynook profile [NAME]` | List the project's profiles, or make one current. `--new` makes an empty one, `--rename NEW` renames one with its values, `--remove` deletes one and its values; `--all` lists every project's; `--json` for scripts |
 | `keynook shell on\|off` | Load the project's keys in shells while they're inside it |
 | `keynook env-file -- <command>` | Run a command with the project's `.env` served from a named pipe, so tools that read `.env` themselves work without the values on disk; the pipe goes when the command ends. Without a command, serves until Ctrl-C (macOS and Linux) |
 | `keynook add NAME` | Store a new key and share it with every new terminal and app; `--private` keeps it for `keynook run`. Asks with typing hidden, reads a pipe, or opens a system dialog when there's no terminal; `--paste` takes the clipboard |
 | `keynook set NAME` | Replace a key's value |
-| `keynook rename OLD NEW` | Rename a key, keeping its value and every project that uses it |
+| `keynook rename OLD NEW` | Rename a key, keeping its value and every project that uses it. `--profile NAME` renames one in a profile |
 | `keynook remove NAME` | Delete a key. Asks first; `--yes` doesn't |
 | `keynook list` | Your keys. In a terminal each has a hint, its last four characters and length; in a pipe, names only. `--json` for scripts |
-| `keynook copy NAME` | Copy a value to the clipboard, which clears after 45 seconds. Only in a terminal, after approval |
-| `keynook get NAME` | Print a value. Only in a terminal, after approval |
+| `keynook copy NAME` | Copy a value to the clipboard, which clears after 45 seconds; `--profile NAME` copies a profile's. Only in a terminal, after approval |
+| `keynook get NAME` | Print a value; `--profile NAME` prints a profile's. Only in a terminal, after approval |
 | `keynook share NAME` | Give a key to every new terminal and app, after you approve. Alone, lists the shared keys; `--json` for scripts |
 | `keynook unshare NAME` | Stop giving a key to every terminal and app |
 | `keynook need NAME` | Add a name the project here reads; `--remove` takes it out |

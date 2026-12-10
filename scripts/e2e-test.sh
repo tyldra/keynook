@@ -97,6 +97,7 @@ export KEYNOOK_NO_UPDATE_CHECK=1
 names=(E2E_TRICKY E2E_UNICODE E2E_WORK E2E_RENAMED E2E_SCANNED_TOKEN E2E_MISSING_KEY)
 cleanup() {
   for name in "${names[@]}"; do kn remove "$name" --yes >/dev/null 2>&1 || true; done
+  for profile in dev qa; do (cd "$work/app" 2>/dev/null && kn profile "$profile" --remove --yes >/dev/null 2>&1) || true; done
   if [ -n "${tmux_socket:-}" ]; then tmux -L "$tmux_socket" kill-server >/dev/null 2>&1 || true; fi
   if [ -n "${serving:-}" ]; then kill "$serving" >/dev/null 2>&1 || true; fi
   rm -rf "$work"
@@ -188,6 +189,24 @@ extra=$(find "$app" -mindepth 1 -maxdepth 1 ! -name .git ! -name .env.example)
 [ -z "$extra" ] || fail "Keynook wrote into the project: $extra"
 ok "nothing is written into the project"
 
+# Profiles, all without a terminal, as an agent manages them.
+kn need E2E_PROFILED >/dev/null 2>&1
+printf 'dev-value-1234' | kn add E2E_PROFILED --profile dev >/dev/null 2>&1 || fail "add --profile: $(printf x | kn add E2E_PROFILED --profile dev 2>&1)"
+expect_eq "a profile's value goes to its commands" "$(value E2E_PROFILED --profile dev)" "dev-value-1234"
+kn rename E2E_PROFILED E2E_PROFILED_NEW --profile dev >/dev/null 2>&1 || fail "rename --profile: $(kn rename E2E_PROFILED E2E_PROFILED_NEW --profile dev 2>&1)"
+kn need E2E_PROFILED_NEW >/dev/null 2>&1
+expect_eq "rename --profile keeps the value" "$(value E2E_PROFILED_NEW --profile dev)" "dev-value-1234"
+expect_lacks "rename --profile drops the old name" "$(kn list --profile dev --json)" '"E2E_PROFILED"'
+kn profile dev --rename qa >/dev/null 2>&1 || fail "profile --rename: $(kn profile dev --rename qa 2>&1)"
+expect_eq "profile --rename moves the values" "$(value E2E_PROFILED_NEW --profile qa)" "dev-value-1234"
+profiles=$(cd "$work" && kn profile --all --json)
+expect_has "profile --all lists other projects' profiles" "$profiles" '"qa"'
+expect_lacks "profile --all holds no value" "$profiles" "dev-value"
+kn profile qa --remove --yes >/dev/null 2>&1
+expect_has "profile --remove deletes it" "$(kn profile 2>&1)" "no profiles"
+kn need E2E_PROFILED --remove >/dev/null 2>&1
+kn need E2E_PROFILED_NEW --remove >/dev/null 2>&1
+
 printf 'E2E_SCANNED_TOKEN=scanned-value-1234\nE2E_PLAIN=1\n' >.env
 kn scan --yes >/dev/null 2>&1
 expect_eq "scan moves a key from .env into the store" "$(value E2E_SCANNED_TOKEN -k E2E_SCANNED_TOKEN)" "scanned-value-1234"
@@ -228,7 +247,8 @@ agents="$work/agents-home"
 mkdir -p "$agents/.claude" "$agents/.codex"
 HOME="$agents" USERPROFILE="$agents" kn setup >/dev/null 2>&1 || fail "setup: $(HOME="$agents" kn setup 2>&1)"
 [ -f "$agents/.claude/skills/keynook/SKILL.md" ] || fail "setup wrote no skill for Claude Code"
-ok "setup writes the skill for an installed agent"
+[ -f "$agents/.claude/skills/keynook/references/managing.md" ] || fail "setup wrote the skill without its references"
+ok "setup writes the skill and its references for an installed agent"
 
 if [ "$system" != windows ]; then
   # The Keychain is found through the home folder; the stand-in one links to the real one.
