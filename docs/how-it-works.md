@@ -33,7 +33,9 @@ The prompt names the project, the command and the number of keys. When no prompt
 
 A project's `prod` profile asks every time its keys go out, even with approval off, and keeps no approval. Backups: `keynook backup` and `restore` need standard input and output to be a terminal and ask for approval. The file is written readable only by you and never replaces another. Its passphrase goes through scrypt (work factor 2^18), and the contents are encrypted with ChaCha20-Poly1305, as age does.
 
-With approval on, these go through the same prompt, so a program asking for keys can't do them for itself: approving a project for longer (`allow`), turning approval or masking off, approvals until revoked, `--no-mask`, `get`, `copy`, loading a project's keys in its shells, sharing, and showing or copying a value in the full-screen view. With it off, none of them ask.
+With approval on, these go through the same prompt, so a program asking for keys can't do them for itself: approving a project for longer (`allow`), turning approval or masking off, approvals until revoked, `--no-mask`, loading a project's keys in its shells, sharing, and showing or copying a value in the full-screen view. With it off, none of them ask.
+
+`get` and `copy` ask every time, even with approval off, and keep no approval: a value on the screen or in the clipboard is out of Keynook's hands, and a program can pretend to be a terminal. So does `uninstall` when no one is at a terminal.
 
 ## Updates
 

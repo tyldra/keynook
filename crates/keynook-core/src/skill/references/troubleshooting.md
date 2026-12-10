@@ -21,7 +21,8 @@
 
 `keynook get`, `keynook copy` (also with `--profile`), `keynook run --no-mask` and the
 full-screen view work only for a person at a terminal, since each shows or hands out a
-value; don't try them. Backups are yours to start when asked (see
+value; don't try them. `get` and `copy` also ask the person with the system prompt every
+time. Backups are yours to start when asked (see
 [managing.md](managing.md)), but never open, decrypt or read a backup file, and never ask
 for its passphrase.
 

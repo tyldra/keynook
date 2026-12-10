@@ -359,8 +359,8 @@ In a pipe or a script, plain `keynook` prints the names instead.
 | `keynook rename OLD NEW` | Rename a key, keeping its value and every project that uses it. `--profile NAME` renames one in a profile |
 | `keynook remove NAME` | Delete a key. Asks first; `--yes` doesn't |
 | `keynook list` | Your keys. In a terminal each has a hint, its last four characters and length; in a pipe, names only. `--json` for scripts |
-| `keynook copy NAME` | Copy a value to the clipboard, which clears after 45 seconds; `--profile NAME` copies a profile's. Only in a terminal, after approval |
-| `keynook get NAME` | Print a value; `--profile NAME` prints a profile's. Only in a terminal, after approval |
+| `keynook copy NAME` | Copy a value to the clipboard, which clears after 45 seconds; `--profile NAME` copies a profile's. Only in a terminal; asks with Touch ID or your password every time |
+| `keynook get NAME` | Print a value; `--profile NAME` prints a profile's. Only in a terminal; asks with Touch ID or your password every time |
 | `keynook share NAME` | Give a key to every new terminal and app, after you approve. Alone, lists the shared keys; `--json` for scripts |
 | `keynook unshare NAME` | Stop giving a key to every terminal and app |
 | `keynook need NAME` | Add a name the project here reads; `--remove` takes it out |

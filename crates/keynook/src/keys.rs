@@ -303,7 +303,8 @@ pub fn list_names(context: &Context) -> Outcome {
     Ok(())
 }
 
-/// Print a key's value. Only for a person at a terminal, after approval.
+/// Print a key's value. Only for a person at a terminal; asks with Touch ID, Windows Hello
+/// or the device password every time, even with approval off.
 #[derive(clap::Args, Debug)]
 pub struct Get {
     name: String,
@@ -323,7 +324,8 @@ impl Get {
     }
 }
 
-/// Copy a key's value to the clipboard; it clears again after a while.
+/// Copy a key's value to the clipboard; it clears again after a while. Asks with Touch ID,
+/// Windows Hello or the device password every time, even with approval off.
 #[derive(clap::Args, Debug)]
 pub struct Copy {
     name: String,
@@ -356,8 +358,10 @@ impl Copy {
     }
 }
 
-/// A value for a person, after they agree: your own key, or with `profile` its value in that
-/// profile of the project here. `verb` says what happens to it: show or copy.
+/// A value for a person, after they agree, every time and whatever the approval setting:
+/// a value on screen or in the clipboard is out of Keynook's hands, and a program can fake
+/// a terminal. Your own key, or with `profile` its value in that profile of the project
+/// here. `verb` says what happens to it: show or copy.
 fn person_reads(
     context: &Context,
     name: &keynook_core::KeyName,
@@ -365,11 +369,13 @@ fn person_reads(
     verb: &str,
 ) -> Result<keynook_core::SecretValue, KeynookError> {
     let Some(environment) = env_name(profile)? else {
-        context.confirm_person(&format!("{verb} the value of {name}"))?;
-        return context
+        // Ask only about a value that is there.
+        let value = context
             .keynook
             .value(name)?
-            .ok_or_else(|| KeynookError::new(format!("There's no {name}.")));
+            .ok_or_else(|| KeynookError::new(format!("There's no {name}.")))?;
+        context.confirm_always(&format!("{verb} the value of {name}"))?;
+        return Ok(value);
     };
     let project = context.project_here()?;
     let missing = || {
@@ -386,7 +392,7 @@ fn person_reads(
     {
         return Err(missing());
     }
-    context.confirm_person(&format!(
+    context.confirm_always(&format!(
         "{verb} the value of {name} in {} {environment}",
         project.name()
     ))?;
@@ -417,5 +423,58 @@ pub struct ClipboardHelper {
 impl ClipboardHelper {
     pub fn run(&self) -> Outcome {
         clipboard::hold(self.after).map_err(Failure::from)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use keynook_core::approval::{Approval, Approver, Request};
+    use keynook_core::paths::KeynookEnvironment;
+    use keynook_core::store::MemoryStore;
+    use keynook_core::{KeyName, Keynook};
+
+    use super::person_reads;
+    use crate::context::Context;
+
+    /// Says no, and counts how often it was asked.
+    struct Counting(AtomicUsize);
+
+    impl Approver for Counting {
+        fn approve(&self, _: &Request) -> Approval {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Approval::Denied
+        }
+    }
+
+    #[test]
+    fn showing_or_copying_a_value_asks_even_with_approval_off() {
+        let home = tempfile::tempdir().unwrap();
+        let approver = Arc::new(Counting(AtomicUsize::new(0)));
+        let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
+        let context = Context {
+            keynook: Keynook {
+                environment: environment.clone(),
+                store: Arc::new(MemoryStore::with(&[("API_KEY", "secret-value-1")])),
+                approver: approver.clone(),
+                store_name: "test store",
+            },
+            environment,
+            executable: String::new(),
+        };
+        assert!(!context.keynook.settings().approval, "approval starts off");
+        let name = KeyName::new("API_KEY").unwrap();
+        for verb in ["show", "copy"] {
+            assert!(
+                person_reads(&context, &name, None, verb).is_err(),
+                "a no stops it"
+            );
+        }
+        assert_eq!(approver.0.load(Ordering::SeqCst), 2, "asked each time");
+        let missing = KeyName::new("NOT_THERE").unwrap();
+        assert!(person_reads(&context, &missing, None, "show").is_err());
+        assert_eq!(approver.0.load(Ordering::SeqCst), 2, "nothing to ask about");
     }
 }
