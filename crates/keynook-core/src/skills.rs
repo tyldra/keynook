@@ -1,5 +1,6 @@
-//! The agent skill: one `SKILL.md` that tells coding agents to use Keynook, installed only
-//! for the agents on this machine.
+//! The agent skill: a `keynook` folder with `SKILL.md`, which tells coding agents to use
+//! Keynook, and the reference files it points to, installed only for the agents on this
+//! machine.
 //!
 //! When the shared folder `~/.agents/skills` exists (or an installed agent reads only
 //! that), the skill is written there once and agents that don't read it get a link to it.
@@ -14,7 +15,25 @@ use serde::{Deserialize, Serialize};
 use crate::error::{KeynookError, Result};
 use crate::private_files::write_private;
 
-pub const SKILL: &str = include_str!("skill.md");
+/// The skill's files, by their path in its folder; `SKILL.md` first.
+pub const FILES: [(&str, &str); 4] = [
+    ("SKILL.md", include_str!("skill/SKILL.md")),
+    (
+        "references/running.md",
+        include_str!("skill/references/running.md"),
+    ),
+    (
+        "references/managing.md",
+        include_str!("skill/references/managing.md"),
+    ),
+    (
+        "references/troubleshooting.md",
+        include_str!("skill/references/troubleshooting.md"),
+    ),
+];
+pub const SKILL: &str = FILES[0].1;
+/// The folder of reference files, which Keynook owns whole.
+const REFERENCES: &str = "references";
 const MARK: &str = "<!-- written by keynook";
 const NAME: &str = "keynook";
 
@@ -268,7 +287,7 @@ impl Installer {
         };
         match std::fs::read_to_string(folder.join("SKILL.md")) {
             Err(_) => State::Missing,
-            Ok(text) if text == SKILL => State::Current,
+            Ok(text) if text == SKILL && is_current(&folder) => State::Current,
             Ok(text) if text.contains(MARK) => State::Outdated,
             Ok(_) => State::Theirs,
         }
@@ -283,8 +302,8 @@ impl Installer {
         for folder in record.skill.iter().chain(&record.links) {
             // A link on macOS and Linux reads the skill it points at, refreshed already.
             if let Ok(text) = std::fs::read_to_string(folder.join("SKILL.md"))
-                && text != SKILL
                 && text.contains(MARK)
+                && !is_current(folder)
             {
                 write_skill(folder)?;
                 changed = true;
@@ -342,10 +361,40 @@ fn points_to(link: &Path, target: &Path) -> bool {
     std::fs::read_link(link).is_ok_and(|to| to == target)
 }
 
+/// Whether every file of this version's skill is in `folder` as written, and nothing else
+/// among its references.
+fn is_current(folder: &Path) -> bool {
+    let files_match = FILES.iter().all(|(path, text)| {
+        std::fs::read_to_string(folder.join(path)).is_ok_and(|found| found == *text)
+    });
+    let references = std::fs::read_dir(folder.join(REFERENCES))
+        .map(|entries| entries.count())
+        .unwrap_or(0);
+    let expected = FILES
+        .iter()
+        .filter(|(path, _)| path.starts_with(REFERENCES))
+        .count();
+    files_match && references == expected
+}
+
+/// Writes this version's skill into `folder`, which Keynook owns: its references are
+/// replaced whole, so a file an older version had doesn't linger.
 fn write_skill(folder: &Path) -> Result<()> {
-    std::fs::create_dir_all(folder)
-        .and_then(|()| std::fs::write(folder.join("SKILL.md"), SKILL))
-        .map_err(|error| KeynookError::new(format!("Couldn't write {}: {error}", folder.display())))
+    let failed = |error: std::io::Error| {
+        KeynookError::new(format!("Couldn't write {}: {error}", folder.display()))
+    };
+    let references = folder.join(REFERENCES);
+    if references.symlink_metadata().is_ok() {
+        std::fs::remove_dir_all(&references).map_err(failed)?;
+    }
+    for (path, text) in FILES {
+        let file = folder.join(path);
+        if let Some(parent) = file.parent() {
+            std::fs::create_dir_all(parent).map_err(failed)?;
+        }
+        std::fs::write(&file, text).map_err(failed)?;
+    }
+    Ok(())
 }
 
 /// A link on macOS and Linux; a copy on Windows, where links need developer mode.
@@ -395,7 +444,13 @@ mod tests {
         let installer = installer(home.path());
         let outcomes = installer.install().unwrap();
         let primary = home.path().join(".agents/skills/keynook");
-        assert!(primary.join("SKILL.md").exists());
+        for (path, text) in FILES {
+            assert_eq!(
+                std::fs::read_to_string(primary.join(path)).unwrap(),
+                text,
+                "{path}"
+            );
+        }
         assert_eq!(
             std::fs::read_link(home.path().join(".claude/skills/keynook")).unwrap(),
             primary
@@ -459,6 +514,15 @@ old",
         assert!(installer.refresh().unwrap());
         assert_eq!(std::fs::read_to_string(&skill).unwrap(), SKILL);
         assert!(!installer.refresh().unwrap(), "already current");
+        // A reference file gone, or one an older version had, makes it outdated too.
+        let folder = home.path().join(".agents/skills/keynook");
+        std::fs::remove_file(folder.join("references/running.md")).unwrap();
+        std::fs::write(folder.join("references/old.md"), "old").unwrap();
+        assert_eq!(installer.state(), State::Outdated);
+        assert!(installer.refresh().unwrap());
+        assert_eq!(installer.state(), State::Current);
+        assert!(folder.join("references/running.md").exists());
+        assert!(!folder.join("references/old.md").exists());
         std::fs::write(&skill, "mine").unwrap();
         assert_eq!(installer.state(), State::Theirs);
         assert!(!installer.refresh().unwrap());

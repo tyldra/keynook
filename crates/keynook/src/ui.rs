@@ -9,6 +9,13 @@ use crate::{Failure, Outcome, clipboard, terminal};
 struct Host {
     context: Context,
     project: Option<Project>,
+    /// What to do once the view has closed: these ask for a passphrase in the terminal.
+    after: std::cell::Cell<Option<After>>,
+}
+
+#[derive(Clone, Copy)]
+enum After {
+    Uninstall,
 }
 
 impl keynook_tui::Host for Host {
@@ -18,10 +25,6 @@ impl keynook_tui::Host for Host {
 
     fn project(&self) -> Option<Project> {
         self.project.clone()
-    }
-
-    fn confirm_person(&self, what: &str) -> Result<(), KeynookError> {
-        self.context.confirm_person(what)
     }
 
     fn copy(&self, value: &SecretValue, seconds: u64) -> Result<(), KeynookError> {
@@ -36,7 +39,7 @@ impl keynook_tui::Host for Host {
         let applied = if on {
             crate::share::share(&self.context, name)?
         } else {
-            crate::share::unshare(&self.context, name)?
+            crate::share::unshare(&self.context, std::slice::from_ref(name))?
         };
         if let Some(problem) = applied.problems.first() {
             return Err(KeynookError::new(problem.clone()));
@@ -48,12 +51,30 @@ impl keynook_tui::Host for Host {
         })
     }
 
-    fn shared_changed(&self, gone: &KeyName) {
-        crate::share::sync(&self.context, std::slice::from_ref(gone));
+    fn shared_changed(&self, gone: Option<&KeyName>) {
+        let gone = gone.map(std::slice::from_ref).unwrap_or_default();
+        crate::share::sync(&self.context, gone);
     }
 
     fn set_up_agents(&self) -> Result<String, KeynookError> {
         crate::lifecycle::set_up_agents(&self.context)
+    }
+
+    fn shells_changed(&self) {
+        crate::share::sync_blocks(&self.context);
+    }
+
+    fn check_updates(&self) -> Result<String, KeynookError> {
+        crate::lifecycle::check_for_update(&self.context)
+    }
+
+    fn uninstall(&self) -> Result<(), KeynookError> {
+        self.after.set(Some(After::Uninstall));
+        Ok(())
+    }
+
+    fn backup(&self, passphrase: &SecretValue) -> Result<String, KeynookError> {
+        crate::backup::save_from_view(&self.context, passphrase)
     }
 }
 
@@ -64,7 +85,35 @@ pub fn run() -> Outcome {
         return crate::keys::list_names(&context);
     }
     let project = context.project_here().ok();
-    let host = Host { context, project };
+    let host = Host {
+        context,
+        project,
+        after: Default::default(),
+    };
     keynook_tui::run(&host)
-        .map_err(|error| Failure::from(KeynookError::new(format!("The view stopped: {error}"))))
+        .map_err(|error| Failure::from(KeynookError::new(format!("The view stopped: {error}"))))?;
+    match host.after.take() {
+        None => Ok(()),
+        Some(After::Uninstall) => {
+            crate::lifecycle::backup_first(&host.context, false)?;
+            finish_uninstall(&host.context)
+        }
+    }
+}
+
+fn finish_uninstall(context: &Context) -> Outcome {
+    let (done, problems) = crate::lifecycle::uninstall(context);
+    {
+        for line in &done {
+            println!("{line}");
+        }
+        for problem in &problems {
+            terminal::warn(problem);
+        }
+        if !problems.is_empty() {
+            return Err(Failure::Exit(1));
+        }
+        println!("Keynook is uninstalled.");
+    }
+    Ok(())
 }

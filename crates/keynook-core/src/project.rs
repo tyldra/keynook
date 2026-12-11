@@ -173,6 +173,19 @@ pub struct ProjectEntry {
     /// Name the program reads -> key that fills it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bindings: BTreeMap<KeyName, KeyName>,
+    /// Its profiles, such as dev, qa and prod. Each holds its own values under the
+    /// names the program reads; the values live in the secret store.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub environments: BTreeSet<EnvName>,
+    /// The profile chosen with `keynook profile NAME`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub current: Option<EnvName>,
+    /// Whether shells inside it load its keys.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shell: bool,
+    /// Whether its profiles are served as .env files (`keynook env-file on`).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub files: bool,
 }
 
 impl ProjectEntry {
@@ -184,8 +197,86 @@ impl ProjectEntry {
             .unwrap_or_else(|| name.clone())
     }
 
+    /// The profile its keys come from: the one chosen, else dev when there is one.
+    pub fn current_environment(&self) -> Option<EnvName> {
+        if let Some(current) = self
+            .current
+            .as_ref()
+            .filter(|c| self.environments.contains(*c))
+        {
+            return Some(current.clone());
+        }
+        self.environments
+            .iter()
+            .find(|e| e.as_str() == "dev")
+            .cloned()
+    }
+
     fn is_empty(&self) -> bool {
-        self.added.is_empty() && self.removed.is_empty() && self.bindings.is_empty()
+        self.added.is_empty()
+            && self.removed.is_empty()
+            && self.bindings.is_empty()
+            && self.environments.is_empty()
+            && self.current.is_none()
+            && !self.shell
+            && !self.files
+    }
+}
+
+/// The name of a project's profile: lowercase letters, digits, - and _, at most 32.
+/// development and production are dev and prod, as .env.development and .env.production
+/// mean the same.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct EnvName(String);
+
+impl EnvName {
+    pub fn new(raw: &str) -> Result<Self> {
+        let lower = raw.trim().to_ascii_lowercase();
+        let name = match lower.as_str() {
+            "development" => "dev".to_owned(),
+            "production" => "prod".to_owned(),
+            _ => lower,
+        };
+        let valid = !name.is_empty()
+            && name.len() <= 32
+            && name.starts_with(|c: char| c.is_ascii_alphanumeric())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-' || c == '_');
+        if !valid {
+            return Err(KeynookError::new(format!(
+                "{raw} isn't a profile name. Use letters, digits, - and _, such as dev, qa or prod."
+            )));
+        }
+        Ok(Self(name))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl std::fmt::Display for EnvName {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl Serialize for EnvName {
+    fn serialize<S: serde::Serializer>(
+        &self,
+        serializer: S,
+    ) -> std::result::Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0)
+    }
+}
+
+impl<'de> Deserialize<'de> for EnvName {
+    fn deserialize<D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> std::result::Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        EnvName::new(&raw).map_err(|error| serde::de::Error::custom(error.message))
     }
 }
 
@@ -273,6 +364,44 @@ impl ProjectBook {
         write_private(&file, &data).map_err(|error| {
             KeynookError::new(format!("Couldn't save {}: {error}", file.display()))
         })
+    }
+
+    /// Puts back an entry from a backup: as it was when this computer has none for that
+    /// project, else with the backup's profiles added. Says whether anything changed.
+    pub fn restore(&self, entry: &ProjectEntry) -> Result<bool> {
+        let Some(id) = &entry.id else {
+            return Ok(false);
+        };
+        let file = self.file(id);
+        let mut merged = match std::fs::read(&file) {
+            Ok(data) => match serde_json::from_slice::<ProjectEntry>(&data) {
+                Ok(current) => current,
+                Err(_) => return Ok(false),
+            },
+            Err(_) => ProjectEntry::default(),
+        };
+        let before = merged.clone();
+        if merged == ProjectEntry::default() {
+            merged = entry.clone();
+        } else {
+            merged
+                .environments
+                .extend(entry.environments.iter().cloned());
+            if merged.current.is_none() {
+                merged.current = entry.current.clone();
+            }
+        }
+        if merged == before {
+            return Ok(false);
+        }
+        make_private_directory(&self.directory).map_err(|error| {
+            KeynookError::new(format!(
+                "Couldn't create {}: {error}",
+                self.directory.display()
+            ))
+        })?;
+        self.rewrite(&file, &merged)?;
+        Ok(true)
     }
 
     /// Every saved entry, for renames and the overview.

@@ -4,29 +4,60 @@ use keynook_core::KeynookError;
 use serde::Serialize;
 
 use crate::clipboard;
-use crate::context::{Context, key_name};
+use crate::context::{Context, env_name, key_name};
 use crate::input::ValueInput;
 use crate::terminal::{self, Style};
 use crate::{Failure, Outcome};
 
-/// Store a new key.
+/// Store a new key and share it with every new terminal and app, as an environment variable.
 ///
 /// Asks for the value with typing hidden, or reads it from a pipe or --paste. With no
-/// terminal and no input, as when an agent runs it, a dialog asks you for it.
+/// terminal and no input, as when an agent runs it, a dialog asks you for it. --private
+/// keeps the key for keynook run only.
 #[derive(clap::Args, Debug)]
 pub struct Add {
     name: String,
     #[command(flatten)]
     input: ValueInput,
-    /// Also share it with every new terminal and app (asks you first), as keynook share does.
+    /// Keep it out of terminals and apps: only keynook run hands it out.
     #[arg(long)]
+    private: bool,
+    /// New keys are shared already; kept so scripts written for 1.x still run.
+    #[arg(long, hide = true, conflicts_with = "private")]
     share: bool,
+    /// Store it in a profile of the project here (dev, qa, prod...), not as your own
+    /// key. The profile is created with its first key.
+    #[arg(long, alias = "env", value_name = "PROFILE", conflicts_with_all = ["private", "share"])]
+    profile: Option<String>,
 }
 
 impl Add {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let name = key_name(&self.name)?;
+        if let Some(environment) = env_name(self.profile.as_ref())? {
+            let project = context.project_here()?;
+            if context
+                .keynook
+                .environment_value(&project, &environment, &name)?
+                .is_some()
+            {
+                return Err(KeynookError::with_hint(
+                    format!("{name} is already in {} {environment}.", project.name()),
+                    format!("Replace its value with: keynook set {name} --profile {environment}"),
+                )
+                .into());
+            }
+            let value = self.input.read(&name)?;
+            context
+                .keynook
+                .add_to_environment(&project, &environment, &name, &value, false)?;
+            terminal::say(&format!(
+                "Added {name} to {} {environment}. Commands there get it with that profile.",
+                project.name()
+            ));
+            return Ok(());
+        }
         if context.keynook.value(&name)?.is_some() {
             return Err(KeynookError::with_hint(
                 format!("{name} is already in the {}.", context.keynook.store_name),
@@ -36,34 +67,74 @@ impl Add {
         }
         let value = self.input.read(&name)?;
         context.keynook.add(&name, &value, false)?;
-        terminal::say(&format!("Added {name}."));
-        if self.share {
-            let applied = crate::share::share(&context, &name)?;
-            terminal::say(&format!(
-                "Shared {name}. New terminals and apps you open get it; ones already open don't."
-            ));
-            return crate::share::report(&applied);
+        if self.private {
+            terminal::say(&format!("Added {name}. Only keynook run hands it out."));
+            return Ok(());
         }
-        Ok(())
+        share_new(&context, &name)
     }
 }
 
-/// Replace a key's value.
+/// Replace a key's value. A key that wasn't there yet is added and shared, as keynook add does.
 #[derive(clap::Args, Debug)]
 pub struct Set {
     name: String,
     #[command(flatten)]
     input: ValueInput,
+    /// Change it in a profile of the project here (dev, qa, prod...).
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 impl Set {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let name = key_name(&self.name)?;
+        if let Some(environment) = env_name(self.profile.as_ref())? {
+            let project = context.project_here()?;
+            let value = self.input.read(&name)?;
+            context
+                .keynook
+                .add_to_environment(&project, &environment, &name, &value, true)?;
+            terminal::say(&format!(
+                "Saved {name} in {} {environment}.",
+                project.name()
+            ));
+            return Ok(());
+        }
         let value = self.input.read(&name)?;
+        let new = context.keynook.value(&name)?.is_none();
         context.keynook.add(&name, &value, true)?;
+        if new {
+            return share_new(&context, &name);
+        }
         terminal::say(&format!("Saved {name}."));
+        if context.keynook.shared_keys().load().contains(&name) {
+            // Terminals and apps opened from now on get the new value.
+            return crate::share::report(&crate::share::sync(&context, &[]));
+        }
         Ok(())
+    }
+}
+
+/// Shares a key just added, as every new key is. When sharing fails the key stays stored
+/// and private, and the person is told how to share it later.
+fn share_new(context: &Context, name: &keynook_core::KeyName) -> Outcome {
+    match crate::share::share(context, name) {
+        Ok(applied) => {
+            terminal::say(&format!(
+                "Added {name}. New terminals and apps get it as ${name}; ones already open don't."
+            ));
+            crate::share::report(&applied)
+        }
+        Err(error) => {
+            terminal::warn(&format!(
+                "Added {name}, but kept it private: {}",
+                error.message
+            ));
+            terminal::dim(&format!("Share it later with: keynook share {name}"));
+            Err(Failure::Exit(1))
+        }
     }
 }
 
@@ -72,12 +143,26 @@ impl Set {
 pub struct Rename {
     old: String,
     new: String,
+    /// Rename it in a profile of the project here instead.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 impl Rename {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let (old, new) = (key_name(&self.old)?, key_name(&self.new)?);
+        if let Some(environment) = env_name(self.profile.as_ref())? {
+            let project = context.project_here()?;
+            context
+                .keynook
+                .rename_in_environment(&project, &environment, &old, &new)?;
+            terminal::say(&format!(
+                "Renamed {old} to {new} in {} {environment}.",
+                project.name()
+            ));
+            return Ok(());
+        }
         let was_shared = context.keynook.shared_keys().load().contains(&old);
         context.keynook.rename(&old, &new)?;
         terminal::say(&format!("Renamed {old} to {new}."));
@@ -95,6 +180,9 @@ pub struct Remove {
     /// Don't ask first.
     #[arg(long, short)]
     yes: bool,
+    /// Delete it from a profile of the project here, not your own key.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 impl Remove {
@@ -110,6 +198,24 @@ impl Remove {
             if !terminal::confirm(&format!("Delete {name}? Its value can't be recovered.")) {
                 return Err(Failure::Exit(1));
             }
+        }
+        if let Some(environment) = env_name(self.profile.as_ref())? {
+            let project = context.project_here()?;
+            if context
+                .keynook
+                .remove_from_environment(&project, &environment, &name)?
+            {
+                terminal::say(&format!(
+                    "Deleted {name} from {} {environment}.",
+                    project.name()
+                ));
+                return Ok(());
+            }
+            return Err(KeynookError::new(format!(
+                "There's no {name} in {} {environment}.",
+                project.name()
+            ))
+            .into());
         }
         let was_shared = context.keynook.shared_keys().load().contains(&name);
         if context.keynook.remove(&name)? {
@@ -130,6 +236,9 @@ pub struct List {
     /// Names only, as JSON, for scripts and agents.
     #[arg(long)]
     json: bool,
+    /// The names in a profile of the project here instead.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -144,7 +253,13 @@ impl List {
 
     pub fn run(&self) -> Outcome {
         let context = Context::current();
-        let keys = context.keynook.keys()?;
+        let keys = match env_name(self.profile.as_ref())? {
+            Some(environment) => {
+                let project = context.project_here()?;
+                context.keynook.environment_keys(&project, &environment)?
+            }
+            None => context.keynook.keys()?,
+        };
         if self.json {
             let listed: Vec<ListedKey> = keys
                 .iter()
@@ -163,7 +278,7 @@ impl List {
             return Ok(());
         }
         let width = keys.iter().map(|k| k.as_str().len()).max().unwrap_or(0);
-        let show_hints = terminal::is_terminal(terminal::Stream::Out);
+        let show_hints = self.profile.is_none() && terminal::is_terminal(terminal::Stream::Out);
         for key in &keys {
             if show_hints {
                 let hint = match context.keynook.value(key) {
@@ -188,10 +303,13 @@ pub fn list_names(context: &Context) -> Outcome {
     Ok(())
 }
 
-/// Print a key's value. Only for a person at a terminal, after approval.
+/// Print a key's value. Only for a person at a terminal.
 #[derive(clap::Args, Debug)]
 pub struct Get {
     name: String,
+    /// Print its value in a profile of the project here instead.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 impl Get {
@@ -199,23 +317,23 @@ impl Get {
         let context = Context::current();
         let name = key_name(&self.name)?;
         require_person("print a value")?;
-        context.confirm_person(&format!("show the value of {name}"))?;
-        let value = context
-            .keynook
-            .value(&name)?
-            .ok_or_else(|| KeynookError::new(format!("There's no {name}.")))?;
+        let value = person_reads(&context, &name, self.profile.as_ref())?;
         println!("{}", value.exposed());
         Ok(())
     }
 }
 
-/// Copy a key's value to the clipboard; it clears again after a while.
+/// Copy a key's value to the clipboard; it clears again after a while. Only for a person at
+/// a terminal.
 #[derive(clap::Args, Debug)]
 pub struct Copy {
     name: String,
     /// Seconds until the clipboard clears; 0 leaves it.
     #[arg(long)]
     clear_after: Option<u64>,
+    /// Copy its value in a profile of the project here instead.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
 }
 
 impl Copy {
@@ -223,11 +341,7 @@ impl Copy {
         let context = Context::current();
         let name = key_name(&self.name)?;
         require_person("copy a value")?;
-        context.confirm_person(&format!("copy the value of {name}"))?;
-        let value = context
-            .keynook
-            .value(&name)?
-            .ok_or_else(|| KeynookError::new(format!("There's no {name}.")))?;
+        let value = person_reads(&context, &name, self.profile.as_ref())?;
         let seconds = self
             .clear_after
             .unwrap_or_else(|| u64::from(context.keynook.settings().clipboard_seconds));
@@ -241,6 +355,31 @@ impl Copy {
         }
         Ok(())
     }
+}
+
+/// A value for a person: your own key, or with `profile` its value in that profile of the
+/// project here.
+fn person_reads(
+    context: &Context,
+    name: &keynook_core::KeyName,
+    profile: Option<&String>,
+) -> Result<keynook_core::SecretValue, KeynookError> {
+    let Some(environment) = env_name(profile)? else {
+        return context
+            .keynook
+            .value(name)?
+            .ok_or_else(|| KeynookError::new(format!("There's no {name}.")));
+    };
+    let project = context.project_here()?;
+    context
+        .keynook
+        .environment_value(&project, &environment, name)?
+        .ok_or_else(|| {
+            KeynookError::new(format!(
+                "There's no {name} in {} {environment}.",
+                project.name()
+            ))
+        })
 }
 
 /// Values reach only a person: both ends must be a terminal, which a program running

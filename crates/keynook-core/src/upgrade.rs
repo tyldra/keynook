@@ -18,10 +18,6 @@ use crate::updates::is_newer;
 
 pub const VERSION_FILE: &str = "version";
 
-/// The first version whose approval starts off. Someone who used an older one, where it
-/// started on, and never changed it, keeps it on.
-pub const APPROVAL_OFF_SINCE: &str = "1.1.0";
-
 /// What the steps need.
 pub struct Upgrade<'a> {
     pub environment: &'a KeynookEnvironment,
@@ -45,24 +41,7 @@ impl Upgrade<'_> {
     pub fn run(&self, stored: impl FnOnce() -> BTreeSet<KeyName>) -> Moved {
         let mut moved = Moved::default();
 
-        // Approval started on before APPROVAL_OFF_SINCE: keep it on for whoever used such a
-        // version without saving settings, so an update never stops asking unannounced.
         let folder = &self.environment.config_directory;
-        let recorded = std::fs::read_to_string(folder.join(VERSION_FILE)).ok();
-        let settings = crate::settings::SettingsFile::new(folder);
-        if recorded.is_some_and(|text| is_newer(APPROVAL_OFF_SINCE, text.trim()))
-            && !settings.file.exists()
-        {
-            let kept = crate::settings::Settings {
-                approval: true,
-                ..Default::default()
-            };
-            if let Err(error) = settings.save(&kept) {
-                moved
-                    .problems
-                    .push(format!("Couldn't keep approval on: {}", error.message));
-            }
-        }
 
         // Everything in legacy::RETIRED, after moving what is still needed.
         let leftovers = legacy::find(self.environment, self.zdotdir);
@@ -90,6 +69,17 @@ impl Upgrade<'_> {
             self.zdotdir,
             self.executable,
         ));
+        // The .env file server, started again so it runs this version.
+        let may_change_home = !self.environment.is_preview() || self.environment.home_is_stand_in();
+        let service = crate::env_files::service_file(self.environment).filter(|f| f.exists());
+        if may_change_home && service.is_some() {
+            let launcher = crate::shared::login_launcher(self.environment, self.executable);
+            if let Err(error) =
+                crate::env_files::start_service(self.environment, &launcher, self.runner, true)
+            {
+                moved.problems.push(error.message);
+            }
+        }
 
         if moved.problems.is_empty() {
             let folder = &self.environment.config_directory;
@@ -110,37 +100,6 @@ impl Upgrade<'_> {
 mod tests {
     use super::*;
     use crate::platform::command::ScriptedRunner;
-
-    #[test]
-    fn an_update_from_a_version_that_asked_keeps_asking() {
-        let home = tempfile::tempdir().unwrap();
-        let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
-        let runner = ScriptedRunner::default();
-        let upgrade = |version| Upgrade {
-            environment: &environment,
-            version,
-            zdotdir: None,
-            executable: "keynook",
-            runner: &runner,
-        };
-        let settings = crate::settings::SettingsFile::new(&environment.config_directory);
-        // A new install starts with approval off.
-        upgrade(APPROVAL_OFF_SINCE).run(BTreeSet::new);
-        assert!(!settings.load().approval);
-        // Someone who used 1.0.0 and never saved settings keeps it on.
-        std::fs::remove_dir_all(&environment.config_directory).unwrap();
-        upgrade("1.0.0").run(BTreeSet::new);
-        upgrade(APPROVAL_OFF_SINCE).run(BTreeSet::new);
-        assert!(settings.load().approval);
-        // Saved settings are theirs, whatever they say.
-        std::fs::remove_dir_all(&environment.config_directory).unwrap();
-        upgrade("1.0.0").run(BTreeSet::new);
-        let mut off = settings.load();
-        off.approval = false;
-        settings.save(&off).unwrap();
-        upgrade(APPROVAL_OFF_SINCE).run(BTreeSet::new);
-        assert!(!settings.load().approval);
-    }
 
     #[test]
     fn an_update_brings_the_skill_and_the_startup_block_up_to_date() {
@@ -206,7 +165,11 @@ old line
         );
         assert!(!zsh.contains("old line"), "{zsh}");
         assert!(
-            zsh.contains(&crate::shared::block(crate::shared::Shell::Zsh, "keynook")),
+            zsh.contains(&crate::shared::block_for(
+                crate::shared::Shell::Zsh,
+                "keynook",
+                &environment
+            )),
             "{zsh}"
         );
         assert_eq!(

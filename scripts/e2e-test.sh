@@ -4,11 +4,9 @@
 # runs every command against this system's real secret store, under a
 # throwaway prefix and settings folder: add, set, rename, remove, list, run
 # (values, masking, exit codes), a project found from its files, need, use,
-# status, scan, env-file (macOS and Linux), settings, setup with a stand-in
+# status, scan, env-file (macOS and Linux), export, settings, setup with a stand-in
 # home folder, the clean-up after 0.x, doctor and, where tmux (or pywinpty on
 # Windows) is installed, the full-screen view.
-#
-# Approval asks a person, so the throwaway settings folder turns it off.
 #
 # On a GitHub Actions runner with KEYNOOK_E2E_REAL=1 it also runs the real
 # thing in the runner's home folder, which only a throwaway machine allows: a
@@ -97,6 +95,7 @@ export KEYNOOK_NO_UPDATE_CHECK=1
 names=(E2E_TRICKY E2E_UNICODE E2E_WORK E2E_RENAMED E2E_SCANNED_TOKEN E2E_MISSING_KEY)
 cleanup() {
   for name in "${names[@]}"; do kn remove "$name" --yes >/dev/null 2>&1 || true; done
+  for profile in dev qa; do (cd "$work/app" 2>/dev/null && kn profile "$profile" --remove --yes >/dev/null 2>&1) || true; done
   if [ -n "${tmux_socket:-}" ]; then tmux -L "$tmux_socket" kill-server >/dev/null 2>&1 || true; fi
   if [ -n "${serving:-}" ]; then kill "$serving" >/dev/null 2>&1 || true; fi
   rm -rf "$work"
@@ -121,10 +120,14 @@ trap 'exit 143' TERM
 tricky="it's \"q\" \$HOME \\b #x"
 unicode="ключ ✓ $version"
 # value <NAME> [run options]: the value a command started by keynook run sees.
+# The value a command gets. --no-mask needs a person at a terminal, so the command writes
+# it to a file instead of the masked output.
 value() {
   local name=$1
   shift
-  kn run "$@" --no-mask -- sh -c "printf %s \"\$$name\""
+  rm -f "$work/value"
+  kn run "$@" -- sh -c "printf %s \"\$$name\" > '$work/value'" || return
+  cat "$work/value" 2>/dev/null
 }
 
 echo "e2e: $(basename "$archive") on $system, prefix $KEYNOOK_SERVICE_PREFIX"
@@ -142,12 +145,10 @@ ok "the first command removes what 0.x left"
 expect_eq "it records the version it cleaned up for" "$(cat "$KEYNOOK_CONFIG_DIR/version")" "$version"
 expect_has "it keeps the 0.x clipboard setting" "$(kn settings)" "30 seconds"
 
-# Approval asks a person; this folder is throwaway.
-printf '{"approval": false}\n' >"$KEYNOOK_CONFIG_DIR/settings.json"
-
-printf '%s' "$tricky" | kn add E2E_TRICKY >/dev/null 2>&1
-printf '%s' "$unicode" | kn add E2E_UNICODE >/dev/null 2>&1
-printf 'work-value-123456' | kn add E2E_WORK >/dev/null 2>&1
+# Private, so the share test below starts with no shared key; a new key is shared by default.
+printf '%s' "$tricky" | kn add E2E_TRICKY --private >/dev/null 2>&1
+printf '%s' "$unicode" | kn add E2E_UNICODE --private >/dev/null 2>&1
+printf 'work-value-123456' | kn add E2E_WORK --private >/dev/null 2>&1
 if printf 'x' | kn add E2E_TRICKY >/dev/null 2>&1; then fail "add replaced a key"; fi
 ok "add won't replace a key"
 expect_eq "run --key passes a value with quotes and \$" "$(value E2E_TRICKY -k E2E_TRICKY)" "$tricky"
@@ -170,6 +171,7 @@ expect_eq "it doesn't get other keys" "$(value E2E_TRICKY)" ""
 status=$(kn status --json)
 expect_has "status --json lists what the project reads" "$status" '"E2E_WORK"'
 expect_lacks "status --json holds no value" "$status" "work-value"
+expect_has "status --json says the version" "$status" '"version"'
 expect_has "status names a missing key" "$(kn status 2>&1)" "E2E_MISSING_KEY"
 kn need E2E_UNICODE >/dev/null 2>&1
 expect_eq "need adds a key to the project" "$(value E2E_UNICODE)" "$unicode"
@@ -182,6 +184,34 @@ expect_eq "use with the same name goes back" "$(value E2E_WORK)" "work-value-123
 extra=$(find "$app" -mindepth 1 -maxdepth 1 ! -name .git ! -name .env.example)
 [ -z "$extra" ] || fail "Keynook wrote into the project: $extra"
 ok "nothing is written into the project"
+
+# Profiles, all without a terminal, as an agent manages them.
+kn need E2E_PROFILED >/dev/null 2>&1
+printf 'dev-value-1234' | kn add E2E_PROFILED --profile dev >/dev/null 2>&1 || fail "add --profile: $(printf x | kn add E2E_PROFILED --profile dev 2>&1)"
+expect_eq "a profile's value goes to its commands" "$(value E2E_PROFILED --profile dev)" "dev-value-1234"
+kn rename E2E_PROFILED E2E_PROFILED_NEW --profile dev >/dev/null 2>&1 || fail "rename --profile: $(kn rename E2E_PROFILED E2E_PROFILED_NEW --profile dev 2>&1)"
+kn need E2E_PROFILED_NEW >/dev/null 2>&1
+expect_eq "rename --profile keeps the value" "$(value E2E_PROFILED_NEW --profile dev)" "dev-value-1234"
+expect_lacks "rename --profile drops the old name" "$(kn list --profile dev --json)" '"E2E_PROFILED"'
+kn profile dev --rename qa >/dev/null 2>&1 || fail "profile --rename: $(kn profile dev --rename qa 2>&1)"
+expect_eq "profile --rename moves the values" "$(value E2E_PROFILED_NEW --profile qa)" "dev-value-1234"
+exported="$work/exported"
+out=$(kn export --profile qa --to "$exported" --json 2>&1) || fail "export --profile: $out"
+expect_lacks "export prints no value" "$out" "dev-value"
+expect_has "export writes a profile as .env.qa" "$(cat "$exported/.env.qa")" 'E2E_PROFILED_NEW="dev-value-1234"'
+kn export E2E_WORK --to "$work/keys.env" >/dev/null 2>&1 || fail "export: $(kn export E2E_WORK --to "$work/keys.env" 2>&1)"
+expect_has "export writes your own keys" "$(cat "$work/keys.env")" 'E2E_WORK="work-value-123456"'
+if kn export E2E_WORK --to "$work/keys.env" >/dev/null 2>&1; then fail "export replaced a file"; fi
+ok "export won't replace a file without --force"
+rm -rf "$exported" "$work/keys.env"
+profiles=$(cd "$work" && kn profile --all --json)
+expect_has "profile --all lists other projects' profiles" "$profiles" '"qa"'
+expect_lacks "profile --all holds no value" "$profiles" "dev-value"
+kn profile qa --remove --yes >/dev/null 2>&1
+expect_has "profile --remove deletes it" "$(kn profile 2>&1)" "no profiles"
+expect_has "settings --json gives every setting" "$(kn settings --json)" '"clipboard_seconds"'
+kn need E2E_PROFILED --remove >/dev/null 2>&1
+kn need E2E_PROFILED_NEW --remove >/dev/null 2>&1
 
 printf 'E2E_SCANNED_TOKEN=scanned-value-1234\nE2E_PLAIN=1\n' >.env
 kn scan --yes >/dev/null 2>&1
@@ -206,6 +236,31 @@ if [ "$system" != windows ]; then
   serving=
   [ ! -e .env ] || fail "env-file left the pipe"
   ok "env-file removes the pipe when stopped"
+
+  # env-file on: a preview starts no service, so the server runs here by hand.
+  kn env-file on >/dev/null 2>&1 || fail "env-file on: $(kn env-file on 2>&1)"
+  kn profile e2eqa --new >/dev/null 2>&1
+  "$program" __serve >/dev/null 2>&1 &
+  serving=$!
+  waited=0
+  until [ -p .env.e2eqa ] && [ -p .env ]; do
+    sleep 0.2
+    waited=$((waited + 1))
+    [ "$waited" -lt 50 ] || fail "env-file on made no pipes"
+  done
+  expect_has "env-file on serves .env" "$(within 10 cat .env)" 'E2E_WORK="work-value-123456"'
+  expect_has "env-file on serves each profile" "$(within 10 cat .env.e2eqa)" 'E2E_WORK="work-value-123456"'
+  expect_has "status says the files are served" "$(kn status 2>&1)" ".env.e2eqa"
+  expect_has "status --json lists the served files" "$(kn status --json)" '"env_files"'
+  expect_has "status --profile shows that profile" "$(kn status --json --profile e2eqa)" '"profile": "e2eqa"'
+  expect_has "doctor sees the files served" "$(kn doctor 2>&1)" "Serving .env files"
+  kn env-file off >/dev/null 2>&1 || fail "env-file off: $(kn env-file off 2>&1)"
+  [ ! -e .env.e2eqa ] && [ ! -e .env ] || fail "env-file off left a pipe"
+  ok "env-file off removes the pipes"
+  kill -TERM "$serving"
+  wait "$serving" 2>/dev/null || true
+  serving=
+  kn profile e2eqa --remove --yes >/dev/null 2>&1
 else
   skip "env-file (no named pipes in the Windows file system)"
 fi
@@ -223,7 +278,8 @@ agents="$work/agents-home"
 mkdir -p "$agents/.claude" "$agents/.codex"
 HOME="$agents" USERPROFILE="$agents" kn setup >/dev/null 2>&1 || fail "setup: $(HOME="$agents" kn setup 2>&1)"
 [ -f "$agents/.claude/skills/keynook/SKILL.md" ] || fail "setup wrote no skill for Claude Code"
-ok "setup writes the skill for an installed agent"
+[ -f "$agents/.claude/skills/keynook/references/managing.md" ] || fail "setup wrote the skill without its references"
+ok "setup writes the skill and its references for an installed agent"
 
 if [ "$system" != windows ]; then
   # The Keychain is found through the home folder; the stand-in one links to the real one.
@@ -232,11 +288,17 @@ if [ "$system" != windows ]; then
     ln -s "$HOME/Library/Keychains" "$agents/Library/Keychains"
   fi
   : >"$agents/.zshrc"
-  HOME="$agents" SHELL=/bin/zsh kn share E2E_RENAMED >/dev/null 2>&1 || fail "share: $(HOME="$agents" SHELL=/bin/zsh kn share E2E_RENAMED 2>&1)"
+  HOME="$agents" SHELL=/bin/zsh kn share E2E_RENAMED E2E_WORK >/dev/null 2>&1 || fail "share: $(HOME="$agents" SHELL=/bin/zsh kn share E2E_RENAMED E2E_WORK 2>&1)"
   expect_has "share adds the block to the startup file" "$(cat "$agents/.zshrc")" "keynook shared keys"
-  expect_has "a new shell gets a shared key" "$(HOME="$agents" kn __shared zsh)" "export E2E_RENAMED="
-  HOME="$agents" SHELL=/bin/zsh kn unshare E2E_RENAMED >/dev/null 2>&1 || fail "unshare"
+  shared=$(HOME="$agents" kn __shared zsh)
+  expect_has "a new shell gets a shared key" "$shared" "export E2E_RENAMED="
+  expect_has "share takes several keys" "$shared" "export E2E_WORK="
+  HOME="$agents" SHELL=/bin/zsh kn unshare --all >/dev/null 2>&1 || fail "unshare --all"
   expect_lacks "unsharing the last key removes the block" "$(cat "$agents/.zshrc")" "keynook shared keys"
+  # A project whose shells load its keys keeps the block until uninstall.
+  mkdir -p "$work/shell-project"
+  (cd "$work/shell-project" && HOME="$agents" SHELL=/bin/zsh kn shell on >/dev/null 2>&1) || fail "shell on: $(cd "$work/shell-project" && HOME="$agents" SHELL=/bin/zsh kn shell on 2>&1)"
+  expect_has "shell on adds the hook to the block" "$(cat "$agents/.zshrc")" "__keynook_here"
 fi
 [ ! -e "$agents/.cursor" ] || fail "setup made a folder for an agent that isn't installed"
 ok "setup makes nothing for agents that aren't installed"
@@ -283,7 +345,13 @@ else
 fi
 
 # A preview copy's uninstall: its keys, its folder and the skill it wrote; never the program.
-kn uninstall --yes >/dev/null 2>&1 || fail "uninstall: $(kn uninstall --yes 2>&1)"
+expect_has "uninstall without a terminal asks for one, for the backup" "$(kn uninstall --yes 2>&1)" "backup"
+uhome=$HOME
+[ "$system" = windows ] || uhome=$agents
+HOME="$uhome" SHELL=/bin/zsh kn uninstall --yes --no-backup >/dev/null 2>&1 || fail "uninstall: $(HOME="$uhome" kn uninstall --yes --no-backup 2>&1)"
+if [ "$system" != windows ]; then
+  expect_lacks "uninstall removes the block a project's shells kept" "$(cat "$agents/.zshrc")" "keynook"
+fi
 [ ! -e "$KEYNOOK_CONFIG_DIR" ] || fail "uninstall left $KEYNOOK_CONFIG_DIR"
 ok "uninstall removes Keynook's folder"
 [ ! -e "$agents/.claude/skills/keynook" ] || fail "uninstall left the skill"
@@ -339,7 +407,7 @@ if [ "${CI:-}" = true ] && [ "${GITHUB_ACTIONS:-}" = true ] && [ "${KEYNOOK_E2E_
   ok "the first command removes the 0.x files"
   printf 'real-value' | real add E2E_REAL >/dev/null 2>&1 || fail "add failed"
   names+=(E2E_REAL)
-  real uninstall --yes >/dev/null 2>&1 || fail "uninstall failed: $("$bin" uninstall --yes 2>&1 || true)"
+  real uninstall --yes --no-backup >/dev/null 2>&1 || fail "uninstall failed: $(real uninstall --yes --no-backup 2>&1 || true)"
   [ ! -e "$bin" ] || fail "uninstall left the program"
   ok "uninstall removes the program"
   [ ! -e "$config" ] || fail "uninstall left $config"

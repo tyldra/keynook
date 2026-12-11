@@ -122,7 +122,7 @@ pub fn set_up_agents(context: &Context) -> Result<String, KeynookError> {
     })
 }
 
-/// Check the secret store, approval, plain-text keys, the agent skill and leftovers.
+/// Check the secret store, plain-text keys, the agent skill and leftovers.
 #[derive(clap::Args, Debug)]
 pub struct Doctor {}
 
@@ -143,17 +143,6 @@ impl Doctor {
                 keys.len()
             )),
             Err(error) => bad(&error.message, error.hint.as_deref().unwrap_or("")),
-        }
-        let settings = context.keynook.settings();
-        if settings.approval {
-            good(&format!(
-                "Projects ask before reading keys; one approval lasts {}.",
-                keynook_core::approval::duration_text(settings.grant_minutes)
-            ));
-        } else {
-            good(
-                "Approval is off: commands started with keynook run get their keys without asking. To be asked first: keynook settings approval on",
-            );
         }
         let project = context.project_here()?;
         let zdotdir = std::env::var("ZDOTDIR").ok();
@@ -188,6 +177,55 @@ impl Doctor {
                 "Coding agents don't know about Keynook yet.",
                 "Set them up: keynook setup",
             ),
+        }
+        let served: Vec<(std::path::PathBuf, keynook_core::project::ProjectEntry)> = context
+            .keynook
+            .projects()
+            .all()
+            .into_iter()
+            .filter(|(_, entry)| entry.files)
+            .filter_map(|(_, entry)| Some((entry.root.clone()?, entry)))
+            .collect();
+        if !served.is_empty() {
+            let names: Vec<String> = served
+                .iter()
+                .map(|(root, _)| context.display(root))
+                .collect();
+            let preview =
+                context.environment.is_preview() && !context.environment.home_is_stand_in();
+            let running = if preview {
+                None
+            } else {
+                keynook_core::env_files::service_running(&context.environment, &SystemCommandRunner)
+            };
+            // A server answering them keeps a pipe at each file it serves.
+            let unserved: Vec<String> = served
+                .iter()
+                .filter(|(root, entry)| {
+                    let kept = keynook_core::env_files::real_files(root, entry);
+                    keynook_core::env_files::files(entry)
+                        .iter()
+                        .filter(|(file, _)| !kept.contains(file))
+                        .any(|(file, _)| !keynook_core::env_files::is_pipe(&root.join(file)))
+                })
+                .map(|(root, _)| context.display(root))
+                .collect();
+            if running == Some(false) || !unserved.is_empty() {
+                let which = if unserved.is_empty() {
+                    &names
+                } else {
+                    &unserved
+                };
+                bad(
+                    &format!(
+                        "The .env files of {} aren't being served, so tools reading them find nothing.",
+                        which.join(", ")
+                    ),
+                    "Start the server again: keynook env-file on, in one of those projects",
+                );
+            } else {
+                good(&format!("Serving .env files for {}.", names.join(", ")));
+            }
         }
         let leftovers = legacy::find(&context.environment, zdotdir.as_deref());
         if leftovers.is_empty() {
@@ -267,6 +305,24 @@ impl Update {
     }
 }
 
+/// Asks GitHub for the newest version now, as keynook update --check does, and says what
+/// it found; the full-screen view's settings use it.
+pub fn check_for_update(context: &Context) -> Result<String, KeynookError> {
+    let store = UpdateStore::new(&context.environment.config_directory);
+    let mut state = store.load();
+    let release = updates::latest()?;
+    state.record(&release, OffsetDateTime::now_utc());
+    let _ = store.save(&state);
+    if !is_newer(&release.version, VERSION) {
+        return Ok(format!("Keynook {VERSION} is the newest version"));
+    }
+    Ok(format!(
+        "Keynook {} is out; you have {VERSION}. {}",
+        release.version,
+        updates::installation(context).how_to_update()
+    ))
+}
+
 /// Show news from the Keynook maintainers, such as steps after a change.
 #[derive(clap::Args, Debug)]
 pub struct News {}
@@ -294,7 +350,7 @@ impl News {
 /// Remove everything Keynook added, your keys included, then Keynook itself.
 ///
 /// That is: every key in the secret store, the agent skill and its links, Keynook's folder
-/// (projects, approvals, settings), whatever older versions left, and the program, through
+/// (projects, settings), whatever older versions left, and the program, through
 /// the package manager that installed it. Your projects' files stay.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
@@ -302,6 +358,9 @@ pub struct Uninstall {
     /// Don't ask first.
     #[arg(long, short)]
     yes: bool,
+    /// Delete the keys without saving an encrypted backup first.
+    #[arg(long)]
+    no_backup: bool,
 }
 
 impl Uninstall {
@@ -311,15 +370,21 @@ impl Uninstall {
             if !terminal::stdin_is_terminal() {
                 return Err(Failure::usage("Add --yes to uninstall without asking."));
             }
-            let keys = context.keynook.keys().map(|k| k.len()).unwrap_or(0);
+            let keys = context
+                .keynook
+                .store
+                .stored_names()
+                .map(|k| k.len())
+                .unwrap_or(0);
             terminal::say(&format!(
-                "This deletes your {keys} keys from the {}, the agent skill, Keynook's settings and Keynook itself.",
+                "This deletes your {keys} keys and profile values from the {}, the agent skill, Keynook's settings and Keynook itself.",
                 context.keynook.store_name
             ));
             if !terminal::confirm("Uninstall Keynook?") {
                 return Err(Failure::Exit(1));
             }
         }
+        backup_first(&context, self.no_backup)?;
         let (done, problems) = uninstall(&context);
         for line in &done {
             println!("{line}");
@@ -335,8 +400,34 @@ impl Uninstall {
     }
 }
 
+/// Saves an encrypted backup before uninstall deletes the keys. Without a person at a
+/// terminal to choose its passphrase, uninstall stops unless told --no-backup.
+pub fn backup_first(context: &Context, no_backup: bool) -> Outcome {
+    let anything = context
+        .keynook
+        .store
+        .stored_names()
+        .map(|names| !names.is_empty())
+        .unwrap_or(false);
+    if !anything {
+        return Ok(());
+    }
+    if no_backup {
+        return Ok(());
+    }
+    if !(terminal::stdin_is_terminal() && terminal::is_terminal(terminal::Stream::Out)) {
+        return Err(KeynookError::with_hint(
+            "Uninstalling deletes your keys, so Keynook saves an encrypted backup first, which needs you at a terminal for its passphrase.",
+            "Run keynook uninstall in your own terminal, or add --no-backup to delete them without one.",
+        )
+        .into());
+    }
+    terminal::say("First, an encrypted backup of every key, in case you want them back.");
+    crate::backup::save(context, None).map(|_| ())
+}
+
 /// Every step goes on when one before it fails; the failures are reported.
-fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
+pub fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
     let mut done = Vec::new();
     let mut problems = Vec::new();
     let preview = context.environment.is_preview();
@@ -359,13 +450,44 @@ fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
         );
         problems.extend(moved.problems);
     }
-    // Shared keys: the startup-file block, the login item and the login session.
+    // Shared keys and project shells: the startup-file block, the login item and the
+    // login session. The block stays while any project's shells load its keys, so that
+    // list goes first.
+    let shells = keynook_core::shells::any(&context.environment);
+    if let Err(error) = keynook_core::shells::write(&context.environment, &[]) {
+        problems.push(error.message);
+    }
     let shared: Vec<KeyName> = context.keynook.shared_keys().load().into_iter().collect();
     let file = context.keynook.shared_keys();
-    if !shared.is_empty() && file.save(&Default::default()).is_ok() {
+    if (shells || !shared.is_empty()) && file.save(&Default::default()).is_ok() {
         let taken_down = crate::share::sync(context, &shared);
         done.extend(taken_down.done);
         problems.extend(taken_down.problems);
+    }
+    // Profiles served as .env files: the server removes its pipes as it stops; any left go too.
+    let served: Vec<_> = context
+        .keynook
+        .projects()
+        .all()
+        .into_iter()
+        .filter(|(_, entry)| entry.files)
+        .collect();
+    if let Err(error) = keynook_core::env_files::write_list(&context.environment, "") {
+        problems.push(error.message);
+    }
+    if !preview || context.environment.home_is_stand_in() {
+        problems.extend(keynook_core::env_files::stop_service(
+            &context.environment,
+            &SystemCommandRunner,
+        ));
+    }
+    if !served.is_empty() {
+        for (_, entry) in &served {
+            if let Some(root) = &entry.root {
+                keynook_core::env_files::remove_pipes(root, entry);
+            }
+        }
+        done.push("Stopped serving profiles as .env files and removed their pipes.".into());
     }
     let installer = Installer::new(
         &context.environment.home,
@@ -391,6 +513,14 @@ fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
                     "Deleted {removed} keys from the {}.",
                     context.keynook.store_name
                 ));
+            }
+            match context.keynook.remove_environment_values() {
+                Ok(0) => {}
+                Ok(gone) => done.push(format!(
+                    "Deleted {gone} project profile values from the {}.",
+                    context.keynook.store_name
+                )),
+                Err(error) => problems.push(error.message),
             }
         }
         // Without a store (a container, a server) Keynook couldn't have stored a key there,

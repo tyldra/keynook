@@ -29,6 +29,8 @@ pub enum Source {
     File(&'static str),
     /// Added with `keynook need NAME`.
     Added,
+    /// Stored in the project's current environment.
+    Environment,
 }
 
 /// A name the project reads.
@@ -44,7 +46,8 @@ impl Need {
     /// Whether its name reads like a secret rather than a setting such as `PORT`. Missing
     /// names that don't are not worth warning about.
     pub fn looks_secret(&self) -> bool {
-        self.source == Source::Added || looks_secret(self.name.as_str())
+        matches!(self.source, Source::Added | Source::Environment)
+            || looks_secret(self.name.as_str())
     }
 }
 

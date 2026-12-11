@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use crate::dotenv::{self, Content};
 use crate::error::{KeynookError, Result};
 use crate::needs::{self, NAME_FILES};
+use crate::project::EnvName;
 use crate::{KeyName, SecretValue};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -26,6 +27,8 @@ pub struct Finding {
     pub line: usize,
     pub name: KeyName,
     pub place: Place,
+    /// The project environment a file like .env.qa or .env.production holds values for.
+    pub environment: Option<EnvName>,
 }
 
 /// The startup and history files of zsh and bash under `home` (zsh's under `ZDOTDIR`).
@@ -52,13 +55,33 @@ pub fn shell_files(home: &Path, zdotdir: Option<&str>) -> Vec<(PathBuf, Place)> 
 pub fn scan(project: Option<&Path>, files: &[(PathBuf, Place)]) -> Vec<Finding> {
     let mut findings = Vec::new();
     if let Some(root) = project {
+        let environments = environment_files(root);
         for (name, file, line) in needs::plain_values(root) {
+            if environments.iter().any(|(f, _)| f == file) {
+                continue;
+            }
             findings.push(Finding {
                 file: root.join(file),
                 line,
                 name,
                 place: Place::Project,
+                environment: None,
             });
+        }
+        for (file, environment) in &environments {
+            let path = root.join(file);
+            let Some(text) = needs::read_file(&path) else {
+                continue;
+            };
+            for (line, name, _) in assignments(&text, Place::Project) {
+                findings.push(Finding {
+                    file: path.clone(),
+                    line,
+                    name,
+                    place: Place::Project,
+                    environment: Some(environment.clone()),
+                });
+            }
         }
     }
     for (file, place) in files {
@@ -71,10 +94,36 @@ pub fn scan(project: Option<&Path>, files: &[(PathBuf, Place)]) -> Vec<Finding> 
                 line,
                 name,
                 place: *place,
+                environment: None,
             });
         }
     }
     findings
+}
+
+/// The files in a project's top folder that hold one environment's values, such as .env.qa
+/// or .env.production, each with its environment. Examples and .local files aren't
+/// environments.
+pub fn environment_files(root: &Path) -> Vec<(String, EnvName)> {
+    const NOT_ENVIRONMENTS: [&str; 7] = [
+        "example", "sample", "template", "dist", "local", "defaults", "keys",
+    ];
+    let Ok(folder) = std::fs::read_dir(root) else {
+        return Vec::new();
+    };
+    let mut files: Vec<(String, EnvName)> = folder
+        .filter_map(|item| item.ok()?.file_name().into_string().ok())
+        .filter_map(|file| {
+            let suffix = file.strip_prefix(".env.")?;
+            if suffix.contains('.') || NOT_ENVIRONMENTS.contains(&suffix) {
+                return None;
+            }
+            let environment = EnvName::new(suffix).ok()?;
+            Some((file, environment))
+        })
+        .collect();
+    files.sort();
+    files
 }
 
 /// Secret-looking literal assignments in a file: line number, name, value.
@@ -216,6 +265,33 @@ mod tests {
             ]
         );
         assert_eq!(value_of(&findings[2]).unwrap().exposed(), "sk-123456789");
+    }
+
+    #[test]
+    fn each_environment_file_fills_its_own_environment() {
+        let project = tempfile::tempdir().unwrap();
+        let write =
+            |file: &str, text: &str| std::fs::write(project.path().join(file), text).unwrap();
+        write(".env", "OPENAI_API_KEY=sk-shared-123\n");
+        write(".env.development", "DATABASE_URL=postgres://dev\n");
+        write(".env.qa", "DATABASE_URL=postgres://qa\n");
+        write(".env.production", "DATABASE_URL=postgres://prod\n");
+        write(".env.example", "DATABASE_URL=\n");
+        write(".env.production.local", "DATABASE_URL=postgres://mine\n");
+        let findings = scan(Some(project.path()), &[]);
+        let summary: Vec<(&str, Option<&str>)> = findings
+            .iter()
+            .map(|f| (f.name.as_str(), f.environment.as_ref().map(EnvName::as_str)))
+            .collect();
+        assert_eq!(
+            summary,
+            vec![
+                ("OPENAI_API_KEY", None),
+                ("DATABASE_URL", Some("dev")),
+                ("DATABASE_URL", Some("prod")),
+                ("DATABASE_URL", Some("qa")),
+            ]
+        );
     }
 
     #[test]

@@ -5,23 +5,16 @@ use std::process::{Command, ExitStatus, Stdio};
 
 use keynook_core::mask::Masker;
 use keynook_core::needs::{Need, Source};
-use keynook_core::{Access, KeyName, KeynookError, NeedState, SecretValue};
-use time::OffsetDateTime;
+use keynook_core::{KeyName, KeynookError, NeedState, SecretValue};
 
 use crate::context::{Context, key_name};
 use crate::terminal;
 use crate::{Failure, Outcome, hardening};
 
-/// The exit status for "no access": BSD's EX_NOPERM, so scripts and agents can tell it from
-/// the command's own failure.
-pub const NO_ACCESS: i32 = 77;
-
 /// Run a command with the keys the project here reads.
 ///
 /// The names come from the project's own files (.env.example, .env and the like), plus any
-/// added with keynook need. The first run asks you to approve, with Touch ID, Windows Hello
-/// or your device password; the approval lasts a while (keynook settings). Values the
-/// command prints show as <NAME>.
+/// added with keynook need. Values the command prints show as <NAME>.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct Run {
@@ -31,6 +24,9 @@ pub struct Run {
     /// Show the command's output as it is, values included.
     #[arg(long)]
     no_mask: bool,
+    /// Use this profile of the project (dev, qa, prod...) instead of its default one.
+    #[arg(long, alias = "env", value_name = "PROFILE")]
+    profile: Option<String>,
     /// The command and its arguments.
     #[arg(required = true, trailing_var_arg = true, allow_hyphen_values = true)]
     command: Vec<String>,
@@ -40,8 +36,14 @@ impl Run {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let project = context.project_here()?;
-        let mut plan = context.keynook.plan(&project)?;
-        let stored = context.keynook.keys()?;
+        let environment = crate::context::env_name(self.profile.as_ref())?;
+        let mut plan = context.keynook.plan_in(&project, environment.as_ref())?;
+        // Listing the store costs a moment; only -k needs it.
+        let stored = if self.keys.is_empty() {
+            Vec::new()
+        } else {
+            context.keynook.keys()?
+        };
         for raw in &self.keys {
             let name = key_name(raw)?;
             if !stored.contains(&name) {
@@ -55,32 +57,37 @@ impl Run {
                         source: Source::Added,
                     },
                     present: true,
+                    in_environment: false,
+                    in_other_profile: false,
                 });
             }
         }
-        for need in plan.missing() {
+        for state in plan.missing() {
+            let place = match &plan.environment {
+                Some(environment) if state.in_other_profile => {
+                    format!("{} has no value in {environment}", state.need.name)
+                }
+                _ => format!(
+                    "{} isn't in the {}",
+                    state.need.key, context.keynook.store_name
+                ),
+            };
             terminal::dim(&format!(
-                "keynook: {} isn't in the {}; add it with: keynook add {}",
-                need.key, context.keynook.store_name, need.key
+                "keynook: {place}; add it with: {}",
+                plan.add_command(state)
             ));
         }
-        let shown = self.command.join(" ");
-        match context
-            .keynook
-            .access(&plan, Some(&shown), OffsetDateTime::now_utc())
-        {
-            Access::Granted(_) => {}
-            Access::Denied => {
-                terminal::say("keynook: not approved; the command didn't run.");
-                return Err(Failure::Exit(NO_ACCESS));
-            }
-            Access::Unavailable(reason) => {
-                terminal::say(&format!("keynook: couldn't ask for approval: {reason}."));
-                terminal::say("Approve this project for a while in a terminal: keynook allow");
-                return Err(Failure::Exit(NO_ACCESS));
+        let values = context.keynook.values(&plan)?;
+        if self.no_mask {
+            // Unmasked output shows values: only a person at a terminal.
+            if !(terminal::stdin_is_terminal() && terminal::is_terminal(terminal::Stream::Out)) {
+                return Err(KeynookError::with_hint(
+                    "--no-mask works only for a person at a terminal.",
+                    "Run it in your own terminal, or leave the output masked.",
+                )
+                .into());
             }
         }
-        let values = context.keynook.values(&plan)?;
         let mask = !self.no_mask && context.keynook.settings().mask;
         let status = start(&self.command, &values, mask)?;
         match code(status) {
@@ -98,7 +105,7 @@ fn missing(name: &KeyName, store: &str) -> KeynookError {
 }
 
 /// The shell's way of reporting a status: the code, or 128 plus the signal.
-fn code(status: ExitStatus) -> i32 {
+pub fn code(status: ExitStatus) -> i32 {
     if let Some(code) = status.code() {
         return code;
     }

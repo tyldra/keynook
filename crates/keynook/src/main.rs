@@ -1,17 +1,21 @@
 //! keynook: keeps API keys in your system's secret store and hands them to one command at a
-//! time, after you approve.
+//! time.
 
+mod backup;
 mod clipboard;
 mod context;
 mod envfile;
+mod export;
 mod hardening;
 mod input;
 mod installers;
 mod keys;
 mod lifecycle;
+mod profiles;
 mod projects;
 mod run;
 mod scan;
+mod serve;
 mod settings;
 mod share;
 mod terminal;
@@ -53,6 +57,8 @@ macro_rules! groups {
         "\x1b[1mUse\x1b[0m
   run        Run a command with the keys the project here reads
   status     What the project here reads, and whether it may now
+  profile    Choose the project's profile: dev, qa, prod...
+  shell      Load the project's keys in shells inside it
   env-file   Serve the project's .env without writing it to disk
 
 \x1b[1mKeys\x1b[0m
@@ -63,18 +69,19 @@ macro_rules! groups {
   list       Show your keys
   copy       Copy a value to the clipboard (terminal only)
   get        Print a value (terminal only)
-  share      Give a key to every terminal and app
-  unshare    Stop giving a key to every terminal and app
+  share      Give keys to every terminal and app
+  unshare    Stop giving keys to every terminal and app
+  export     Write keys or profiles out as .env files
 
 \x1b[1mProjects\x1b[0m
   need       Add or take out a name the project here reads
   use        Fill a name here from another key
-  allow      Approve the project here for a while
-  revoke     End an approval
 
 \x1b[1mKeynook\x1b[0m
   scan       Move keys written in plain text into the store
-  settings   Approval, its length, masking, the clipboard
+  backup     Save every key in one encrypted file
+  restore    Put back the keys from a backup
+  settings   Masking and the clipboard
   setup      Teach the coding agents here to use Keynook
   doctor     Check everything
   update     Install the newest version
@@ -109,6 +116,8 @@ struct Cli {
 enum Command {
     Run(run::Run),
     Status(projects::Status),
+    Profile(profiles::Profile),
+    Shell(projects::ShellCommand),
     #[command(name = "env-file")]
     EnvFile(envfile::EnvFile),
     Add(keys::Add),
@@ -123,11 +132,12 @@ enum Command {
     Get(keys::Get),
     Need(projects::NeedCommand),
     Use(projects::Use),
-    Allow(projects::Allow),
-    Revoke(projects::Revoke),
     Share(share::Share),
     Unshare(share::Unshare),
+    Export(export::Export),
     Scan(scan::Scan),
+    Backup(backup::Backup),
+    Restore(backup::Restore),
     Settings(settings::SettingsCommand),
     Setup(lifecycle::Setup),
     Doctor(lifecycle::Doctor),
@@ -146,6 +156,9 @@ enum Command {
     /// What the shell block and the login item run.
     #[command(name = "__shared", hide = true)]
     Shared(share::SharedHelper),
+    /// What the .env file service runs.
+    #[command(name = "__serve", hide = true)]
+    Serve(serve::Serve),
     #[command(name = "__check-updates", hide = true)]
     CheckUpdates,
     /// Removes what older versions left; the update runs it with the new program.
@@ -158,6 +171,8 @@ impl Command {
         match self {
             Self::Run(c) => c.run(),
             Self::Status(c) => c.run(),
+            Self::Profile(c) => c.run(),
+            Self::Shell(c) => c.run(),
             Self::EnvFile(c) => c.run(),
             Self::Add(c) => c.run(),
             Self::Set(c) => c.run(),
@@ -168,11 +183,12 @@ impl Command {
             Self::Get(c) => c.run(),
             Self::Need(c) => c.run(),
             Self::Use(c) => c.run(),
-            Self::Allow(c) => c.run(),
-            Self::Revoke(c) => c.run(),
             Self::Share(c) => c.run(),
             Self::Unshare(c) => c.run(),
+            Self::Export(c) => c.run(),
             Self::Scan(c) => c.run(),
+            Self::Backup(c) => c.run(),
+            Self::Restore(c) => c.run(),
             Self::Settings(c) => c.run(),
             Self::Setup(c) => c.run(),
             Self::Doctor(c) => c.run(),
@@ -191,6 +207,7 @@ impl Command {
             }
             Self::Clipboard(c) => c.run(),
             Self::Shared(c) => c.run(),
+            Self::Serve(c) => c.run(),
             Self::CheckUpdates => updates::check_now().map_err(Failure::from),
             // upgrade_if_due already ran before this command.
             Self::Upgrade => Ok(()),
@@ -212,10 +229,14 @@ impl Command {
                 | Self::Uninstall(_)
                 | Self::Clipboard(_)
                 | Self::Shared(_)
+                | Self::Serve(_)
                 | Self::Completions { .. }
         ) || matches!(self, Self::Status(s) if s.is_json())
             || matches!(self, Self::Share(s) if s.is_json())
             || matches!(self, Self::List(l) if l.is_json())
+            || matches!(self, Self::Profile(e) if e.is_json())
+            || matches!(self, Self::Settings(s) if s.is_json())
+            || matches!(self, Self::Export(e) if e.is_json())
     }
 }
 
@@ -234,7 +255,10 @@ fn main() {
     if !uninstalling
         && !matches!(
             command,
-            Command::Clipboard(_) | Command::Shared(_) | Command::Completions { .. }
+            Command::Clipboard(_)
+                | Command::Shared(_)
+                | Command::Serve(_)
+                | Command::Completions { .. }
         )
     {
         lifecycle::upgrade_if_due(&Context::current());

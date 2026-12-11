@@ -1,6 +1,6 @@
 [package]
 name = "keynook-core"
-description = "Keynook's rules and the adapters to each system's secret store and approval prompt"
+description = "Keynook's rules and the adapters to each system's secret store"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -17,16 +17,15 @@ sha2 = "0.11"
 base64 = { version = "0.23", default-features = false, features = ["std"] }
 ed25519-dalek = "3"
 time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+hmac = "0.12"
+scrypt = { version = "0.11", default-features = false }
+sha2_10 = { version = "0.10", package = "sha2" }
+getrandom = "0.3"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-# Touch ID or the login password for approval (LocalAuthentication).
-objc2 = "0.6"
-objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSString", "NSError"] }
-objc2-local-authentication = { version = "0.3", default-features = false, features = ["std", "block2", "LAContext", "LAPublicDefines"] }
-block2 = "0.6"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring-core = "1"
@@ -35,10 +34,9 @@ zbus-secret-service-keyring-store = { version = "1", features = ["crypto-rust"] 
 [target.'cfg(windows)'.dependencies]
 keyring-core = "1"
 windows-native-keyring-store = "1"
-# Windows Hello for approval.
-windows = { version = "0.62", features = ["Security_Credentials_UI", "Foundation"] }
 
 [dev-dependencies]
+age = "0.11"
 tempfile = "3"
 
 [lints]

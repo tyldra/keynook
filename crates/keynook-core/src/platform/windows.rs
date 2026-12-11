@@ -1,17 +1,11 @@
-//! Windows: Credential Manager for values, and Windows Hello (face, fingerprint or PIN) for
-//! approval.
+//! Windows: Credential Manager for values.
 
 use std::collections::HashMap;
 use std::sync::Arc;
 
 use keyring_core::{CredentialStore, Entry, Error as KeyringError};
-use windows::Security::Credentials::UI::{
-    UserConsentVerificationResult, UserConsentVerifier, UserConsentVerifierAvailability,
-};
-use windows::core::HSTRING;
 
 use super::Platform;
-use crate::approval::{Approval, Approver, Request};
 use crate::error::{KeynookError, Result};
 use crate::paths::KeynookEnvironment;
 use crate::store::SecretStore;
@@ -20,7 +14,6 @@ use crate::{KeyName, SecretValue};
 pub fn platform(environment: &KeynookEnvironment) -> Platform {
     Platform {
         store: Arc::new(CredentialManagerStore::new(&environment.service_prefix)),
-        approver: Arc::new(WindowsHello),
         store_name: "Credential Manager",
     }
 }
@@ -69,6 +62,10 @@ fn failure(what: &str, error: KeyringError) -> KeynookError {
 }
 
 impl SecretStore for CredentialManagerStore {
+    fn within(&self, scope: &str) -> Box<dyn SecretStore> {
+        Box::new(Self::new(&format!("{}.{scope}", self.service_prefix)))
+    }
+
     fn value(&self, name: &KeyName) -> Result<Option<SecretValue>> {
         match self.entry(name)?.get_password() {
             Ok(text) => SecretValue::new(text).map(Some).map_err(|error| {
@@ -112,37 +109,5 @@ impl SecretStore for CredentialManagerStore {
                     .map(str::to_owned)
             })
             .collect())
-    }
-}
-
-/// Windows Hello: face, fingerprint or the device PIN, Windows's own prompt.
-pub struct WindowsHello;
-
-impl Approver for WindowsHello {
-    fn approve(&self, request: &Request) -> Approval {
-        let available =
-            UserConsentVerifier::CheckAvailabilityAsync().and_then(|operation| operation.join());
-        match available {
-            Ok(UserConsentVerifierAvailability::Available) => {}
-            Ok(_) => {
-                return Approval::Unavailable(
-                    "Windows Hello isn't set up; set up a PIN in Settings > Accounts > Sign-in options".into(),
-                );
-            }
-            Err(error) => {
-                return Approval::Unavailable(format!("Windows Hello isn't available ({error})"));
-            }
-        }
-        let message = HSTRING::from(format!("Keynook wants to {}", request.reason()));
-        match UserConsentVerifier::RequestVerificationAsync(&message)
-            .and_then(|operation| operation.join())
-        {
-            Ok(UserConsentVerificationResult::Verified) => Approval::Approved,
-            Ok(UserConsentVerificationResult::Canceled) => Approval::Denied,
-            Ok(other) => Approval::Unavailable(format!(
-                "Windows Hello couldn't confirm it's you ({other:?})"
-            )),
-            Err(error) => Approval::Unavailable(format!("Windows Hello failed ({error})")),
-        }
     }
 }

@@ -64,6 +64,7 @@ pub const RETIRED: &[RetiredItem] = &[
     dropped("1.0.0", Retired::ConfigFile("shell.ps1")),
     dropped("1.0.0", Retired::ConfigFile("access.log")),
     dropped("1.0.0", Retired::ConfigFile("access.log.1")),
+    dropped("2.0.0", Retired::ConfigFile("grants.json")),
 ];
 
 /// What 0.x left on this machine.

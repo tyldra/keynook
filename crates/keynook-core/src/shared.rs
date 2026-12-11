@@ -1,6 +1,12 @@
-//! Keys shared with every program. New terminals read them through a marked block in the
-//! shell's startup file, which asks Keynook for them; apps get them through the login session,
-//! set when a key is shared and again at each login by a login item.
+//! Keys shared with every program. They live in the login session (launchd on macOS, the
+//! systemd user manager on Linux), set when a key changes and again at each login by a login
+//! item, so every app and terminal opened afterwards inherits them at no cost.
+//!
+//! Each publish also puts a new token in the session and in `session` in Keynook's folder. The
+//! marked block in the shell's startup file compares the two with shell builtins, and asks
+//! Keynook for the keys only when they differ: over SSH, in an app opened before the login item
+//! ran, or after a key changed since the app opened. Windows has no session channel that keeps
+//! values out of plain text, so its block always asks.
 //!
 //! Nothing is shared until the person shares a key, and the block and the login item exist
 //! only while at least one key is shared. The block's markers differ from the 0.x block that
@@ -8,6 +14,7 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 
@@ -21,6 +28,39 @@ pub const BEGIN: &str = "# >>> keynook shared keys >>>";
 pub const END: &str = "# <<< keynook shared keys <<<";
 /// The macOS login item's label.
 pub const LOGIN_ITEM_LABEL: &str = "keynook.shared";
+/// The variable that tells a shell the login session already holds the shared keys.
+pub const SESSION_VARIABLE: &str = "KEYNOOK_SESSION";
+
+/// Where the token of the last publish is kept. A shell whose `KEYNOOK_SESSION` matches it
+/// already has the shared keys.
+pub fn session_file(environment: &KeynookEnvironment) -> PathBuf {
+    environment.config_directory.join("session")
+}
+
+/// The token of the last publish that reached the session, if any.
+pub fn session_token(environment: &KeynookEnvironment) -> Option<String> {
+    std::fs::read_to_string(session_file(environment))
+        .ok()
+        .map(|text| text.trim().to_owned())
+        .filter(|token| !token.is_empty())
+}
+
+/// A token unlikely to repeat: it only has to differ from the last one, not be secret.
+pub(crate) fn new_token() -> String {
+    use sha2::{Digest, Sha256};
+    let nanos = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| elapsed.as_nanos())
+        .unwrap_or_default();
+    Sha256::digest(format!("{nanos}:{}", std::process::id()))
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+/// Whether this system has a login session Keynook can put keys in.
+const HAS_SESSION: bool = cfg!(any(target_os = "macos", target_os = "linux"));
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shell {
@@ -88,11 +128,15 @@ impl SharedKeys {
     }
 }
 
-/// The lines that set `values` in `shell`, each value quoted so the shell reads it as is.
-pub fn exports(shell: Shell, values: &[(KeyName, SecretValue)]) -> String {
+/// The lines that set `values` in `shell`, each value quoted so the shell reads it as is, and
+/// then `token` as `KEYNOOK_SESSION`, so shells started from this one don't ask again.
+pub fn exports(shell: Shell, values: &[(KeyName, SecretValue)], token: Option<&str>) -> String {
     let mut out = String::new();
-    for (name, value) in values {
-        let value = value.exposed();
+    let pairs = values
+        .iter()
+        .map(|(name, value)| (name.as_str(), value.exposed()))
+        .chain(token.map(|token| (SESSION_VARIABLE, token)));
+    for (name, value) in pairs {
         let line = match shell {
             Shell::Zsh | Shell::Bash => {
                 format!("export {name}='{}'", value.replace('\'', "'\\''"))
@@ -154,6 +198,11 @@ fn quote(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
+/// Quotes `text` for fish, where a single-quoted string escapes \\ and \' itself.
+fn fish_quote(text: &str) -> String {
+    format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
+}
+
 /// Brings each startup file's block, and the login item, to this version's text, as after an
 /// update. Only files that already hold a block change. Returns what went wrong.
 pub fn refresh(
@@ -177,7 +226,7 @@ pub fn refresh(
         let Some(shell) = shell_of(&file).filter(|_| text.contains(BEGIN)) else {
             continue;
         };
-        if let Err(error) = write_block(&file, &block(shell, &launcher)) {
+        if let Err(error) = write_block(&file, &block_for(shell, &launcher, environment)) {
             problems.push(format!(
                 "Couldn't update the block in {}: {error}",
                 environment.display(&file)
@@ -200,11 +249,15 @@ fn shell_of(file: &Path) -> Option<Shell> {
     })
 }
 
-/// The marked block for `shell`'s startup file.
-pub fn block(shell: Shell, launcher: &str) -> String {
+/// The marked block for `shell`'s startup file. On zsh, bash and fish it reads the session
+/// token and compares it with `KEYNOOK_SESSION` using builtins only, and runs Keynook only
+/// when they differ, so a terminal opened after login starts no process for it. Then the hook
+/// that loads a project's keys inside its folder (see `shells`).
+pub fn block(shell: Shell, launcher: &str, session: &Path, projects: &Path) -> String {
+    let session = session.to_string_lossy();
     let line = match shell {
         Shell::Zsh | Shell::Bash => {
-            if launcher == "keynook" {
+            let ask = if launcher == "keynook" {
                 format!(
                     "command -v keynook >/dev/null 2>&1 && eval \"$(keynook __shared {} 2>/dev/null)\"",
                     shell.name()
@@ -214,14 +267,34 @@ pub fn block(shell: Shell, launcher: &str) -> String {
                     "eval \"$({launcher} __shared {} 2>/dev/null)\"",
                     shell.name()
                 )
-            }
+            };
+            format!(
+                "__keynook_session=\n{{ read -r __keynook_session < {}; }} 2>/dev/null\nif [ -z \"$__keynook_session\" ] || [ \"${{{SESSION_VARIABLE}-}}\" != \"$__keynook_session\" ]; then\n  {ask}\nfi\nunset __keynook_session",
+                quote(&session)
+            )
         }
-        Shell::Fish => format!("{launcher} __shared fish 2>/dev/null | source"),
+        Shell::Fish => format!(
+            "set -l __keynook_session\ntest -r {path}; and read __keynook_session < {path}\nif test -z \"$__keynook_session\"; or test \"${SESSION_VARIABLE}\" != \"$__keynook_session\"\n    {launcher} __shared fish 2>/dev/null | source\nend",
+            path = fish_quote(&session)
+        ),
         Shell::PowerShell => format!(
             "if (Get-Command keynook -ErrorAction SilentlyContinue) {{ {launcher} __shared powershell | Out-String | Invoke-Expression }}"
         ),
     };
-    format!("{BEGIN}\n{line}\n{END}\n")
+    match crate::shells::hook(shell, launcher, projects) {
+        Some(hook) => format!("{BEGIN}\n{line}\n{hook}\n{END}\n"),
+        None => format!("{BEGIN}\n{line}\n{END}\n"),
+    }
+}
+
+/// The block for this Keynook's own session token and project list.
+pub fn block_for(shell: Shell, launcher: &str, environment: &KeynookEnvironment) -> String {
+    block(
+        shell,
+        launcher,
+        &session_file(environment),
+        &crate::shells::file(environment),
+    )
 }
 
 /// The startup files that get the block: each shell's that exists, and the login shell's
@@ -399,24 +472,60 @@ fn xml(text: &str) -> String {
         .replace('>', "&gt;")
 }
 
+/// Gives the login session `values`, so apps and terminals opened from now on get them, takes
+/// `unshared` back out, and marks the session with a new token so shells know they have the
+/// keys. Without values it takes the token out too. When anything fails no token is left, so
+/// shells ask Keynook instead of trusting a session that is out of date. Returns what failed.
+pub fn publish(
+    environment: &KeynookEnvironment,
+    values: &[(KeyName, SecretValue)],
+    unshared: &[KeyName],
+    runner: &dyn CommandRunner,
+) -> Vec<String> {
+    let file = session_file(environment);
+    let unshared: Vec<&str> = unshared.iter().map(KeyName::as_str).collect();
+    unset_session(&unshared, runner);
+    let mut problems = set_session(
+        values
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.exposed())),
+        runner,
+    );
+    if values.is_empty() || !HAS_SESSION {
+        unset_session(&[SESSION_VARIABLE], runner);
+        let _ = std::fs::remove_file(&file);
+        return problems;
+    }
+    if problems.is_empty() {
+        let token = new_token();
+        problems.extend(set_session([(SESSION_VARIABLE, token.as_str())], runner));
+        if problems.is_empty() {
+            if let Err(error) = write_private(&file, format!("{token}\n").as_bytes()) {
+                problems.push(format!(
+                    "Couldn't save {}: {error}",
+                    environment.display(&file)
+                ));
+            }
+            return problems;
+        }
+    }
+    let _ = std::fs::remove_file(&file);
+    problems
+}
+
 /// Gives apps opened from now on these values, through the login session.
-pub fn set_session(values: &[(KeyName, SecretValue)], runner: &dyn CommandRunner) -> Vec<String> {
+fn set_session<'a>(
+    values: impl IntoIterator<Item = (&'a str, &'a str)>,
+    runner: &dyn CommandRunner,
+) -> Vec<String> {
     let mut problems = Vec::new();
     for (name, value) in values {
         let result = if cfg!(target_os = "macos") {
-            runner.run(
-                "/bin/launchctl",
-                &["setenv", name.as_str(), value.exposed()],
-                None,
-            )
+            runner.run("/bin/launchctl", &["setenv", name, value], None)
         } else if cfg!(target_os = "linux") {
             runner.run(
                 "systemctl",
-                &[
-                    "--user",
-                    "set-environment",
-                    &format!("{name}={}", value.exposed()),
-                ],
+                &["--user", "set-environment", &format!("{name}={value}")],
                 None,
             )
         } else {
@@ -432,16 +541,12 @@ pub fn set_session(values: &[(KeyName, SecretValue)], runner: &dyn CommandRunner
 }
 
 /// Takes these names back out of the login session.
-pub fn unset_session(names: &[KeyName], runner: &dyn CommandRunner) {
+fn unset_session(names: &[&str], runner: &dyn CommandRunner) {
     for name in names {
         if cfg!(target_os = "macos") {
-            let _ = runner.run("/bin/launchctl", &["unsetenv", name.as_str()], None);
+            let _ = runner.run("/bin/launchctl", &["unsetenv", name], None);
         } else if cfg!(target_os = "linux") {
-            let _ = runner.run(
-                "systemctl",
-                &["--user", "unset-environment", name.as_str()],
-                None,
-            );
+            let _ = runner.run("systemctl", &["--user", "unset-environment", name], None);
         }
     }
 }
@@ -462,6 +567,60 @@ pub struct Applied {
     pub problems: Vec<String>,
 }
 
+/// Puts the block in the startup files while it's needed (a shared key, or a project whose
+/// shells load its keys), and takes it out otherwise. `shared` says whether keys are shared.
+fn write_blocks(place: &Place, shared: bool, applied: &mut Applied) {
+    let environment = place.environment;
+    let preview = environment.is_preview();
+    let inside = |file: &Path| !preview || file.starts_with(&environment.home);
+    let launcher = launcher(environment, place.executable);
+    if !shared && !crate::shells::any(environment) {
+        for file in every_startup_file(environment, place.zdotdir) {
+            if !inside(&file) {
+                continue;
+            }
+            match remove_block(&file) {
+                Ok(true) => applied.done.push(format!(
+                    "Removed the block from {}",
+                    environment.display(&file)
+                )),
+                Ok(false) => {}
+                Err(error) => applied.problems.push(format!(
+                    "Couldn't remove the block from {}: {error}",
+                    environment.display(&file)
+                )),
+            }
+        }
+        return;
+    }
+    for (file, shell) in startup_files(environment, place.zdotdir, place.login_shell) {
+        if !inside(&file) {
+            continue;
+        }
+        match write_block(&file, &block_for(shell, &launcher, environment)) {
+            Ok(true) => applied
+                .done
+                .push(format!("Added a block to {}", environment.display(&file))),
+            Ok(false) => {}
+            Err(error) => applied.problems.push(format!(
+                "Couldn't write {}: {error}",
+                environment.display(&file)
+            )),
+        }
+    }
+}
+
+/// Brings the startup files' block in line after a project starts or stops loading its keys
+/// in shells. `shared` says whether any key is shared.
+pub fn sync_blocks(place: &Place, shared: bool) -> Applied {
+    let mut applied = Applied::default();
+    let environment = place.environment;
+    if !environment.is_preview() || environment.home_is_stand_in() {
+        write_blocks(place, shared, &mut applied);
+    }
+    applied
+}
+
 /// Makes the startup files, the login item and the login session match the shared keys.
 /// `values` are the shared keys' values; `unshared` the names to take back out of the
 /// session. A preview copy changes files only under a stand-in home folder, and never the
@@ -476,45 +635,11 @@ pub fn apply(
     let environment = place.environment;
     let preview = environment.is_preview();
     let may_change_home = !preview || environment.home_is_stand_in();
-    let launcher = launcher(environment, place.executable);
     // A preview changes files only inside its stand-in home, wherever ZDOTDIR or
     // XDG_CONFIG_HOME point.
     let inside = |file: &Path| !preview || file.starts_with(&environment.home);
     if may_change_home {
-        if values.is_empty() {
-            for file in every_startup_file(environment, place.zdotdir) {
-                if !inside(&file) {
-                    continue;
-                }
-                match remove_block(&file) {
-                    Ok(true) => applied.done.push(format!(
-                        "Removed the block from {}",
-                        environment.display(&file)
-                    )),
-                    Ok(false) => {}
-                    Err(error) => applied.problems.push(format!(
-                        "Couldn't remove the block from {}: {error}",
-                        environment.display(&file)
-                    )),
-                }
-            }
-        } else {
-            for (file, shell) in startup_files(environment, place.zdotdir, place.login_shell) {
-                if !inside(&file) {
-                    continue;
-                }
-                match write_block(&file, &block(shell, &launcher)) {
-                    Ok(true) => applied
-                        .done
-                        .push(format!("Added a block to {}", environment.display(&file))),
-                    Ok(false) => {}
-                    Err(error) => applied.problems.push(format!(
-                        "Couldn't write {}: {error}",
-                        environment.display(&file)
-                    )),
-                }
-            }
-        }
+        write_blocks(place, !values.is_empty(), &mut applied);
         if let Some(file) = login_item_file(environment).filter(|file| inside(file)) {
             if values.is_empty() {
                 if std::fs::remove_file(&file).is_ok() {
@@ -543,8 +668,9 @@ pub fn apply(
         }
     }
     if !preview {
-        unset_session(unshared, runner);
-        applied.problems.extend(set_session(values, runner));
+        applied
+            .problems
+            .extend(publish(environment, values, unshared, runner));
     }
     applied
 }
@@ -565,16 +691,252 @@ mod tests {
     fn exports_quote_values_for_each_shell() {
         let values = [(name("A_KEY"), value("it's $HOME \\ \"x\""))];
         assert_eq!(
-            exports(Shell::Zsh, &values),
+            exports(Shell::Zsh, &values, None),
             "export A_KEY='it'\\''s $HOME \\ \"x\"'\n"
         );
         assert_eq!(
-            exports(Shell::Fish, &values),
+            exports(Shell::Fish, &values, None),
             "set -gx A_KEY 'it\\'s $HOME \\\\ \"x\"'\n"
         );
         assert_eq!(
-            exports(Shell::PowerShell, &values),
+            exports(Shell::PowerShell, &values, None),
             "$env:A_KEY = 'it''s $HOME \\ \"x\"'\n"
+        );
+    }
+
+    #[test]
+    fn exports_end_with_the_session_token() {
+        let values = [(name("A_KEY"), value("a-value"))];
+        assert_eq!(
+            exports(Shell::Zsh, &values, Some("abc123")),
+            "export A_KEY='a-value'\nexport KEYNOOK_SESSION='abc123'\n"
+        );
+    }
+
+    /// Runs `shell` on the block, with `KEYNOOK_SESSION` set to `inherited` and the token
+    /// file holding `token`. Says whether Keynook was asked, and what the shell then had.
+    #[cfg(unix)]
+    fn run_block(
+        shell: Shell,
+        program: &str,
+        inherited: Option<&str>,
+        token: Option<&str>,
+    ) -> Option<(bool, String)> {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let session = folder.path().join("my session");
+        if let Some(token) = token {
+            std::fs::write(&session, format!("{token}\n")).unwrap();
+        }
+        let asked = folder.path().join("asked");
+        let fake = folder.path().join("keynook");
+        let export = match shell {
+            Shell::Fish => "set -gx FROM_KEYNOOK yes",
+            _ => "export FROM_KEYNOOK=yes",
+        };
+        std::fs::write(
+            &fake,
+            format!(
+                "#!/bin/sh\ntouch {}\necho '{export}'\n",
+                quote(&asked.to_string_lossy())
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let file = folder.path().join("block");
+        std::fs::write(
+            &file,
+            block(
+                shell,
+                &quote(&fake.to_string_lossy()),
+                &session,
+                &folder.path().join("shells"),
+            ),
+        )
+        .unwrap();
+        let (flags, script): (&[&str], String) = match shell {
+            Shell::Zsh => (
+                &["-f", "-c"],
+                format!(
+                    ". {}; echo \"${{FROM_KEYNOOK-none}}\"",
+                    quote(&file.to_string_lossy())
+                ),
+            ),
+            Shell::Bash => (
+                &["--noprofile", "--norc", "-c"],
+                format!(
+                    ". {}; echo \"${{FROM_KEYNOOK-none}}\"",
+                    quote(&file.to_string_lossy())
+                ),
+            ),
+            Shell::Fish => (
+                &["--no-config", "-c"],
+                format!(
+                    "source {}; set -q FROM_KEYNOOK; and echo $FROM_KEYNOOK; or echo none",
+                    fish_quote(&file.to_string_lossy())
+                ),
+            ),
+            Shell::PowerShell => return None,
+        };
+        let mut command = std::process::Command::new(program);
+        command
+            .args(flags)
+            .arg(script)
+            .env_remove("KEYNOOK_SESSION")
+            .env_remove("FROM_KEYNOOK");
+        if let Some(inherited) = inherited {
+            command.env("KEYNOOK_SESSION", inherited);
+        }
+        let output = command.output().ok()?;
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.is_empty(), "the block prints nothing: {stderr}");
+        Some((
+            asked.exists(),
+            String::from_utf8_lossy(&output.stdout).trim().to_owned(),
+        ))
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_block_asks_keynook_only_when_the_session_is_out_of_date() {
+        let shells = [
+            (Shell::Zsh, "zsh"),
+            (Shell::Bash, "bash"),
+            (Shell::Fish, "fish"),
+        ];
+        let mut ran = 0;
+        for (shell, program) in shells {
+            // A shell that isn't installed here is skipped; zsh and bash are on every Mac.
+            let Some(current) = run_block(shell, program, Some("abc123"), Some("abc123")) else {
+                continue;
+            };
+            ran += 1;
+            assert_eq!(
+                current,
+                (false, "none".into()),
+                "{program}: the session has the keys"
+            );
+            assert_eq!(
+                run_block(shell, program, Some("old"), Some("abc123")).unwrap(),
+                (true, "yes".into()),
+                "{program}: a key changed since this app opened"
+            );
+            assert_eq!(
+                run_block(shell, program, None, Some("abc123")).unwrap(),
+                (true, "yes".into()),
+                "{program}: nothing from the session, as over SSH"
+            );
+            assert_eq!(
+                run_block(shell, program, Some("abc123"), None).unwrap(),
+                (true, "yes".into()),
+                "{program}: no token saved, so the session can't be trusted"
+            );
+        }
+        assert!(
+            ran > 0 || cfg!(not(target_os = "macos")),
+            "zsh and bash are on every Mac"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn publishing_marks_the_session_after_the_keys_are_in() {
+        let home = tempfile::tempdir().unwrap();
+        let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
+        let runner = crate::platform::command::ScriptedRunner::default();
+        let problems = publish(
+            &environment,
+            &[(name("A_KEY"), value("a-value"))],
+            &[name("OLD_KEY")],
+            &runner,
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        let calls: Vec<String> = runner
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(_, arguments, _)| arguments.join(" "))
+            .collect();
+        let token = session_token(&environment).expect("a token is saved");
+        assert!(
+            calls[0].contains("OLD_KEY") && calls[0].contains("unset"),
+            "{calls:?}"
+        );
+        assert!(
+            calls[1].contains("A_KEY") && calls[1].contains("a-value"),
+            "{calls:?}"
+        );
+        assert!(
+            calls[2].contains(&format!(
+                "KEYNOOK_SESSION{}{token}",
+                if cfg!(target_os = "macos") { " " } else { "=" }
+            )),
+            "{calls:?}"
+        );
+        assert_eq!(calls.len(), 3);
+
+        // The next publish gets a new token, so shells opened earlier catch up.
+        publish(
+            &environment,
+            &[(name("A_KEY"), value("b-value"))],
+            &[],
+            &runner,
+        );
+        assert_ne!(session_token(&environment).unwrap(), token);
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_failed_publish_leaves_no_token_so_shells_ask() {
+        let home = tempfile::tempdir().unwrap();
+        let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
+        std::fs::create_dir_all(&environment.config_directory).unwrap();
+        std::fs::write(session_file(&environment), "old\n").unwrap();
+        let runner = crate::platform::command::ScriptedRunner::new(vec![
+            crate::platform::command::ProcessResult {
+                status: 1,
+                ..Default::default()
+            },
+        ]);
+        let problems = publish(
+            &environment,
+            &[(name("A_KEY"), value("a-value"))],
+            &[],
+            &runner,
+        );
+        assert_eq!(problems.len(), 1);
+        assert_eq!(session_token(&environment), None);
+        assert_eq!(
+            runner.calls.lock().unwrap().len(),
+            1,
+            "no token goes in after a failure"
+        );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn publishing_nothing_takes_the_token_out() {
+        let home = tempfile::tempdir().unwrap();
+        let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
+        std::fs::create_dir_all(&environment.config_directory).unwrap();
+        std::fs::write(session_file(&environment), "old\n").unwrap();
+        let runner = crate::platform::command::ScriptedRunner::default();
+        assert!(publish(&environment, &[], &[name("A_KEY")], &runner).is_empty());
+        assert_eq!(session_token(&environment), None);
+        let calls = runner.calls.lock().unwrap();
+        assert!(
+            calls
+                .last()
+                .unwrap()
+                .1
+                .iter()
+                .any(|a| a == "KEYNOOK_SESSION")
         );
     }
 
@@ -583,7 +945,12 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let file = home.path().join(".zshrc");
         std::fs::write(&file, "export EDITOR=vim\nalias ll=ls\n").unwrap();
-        let text = block(Shell::Zsh, "keynook");
+        let text = block(
+            Shell::Zsh,
+            "keynook",
+            &home.path().join("session"),
+            &home.path().join("shells"),
+        );
         assert!(write_block(&file, &text).unwrap());
         assert!(
             !write_block(&file, &text).unwrap(),
@@ -602,7 +969,12 @@ mod tests {
 
     #[test]
     fn the_0x_clean_up_never_takes_the_block_for_its_own() {
-        let text = block(Shell::Zsh, "keynook");
+        let text = block(
+            Shell::Zsh,
+            "keynook",
+            Path::new("/c/session"),
+            Path::new("/c/shells"),
+        );
         assert!(!text.contains(crate::legacy::BEGIN));
         assert!(!text.contains(crate::legacy::END));
     }
