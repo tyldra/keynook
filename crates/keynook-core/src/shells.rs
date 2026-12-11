@@ -56,11 +56,11 @@ pub fn any(environment: &KeynookEnvironment) -> bool {
 /// `folder` or holds it. Returns the state the hook records, and the project's folder.
 pub fn find(environment: &KeynookEnvironment, folder: &Path) -> Option<(String, PathBuf)> {
     let text = std::fs::read_to_string(file(environment)).ok()?;
-    let here = format!("{}/", folder.display());
+    // By component, so it holds for either separator: on Windows a folder is `C:\\a\\b`.
     text.lines().find_map(|line| {
         let (stamp, root) = line.trim().split_once(' ')?;
         let root = root.trim();
-        (!root.is_empty() && here.starts_with(&format!("{root}/")))
+        (!root.is_empty() && folder.starts_with(root))
             .then(|| (format!("{root}:{stamp}"), PathBuf::from(root)))
     })
 }
