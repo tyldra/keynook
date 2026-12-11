@@ -14,6 +14,8 @@ import time
 from winpty import PtyProcess
 
 program, name, value = sys.argv[1:4]
+# The screen holds box-drawing characters the runner's console code page can't print.
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 screen = []
 lock = threading.Lock()
 # Escape sequences, so the text between them can be searched.
@@ -67,7 +69,7 @@ if not wait_for("Welcome to Keynook", start):
 print("ok: the first open greets in a panel")
 start = mark()
 process.write("\x1b")
-if not wait_for("keynook", start):
+if not wait_for("Settings", start):
     fail("the full-screen view didn't draw")
 if not wait_for(name, start):
     fail(f"the full-screen view doesn't list {name}")
