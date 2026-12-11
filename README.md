@@ -22,7 +22,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/list-dark.png">
-    <img alt="Keynook's full-screen view for a project called shop, in a centred card: the header says approval off and 1 key shared everywhere; the keys it needs (DATABASE_URL, shared, OPENAI_API_KEY and STRIPE_SECRET_KEY present, filled from STRIPE_SECRET_KEY_TEST, and RESEND_API_KEY missing), then all seven keys with only the last four characters of each value; on the bottom line the selected key's actions on the left and the rest on the right. Sample data" src="docs/assets/screenshots/list-light.png" width="860">
+    <img alt="Keynook's full-screen view for a project called shop: the page bar with shop, Profiles and Settings on the left and the profiles dev, prod and qa on the right, dev highlighted as the default; RESEND_API_KEY at the top, selected and marked missing; then six keys, each value as dots ending in its last four characters, tagged shared or private; on the bottom line the selected key's action on the left and the rest on the right. Sample data" src="docs/assets/screenshots/list-light.png" width="860">
   </picture>
 </p>
 
@@ -194,6 +194,13 @@ keynook profile                            # ● dev (default), ○ qa, ○ prod
 keynook profile qa                         # qa is shop's default from now on
 ```
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/profiles-dark.png">
+    <img alt="The Profiles page of the full-screen view: dev, selected, with 1 missing and 2 values, prod ready with 3 values, and qa with 1 missing and 2 values, each listing its values as dots ending in their last four characters. Sample data" src="docs/assets/screenshots/profiles-light.png" width="860">
+  </picture>
+</p>
+
 A name a profile doesn't hold comes from your own key, so keys that are the same everywhere (`OPENAI_API_KEY`, say) are stored once. `development` and `production` mean `dev` and `prod`. `keynook scan` moves the values of `.env.qa`, `.env.production` and the like into the matching profile.
 
 ### Profiles as .env files
@@ -314,19 +321,19 @@ Keynook never asks with Touch ID or a password: any program that can run `keynoo
 
 ## The full-screen view
 
-`keynook` on its own opens a quiet list across the window, with three pages: the project here, Profiles and Settings. The keys the project reads and you don't have are at the top, marked missing, and all your keys below, each value as dots ending in its last four characters. The page bar names the project's default profile. Values stay hidden; tab shows them all, and tab again or escape hides them. It takes its colours from your terminal. The first time it opens, a short welcome offers to add your first key and set up your coding agents.
+`keynook` on its own opens a quiet list across the window, with three pages: the project here, Profiles and Settings. The keys the project reads and you don't have are at the top, marked missing, and all your keys below, each value as dots ending in its last four characters. The page bar lists the project's profiles, the default highlighted. Values stay hidden; tab shows them all, and tab again or escape hides them. It takes its colours from your terminal. The first time it opens, a short welcome offers to add your first key and set up your coding agents.
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/values-dark.png">
-    <img alt="The same view after tab: every value shown and the header saying values shown. Sample values" src="docs/assets/screenshots/values-light.png" width="860">
+    <img alt="The same view after tab: every value shown, long ones shortened in the middle, and the page bar saying values showing. Sample values" src="docs/assets/screenshots/values-light.png" width="860">
   </picture>
 </p>
 
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/add-dark.png">
-    <img alt="Adding a key: a New key panel with Name, a hidden Value and Share fields in the middle, over the dimmed list, with its keys centred below. Sample data" src="docs/assets/screenshots/add-light.png" width="860">
+    <img alt="Adding a key: a New key panel over the dimmed list, with Name, a hidden Value being typed, and Share set to shared with a line saying every new terminal and app gets it; enter save and tab private on its bottom line. Sample data" src="docs/assets/screenshots/add-light.png" width="860">
   </picture>
 </p>
 
