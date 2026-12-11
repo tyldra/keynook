@@ -1,7 +1,7 @@
 <h1 align="center">Keynook</h1>
 
 <p align="center">
-  <strong>API keys for your projects and coding agents, kept in your system's secret store</strong>
+  <strong>API key manager CLI that keeps your .env secrets in your system's keychain, for your projects and AI coding agents</strong>
 </p>
 
 <p align="center">
@@ -28,7 +28,9 @@
 
 ---
 
-Keynook keeps your API keys in your system's own secret store (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and gives them to your terminals and apps as ordinary environment variables, without writing them into any file. A key you keep private goes to one command at a time instead, through `keynook run`, which hides its value in the command's output.
+Keynook is a secrets manager for developers on macOS, Linux and Windows. It keeps your API keys in your system's own secret store (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and gives them to your terminals and apps as ordinary environment variables, without writing them into any file. A key you keep private goes to one command at a time instead, through `keynook run`, which hides its value in the command's output.
+
+It replaces the API keys you'd otherwise paste into `.env` files or shell startup files. Coding agents such as Claude Code, Codex and Cursor use the same commands, and Keynook never prints a value to them.
 
 There is nothing to set up per project. Keynook reads the names a project needs from the files it already has, such as `.env.example`, and finds the project from its git remote, so every clone and worktree is the same project. Nothing is written into the project.
 
@@ -397,6 +399,24 @@ In a pipe or a script, plain `keynook` prints the names instead.
 | `keynook uninstall` | Save a backup, then remove everything Keynook added, your keys included, then Keynook itself |
 
 Key names are environment variable names: uppercase letters, digits and underscores. Keynook refuses names the system relies on, such as `PATH`, `HOME` and anything starting with `DYLD_`.
+
+## FAQ
+
+### How do I keep API keys out of .env files?
+
+Add each key once with `keynook add NAME`, then start programs with `keynook run -- <command>`. For tools that read a `.env` file themselves, `keynook env-file on` serves `.env`, `.env.dev`, `.env.qa` and the rest from the secret store, so nothing with a value is written to disk or committed. See [Profiles as .env files](#profiles-as-env-files).
+
+### How is it different from dotenv, direnv or a password manager's CLI?
+
+dotenv and direnv read values from files in the project, where they sit on disk in plain text. Keynook keeps them in the secret store your system already has and reads only the names from the project. A password manager's CLI keeps values in its own vault and needs an account; Keynook needs no account, server or sign-in.
+
+### Can my AI coding agent read my keys?
+
+It can run programs with them, but Keynook won't show it a value: `get`, `copy` and `--no-mask` work only for a person at a terminal, and `run` masks values in a command's output. A shared key, a project's key in its own shell, or a `.env` file Keynook serves is readable by any program there, agents included. Keep a key private and use `keynook run` when that matters.
+
+### Does it work on Linux and Windows?
+
+Yes. Linux uses the Secret Service (GNOME Keyring or KWallet), and Windows uses Credential Manager. Serving `.env` files works on macOS and Linux, not Windows.
 
 ## Update and uninstall
 
