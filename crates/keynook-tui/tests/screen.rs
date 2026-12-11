@@ -290,10 +290,24 @@ fn search_narrows_the_list() {
     let lines: Vec<String> = render(&mut screen, 100, 24).iter().map(text).collect();
     let header = lines.iter().position(|l| l.contains("Profiles")).unwrap();
     let search = lines.iter().position(|l| l.contains("/ stripe")).unwrap();
-    assert!(
-        search > header && search <= header + 2,
-        "the search sits under the header: {lines:?}"
+    assert_eq!(
+        search,
+        header + 2,
+        "a blank line above the search: {lines:?}"
     );
+    assert!(
+        lines[search + 1].trim().is_empty(),
+        "and one below: {lines:?}"
+    );
+    assert!(lines[search].contains("1 match"), "it counts: {lines:?}");
+    // A tall window gives it more air.
+    let tall: Vec<String> = render(&mut screen, 100, 44).iter().map(text).collect();
+    let header = tall.iter().position(|l| l.contains("Profiles")).unwrap();
+    assert_eq!(
+        tall.iter().position(|l| l.contains("/ stripe")),
+        Some(header + 3)
+    );
+    assert!(tall[header + 4].trim().is_empty() && tall[header + 5].trim().is_empty());
     let shown = lines.join("\n");
     assert!(shown.contains("STRIPE_KEY"));
     assert!(!shown.contains("OPENAI_API_KEY"));
@@ -305,6 +319,12 @@ fn search_narrows_the_list() {
         lines.iter().any(|l| l.contains("/ stripe")),
         "the filter stays after enter"
     );
+    press(&mut screen, &host, KeyCode::Char('/'));
+    type_text(&mut screen, &host, "zz");
+    assert!(drawn(&mut screen).contains("no matches"));
+    press(&mut screen, &host, KeyCode::Esc);
+    press(&mut screen, &host, KeyCode::Char('/'));
+    assert!(drawn(&mut screen).contains("type part of a name"));
     press(&mut screen, &host, KeyCode::Esc);
     let cleared = drawn(&mut screen);
     assert!(

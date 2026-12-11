@@ -119,8 +119,16 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
         Page::Settings => settings(screen),
         _ => list(screen, width),
     };
-    // A blank line, the page bar and the search above; the rule, the keys and a blank below.
-    let room = height - 6;
+    // Above: a blank line, the page bar, and the search with air around it while there is
+    // one. Below: the rule, the keys and a blank line.
+    let air = air(height);
+    let mut head = vec![Vec::new(), page_bar(screen, width)];
+    if matches!(screen.mode, Mode::Search) || !screen.search.is_empty() {
+        head.extend(std::iter::repeat_n(Vec::new(), air));
+        head.push(search_line(screen, width));
+    }
+    head.extend(std::iter::repeat_n(Vec::new(), air));
+    let room = height - head.len() - 3;
     // The selected row stays in view, with a little of what follows it.
     let top = (selected + 3).saturating_sub(room);
     let mut body: Vec<Line> = body.into_iter().skip(top).take(room).collect();
@@ -131,7 +139,7 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
             if *error { Tone::Error } else { Tone::Good },
         )];
     }
-    let mut lines = vec![Vec::new(), page_bar(screen, width), search_line(screen)];
+    let mut lines = head;
     lines.extend(body);
     lines.push(vec![span(
         format!("  {}", "─".repeat(width - 4)),
@@ -201,21 +209,44 @@ fn page_bar(screen: &Screen, width: usize) -> Line {
     spread(width, left, right)
 }
 
-/// The line under the page bar: the search while it's open or narrowing the list.
-fn search_line(screen: &Screen) -> Line {
-    match screen.mode {
-        Mode::Search => vec![
+/// Blank lines between the page bar, the search and the list: more in a tall window.
+fn air(height: usize) -> usize {
+    if height >= 40 { 2 } else { 1 }
+}
+
+/// The search, while it's open or narrowing the list: what's typed, and on the right how
+/// many rows it leaves, updated with each key.
+fn search_line(screen: &Screen, width: usize) -> Line {
+    let typing = matches!(screen.mode, Mode::Search);
+    let mut left = if typing {
+        vec![
             span("    / ", Tone::Accent),
             span(screen.search.clone(), Tone::Strong),
             span("▏", Tone::Accent),
-        ],
-        _ if !screen.search.is_empty() => vec![
+        ]
+    } else {
+        vec![
             span("    / ", Tone::Dim),
             span(screen.search.clone(), Tone::Plain),
-            span("   esc clears", Tone::Dim),
-        ],
-        _ => Vec::new(),
+        ]
+    };
+    if typing && screen.search.is_empty() {
+        left.push(span("type part of a name", Tone::Dim));
     }
+    let mut right = Vec::new();
+    if !screen.search.is_empty() {
+        let found = screen.rows.iter().filter(|row| row.selectable()).count();
+        right.push(match found {
+            0 => span("no matches", Tone::Warn),
+            1 => span("1 match", Tone::Dim),
+            n => span(format!("{n} matches"), Tone::Dim),
+        });
+        if !typing {
+            right.push(span("   esc clears", Tone::Dim));
+        }
+    }
+    right.push(span("    ", Tone::Plain));
+    spread(width, left, right)
 }
 
 fn rail(selected: bool, danger: bool) -> Span {
