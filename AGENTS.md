@@ -131,7 +131,17 @@ changelog credits everyone who did real work. Signing and the `feed` approval:
 
 | Work | Skills |
 | --- | --- |
-| Rust code, tests, Cargo | `rust` |
+| Rust code, tests, Cargo | `rust`, `engineering` |
 | The full-screen view (`crates/keynook-tui/`): layout, colour, keys, on-screen wording | `design`, `rust` |
+| Secret handling, secret stores, `.env` pipes, `feed` signing | `security`, `rust` |
+| The agent skill text (`crates/keynook-core/src/skill/`) | `skills-and-plugins`, `writing` |
+| Icon and screenshots (`docs/assets/`) | `brand`, `design` |
+| Reviewing a change | `code-review` |
+| Commits and branches | `git` |
+| Pull requests, issues, Actions runs | `github` |
+| Repository settings, README, community files | `github-repo` |
+| `scripts/check.sh`, `ci.yml` | `ci` |
+| Versions, tags, `release.yml`, install scripts, channels | `release` |
+| `CHANGELOG.md`, `docs/`, CONTRIBUTING, README, this file | `writing`, `agent-instructions` |
 
 Git, GitHub, releases and attribution: the user's global policy.
