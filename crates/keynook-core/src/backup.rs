@@ -213,7 +213,7 @@ mod age {
     use chacha20poly1305::{ChaCha20Poly1305, Key, Nonce};
     use hkdf::Hkdf;
     use hmac::{Hmac, Mac};
-    use sha2_10::Sha256;
+    use sha2::Sha256;
 
     use super::MAX_WORK_FACTOR;
     use crate::error::{KeynookError, Result};
@@ -232,7 +232,7 @@ mod age {
     }
 
     fn wrapping_key(passphrase: &str, salt: &[u8], work_factor: u8) -> Result<[u8; 32]> {
-        let params = scrypt::Params::new(work_factor, 8, 1, 32)
+        let params = scrypt::Params::new(work_factor, 8, 1)
             .map_err(|_| KeynookError::new("The backup's work factor is out of range."))?;
         let mut labelled = SALT_LABEL.to_vec();
         labelled.extend_from_slice(salt);
@@ -251,7 +251,7 @@ mod age {
     }
 
     fn header_mac(file_key: &[u8], header: &[u8]) -> Hmac<Sha256> {
-        let mut mac = <Hmac<Sha256> as Mac>::new_from_slice(&hkdf(&[], b"header", file_key))
+        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(&hkdf(&[], b"header", file_key))
             .expect("HMAC takes any key length");
         mac.update(header);
         mac
@@ -272,13 +272,9 @@ mod age {
     pub fn encrypt(plain: &[u8], passphrase: &str, work_factor: u8) -> Result<Vec<u8>> {
         let file_key: [u8; 16] = random()?;
         let salt: [u8; 16] = random()?;
-        let wrap = ChaCha20Poly1305::new(Key::from_slice(&wrapping_key(
-            passphrase,
-            &salt,
-            work_factor,
-        )?));
+        let wrap = ChaCha20Poly1305::new(&Key::from(wrapping_key(passphrase, &salt, work_factor)?));
         let body = wrap
-            .encrypt(Nonce::from_slice(&[0u8; 12]), file_key.as_slice())
+            .encrypt(&Nonce::from([0u8; 12]), file_key.as_slice())
             .map_err(|_| KeynookError::new("Couldn't encrypt the backup."))?;
         let mut header = format!(
             "{INTRO}\n-> scrypt {} {work_factor}\n{}\n---",
@@ -292,7 +288,7 @@ mod age {
         let mut out = header.into_bytes();
         let nonce: [u8; 16] = random()?;
         out.extend_from_slice(&nonce);
-        let payload = ChaCha20Poly1305::new(Key::from_slice(&hkdf(&nonce, b"payload", &file_key)));
+        let payload = ChaCha20Poly1305::new(&Key::from(hkdf(&nonce, b"payload", &file_key)));
         let chunks: Vec<&[u8]> = if plain.is_empty() {
             vec![&[]]
         } else {
@@ -302,7 +298,7 @@ mod age {
             let last = index + 1 == chunks.len();
             let nonce = chunk_nonce(index as u64, last);
             let sealed = payload
-                .encrypt(Nonce::from_slice(&nonce), *chunk)
+                .encrypt(&Nonce::from(nonce), *chunk)
                 .map_err(|_| KeynookError::new("Couldn't encrypt the backup."))?;
             out.extend_from_slice(&sealed);
         }
@@ -341,13 +337,9 @@ mod age {
         if lines.next() != Some("---") {
             return Err(not_age());
         }
-        let wrap = ChaCha20Poly1305::new(Key::from_slice(&wrapping_key(
-            passphrase,
-            &salt,
-            work_factor,
-        )?));
+        let wrap = ChaCha20Poly1305::new(&Key::from(wrapping_key(passphrase, &salt, work_factor)?));
         let file_key = wrap
-            .decrypt(Nonce::from_slice(&[0u8; 12]), body.as_slice())
+            .decrypt(&Nonce::from([0u8; 12]), body.as_slice())
             .map_err(|_| wrong())?;
         if file_key.len() != 16 {
             return Err(not_age());
@@ -359,13 +351,13 @@ mod age {
             return Err(not_age());
         }
         let (nonce, sealed) = payload.split_at(16);
-        let cipher = ChaCha20Poly1305::new(Key::from_slice(&hkdf(nonce, b"payload", &file_key)));
+        let cipher = ChaCha20Poly1305::new(&Key::from(hkdf(nonce, b"payload", &file_key)));
         let chunks: Vec<&[u8]> = sealed.chunks(CHUNK + TAG).collect();
         let mut plain = Vec::with_capacity(sealed.len());
         for (index, chunk) in chunks.iter().enumerate() {
             let last = index + 1 == chunks.len();
             let opened = cipher
-                .decrypt(Nonce::from_slice(&chunk_nonce(index as u64, last)), *chunk)
+                .decrypt(&Nonce::from(chunk_nonce(index as u64, last)), *chunk)
                 .map_err(|_| KeynookError::new("The backup is damaged."))?;
             plain.extend_from_slice(&opened);
         }
