@@ -5,7 +5,7 @@
 <h1 align="center">Keynook</h1>
 
 <p align="center">
-  <strong>API key manager that keeps keys in your OS keychain, shares them by name with your terminals, apps, MCP servers and coding agents, and serves your .env files without writing them to disk</strong>
+  <strong>API key manager that shares keychain keys by name and serves .env files</strong>
 </p>
 
 <p align="center">
