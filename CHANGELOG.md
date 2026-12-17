@@ -27,6 +27,14 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-17
+
+**The agent skill keeps coding agents away from commands that show part of a key, and Keynook describes itself the same way everywhere.**
+
+### Action needed
+
+None. This release needs no changes from you.
+
 ### Changed
 
 - **The agent skill keeps coding agents from `keynook list` and runs `keynook scan --list` first.** Plain `keynook list` at a terminal prints each value's length and last four characters, so the skill tells agents to use `list --json`, which holds names only. For keys in plain text it has them list where they are with `scan --list` and run `scan --yes`, which edits startup files and shell history, only when you ask. Updates bring it. ([#151](https://github.com/tyldra/keynook/pull/151))
@@ -396,7 +404,8 @@ None. This release needs no changes from you.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v2.0.0...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v2.0.1...HEAD
+[2.0.1]: https://github.com/tyldra/keynook/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/tyldra/keynook/compare/v1.2.0...v2.0.0
 [1.2.0]: https://github.com/tyldra/keynook/compare/v1.1.1...v1.2.0
 [1.1.1]: https://github.com/tyldra/keynook/compare/v1.1.0...v1.1.1
