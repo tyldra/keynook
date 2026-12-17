@@ -131,7 +131,7 @@ changelog credits everyone who did real work. Signing and the `feed` approval:
 
 | Work | Skills |
 | --- | --- |
-| Rust code, tests, Cargo | `rust-development` |
-| The full-screen view (`crates/keynook-tui/`): layout, colour, keys, on-screen wording | `design`, `rust-development` |
+| Rust code, tests, Cargo | `rust` |
+| The full-screen view (`crates/keynook-tui/`): layout, colour, keys, on-screen wording | `design`, `rust` |
 
 Git, GitHub, releases and attribution: the user's global policy.
