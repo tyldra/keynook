@@ -27,6 +27,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Changed
+
+- **The agent skill lists what its managing reference covers.** The reference for managing keys, profiles and projects without a terminal now opens with a list of its sections. Updates bring it. ([#143](https://github.com/tyldra/keynook/pull/143))
+
 ## [2.0.0] - 2026-12-10
 
 **Profiles give each project its own dev, qa and prod values, served as .env files with nothing written to disk, and the full-screen view is redesigned around them.**
