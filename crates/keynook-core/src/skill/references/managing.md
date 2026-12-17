@@ -1,5 +1,8 @@
 # Managing keys, profiles and projects headless
 
+Contents: look first, keys, profiles, projects, a new project, exports,
+settings, keynook itself, backups, deleting, the person's own view.
+
 Everything here works without a terminal, and none of it prints a value. Commands act on
 the project of the current folder (the folder holding `.git`), so `cd` into a project
 before working on it; `keynook profile --all --json` gives each project's folder.
