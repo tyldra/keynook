@@ -1,9 +1,7 @@
 # Running programs with keys
 
-Look first: `keynook status --json` from the project's folder names its default profile
-(`default_profile`), its profiles (`profiles`), the .env files Keynook serves (`env_files`)
-and each name it reads, with `add_with` on a missing one. `keynook status --json --profile qa`
-shows what qa would give.
+Look first with `keynook status --json` from the project's folder; `--profile qa` shows
+what qa would give. Its fields are in [managing.md](managing.md).
 
 ## keynook run
 
@@ -44,8 +42,9 @@ When a tool doesn't read .env files itself, give it the file with a form that ca
 when the file is missing, so the script works for teammates without Keynook too:
 
 - Node 22.9 or later: `node --env-file-if-exists=.env.qa app.js` (not `--env-file`, which
-  fails without the file)
-- Bun: `bun --env-file=.env.qa app.ts`; Deno: `deno run --env-file=.env.qa main.ts`
+  fails without the file, and is all Node 20 has)
+- Bun: `bun --env-file=.env.qa app.ts`; Deno: `deno run --env-file=.env.qa main.ts` (both
+  carry on without the file, Deno with a warning)
 - Docker Compose: `env_file: [{ path: .env.qa, required: false }]`
 - Python, Ruby, Go, PHP: the dotenv library, such as `load_dotenv(".env.qa")`
 - A program that reads only its environment (`psql`, `curl`): `keynook run -- <command>`
@@ -63,9 +62,8 @@ when the file is missing, so the script works for teammates without Keynook too:
 ## A tool that reads .env, files not served
 
 Never write the file. Run `keynook env-file -- <command>`: `.env` is a pipe there only
-while the command runs, and the command's output is masked. Always give the command:
-`keynook env-file` without one serves until stopped and never returns. Add `--profile NAME` for a
-profile, and a path for another file name:
+while the command runs, and the command's output is masked. Always give the command, as a
+bare `keynook env-file` never returns. Add `--profile NAME` for a profile, and a path for another file name:
 `keynook env-file --profile qa .env.qa -- node --env-file=.env.qa server.js`.
 Not on Windows; use `keynook run` there.
 
