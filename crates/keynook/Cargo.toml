@@ -1,6 +1,6 @@
 [package]
 name = "keynook"
-description = "Keep API keys in your system's secret store and hand them to your shells, apps and scripts"
+description = "Keep API keys in your system's secret store and share them by name with your terminals, apps, MCP servers and coding agents"
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

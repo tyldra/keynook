@@ -30,6 +30,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 ### Changed
 
 - **The agent skill lists what its managing reference covers.** The reference for managing keys, profiles and projects without a terminal now opens with a list of its sections. Updates bring it. ([#143](https://github.com/tyldra/keynook/pull/143))
+- **One description of Keynook everywhere.** `keynook --help`, the Homebrew formula, the Scoop manifest and the Linux packages now say Keynook shares keys by name with your terminals, apps, MCP servers and coding agents; they said it handed keys to one command at a time. ([#145](https://github.com/tyldra/keynook/pull/145))
 
 ## [2.0.0] - 2026-12-10
 
