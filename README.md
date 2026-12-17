@@ -5,7 +5,7 @@
 <h1 align="center">Keynook</h1>
 
 <p align="center">
-  <strong>API key manager that keeps your keys in your system's keychain and shares them by name with your terminals, apps, MCP servers and AI coding agents</strong>
+  <strong>API key manager that keeps keys in your OS keychain and shares them by name with your terminals, apps, MCP servers and coding agents, instead of .env files</strong>
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#quick-start">Quick start</a> ·
-  <a href="#commands">Commands</a> ·
+  <a href="docs/commands.md">Commands</a> ·
   <a href="docs/how-it-works.md">How it works</a> ·
   <a href="CHANGELOG.md">Changelog</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
@@ -32,7 +32,7 @@
 
 ---
 
-Keynook is a secrets manager for developers on macOS, Linux and Windows. It keeps your API keys in your system's own secret store (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and gives them to your terminals and apps as ordinary environment variables, without writing them into any file. A key you keep private goes to one command at a time instead, through `keynook run`, which hides its value in the command's output.
+Keynook is a secrets manager for developers on macOS, Linux and Windows. It keeps your API keys in your system's own secret store (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and shares them by name with your terminals, apps, MCP servers and coding agents as ordinary environment variables, without writing them into any file. A key you keep private goes to one command at a time instead, through `keynook run`, which hides its value in the command's output.
 
 It replaces the API keys you'd otherwise paste into `.env` files or shell startup files. Coding agents such as Claude Code, Codex and Cursor use the same commands, and Keynook never prints a value to them.
 
@@ -209,71 +209,7 @@ keynook profile qa                         # qa is shop's default from now on
 
 A name a profile doesn't hold comes from your own key, so keys that are the same everywhere (`OPENAI_API_KEY`, say) are stored once. `development` and `production` mean `dev` and `prod`. `keynook scan` moves the values of `.env.qa`, `.env.production` and the like into the matching profile.
 
-### Profiles as .env files
-
-Most tools already pick a profile by the file they read: `next dev` and `vite` read `.env.development`, `next build` and `next start` read `.env.production`, `vite --mode qa` reads `.env.qa`. Turn this on once, and Keynook keeps those files in the project, answered from the profiles, with nothing written to disk (macOS and Linux):
-
-```sh
-cd ~/code/shop
-keynook env-file on     # .env, .env.dev, .env.qa, .env.prod, and .env.development and .env.production
-```
-
-The project's scripts stay as they were, with no `keynook` in them:
-
-```json
-"scripts": {
-  "dev":   "next dev",
-  "build": "next build",
-  "qa":    "node --env-file-if-exists=.env.qa server.js"
-}
-```
-
-`npm run dev` gets dev's values, `npm run build` prod's and `npm run qa` qa's, and different terminals can run different profiles at once. Each profile is a file `.env.<profile>`; dev and prod also answer as `.env.development` and `.env.production`, the names frameworks read. `.env` holds the keys the project reads that no profile fills. A new profile gets its file at once, and `keynook env-file off` removes them all.
-
-Programs read the files as they would any `.env` file, without a prompt.
-
-### Reading the files from any tool
-
-A tool that reads .env files itself needs nothing. Anything else reads one with a flag or a line, and these forms also carry on when the file isn't there:
-
-| Tool | Reads `.env.qa` with |
-| --- | --- |
-| Next.js, Vite, Remix, Nuxt, Astro | nothing: they read `.env.development`, `.env.production` and `--mode qa` themselves |
-| Node (22.9 or later) | `node --env-file-if-exists=.env.qa app.js` |
-| Bun | `bun --env-file=.env.qa app.ts` |
-| Deno | `deno run --env-file=.env.qa main.ts` |
-| Docker Compose | `env_file: [{ path: .env.qa, required: false }]` |
-| Python, Ruby, Go, PHP | the dotenv library: `load_dotenv(".env.qa")`, `Dotenv.load(".env.qa")`, `godotenv.Load(".env.qa")` |
-
-A program that reads only its environment, such as `psql` or `curl` typed by hand, takes its keys from `keynook run -- <command>` instead.
-
-### Teammates without Keynook
-
-Nothing Keynook does goes into the repository: the files are pipes on your machine, each listed in your own `.git/info/exclude`, never in `.gitignore` or a commit. A teammate without Keynook keeps their own `.env.qa`, or none, and runs the same `npm run qa`. So:
-
-- Keep `keynook` out of shared scripts and config; use the forms above, which work with your served file, their real file or no file.
-- List the names a project reads in a committed `.env.example` with no values. Keynook reads it, and it tells a teammate what to fill.
-
-### What the files can't do
-
-What a program prints from them isn't masked, since nothing stands between it and your terminal. For a command whose output others will see, run it as `keynook run --profile qa -- <command>`, which shows each value as `<NAME>`. A real file of the same name is left alone: move its values with `keynook scan` first.
-
-If the project already has a `.env` with the real values, `keynook scan` moves them into your secret store instead of `keynook add`. For a tool that reads `.env` itself, such as Docker Compose, `keynook env-file -- docker compose up` serves it without writing it to disk only while the command runs, when the project's files aren't always on (macOS and Linux).
-
-### Exporting to files
-
-When a server, a teammate or a tool needs a real file, `keynook export` writes one. Each file is readable only by you, kept out of git when it lands in a repository, and never replaces a file Keynook serves or one already there (`--force` replaces it):
-
-```sh
-keynook export --profile dev                  # .env.dev, as keynook env-file would serve it
-keynook export --profile dev --profile qa     # two profiles
-keynook export --all-profiles                 # every profile of the project here
-keynook export --profile dev --project shop --project api   # two projects, a folder each
-keynook export OPENAI_API_KEY GH_TOKEN        # some of your own keys, in keys.env
-keynook export --all --to ~/keys.env          # every key of yours, into one file
-```
-
-Files go to a new folder in Downloads unless `--to` names a folder, or for one file the file itself. The command prints the files and the names in each, never a value. Delete the files when you're done.
+Profiles can also be served as `.env` files, so tools that read `.env.development` or `.env.qa` get the right values with nothing written to disk, and `keynook export` writes real files when something needs one. [Profiles and .env files](docs/profiles.md) has both.
 
 ## Keys for every program
 
@@ -295,18 +231,7 @@ A shared key goes to every new terminal, and every app you open from then on, wi
 
 **Keep a key unshared when** it belongs to one project (a database password, a payment provider's key), when it can spend money or change things you care about, or when you run code you don't trust, such as a new package's install script. Any program can read a shared key, coding agents included: `echo $OPENAI_API_KEY` prints it, and nothing hides it in their output.
 
-Shared keys live in your login session: a login item puts them there at each login, and Keynook updates the session as soon as you share, change, rename or delete one, so terminals and apps opened afterwards already have them. Sharing the first key also adds a marked `# >>> keynook shared keys >>>` block to your shell's startup file. When the terminal already has the current keys, the block starts no program; over SSH, or in a terminal app opened before a key changed, it asks Keynook for them. Unsharing the last key removes the block and the login item, and so does `keynook uninstall`.
-
-### A project's keys in its own shells
-
-To run a project's commands with no `keynook` in front, let its shells load its keys:
-
-```sh
-cd ~/code/shop
-keynook shell on
-```
-
-A terminal that enters `~/code/shop` (or a folder in it) gets the project's keys, from its default profile, and loses them when it leaves; a shared key it covered goes back to its shared value. Other folders cost nothing: the shell block matches the folder with the shell's own commands and runs Keynook only on entering, leaving, or after a key or the profile changed. Only shells see these keys, not apps opened from the Dock, and any program started there, coding agents included, can read them. `keynook shell off` stops it. zsh, bash and fish; not PowerShell yet.
+[Shared keys and project shells](docs/shared-keys.md) explains how shared keys reach terminals and apps, and how `keynook shell on` loads a project's keys in its own shells.
 
 ## Coding agents
 
@@ -343,23 +268,7 @@ Keynook never asks with Touch ID or a password: any program that can run `keynoo
   </picture>
 </p>
 
-| Press | To |
-| --- | --- |
-| `↑` `↓`, or `j` `k` | Move |
-| `←` `→` | The next or previous page |
-| enter, or `c` | Copy the selected value; the clipboard clears itself. On a missing key, add its value |
-| tab | Show or hide every value |
-| `a`, `e`, `r`, `d` | Add a key, give it a new value, rename it, delete it (asks first). In New key, tab switches between shared and private; a profile's values are added on the Profiles page |
-| `w` | Share the selected key with every terminal and app, or stop sharing it |
-| `p` | Switch to the Profiles page: each project, its profiles and the values in each. Each profile says ready or how many keys it lacks. Enter makes a profile the default or copies a value; `a` adds a value to the selected profile (tab picks another of the project's profiles), `e` changes one, `r` renames a value or a profile, `d` deletes a value or a whole profile (asks first), `n` makes a profile. `p` or esc goes back to your keys |
-| `[` `]` | Make the previous or next profile the project's default: what plain `keynook run` and its shells get. Every profile stays usable by name |
-| `/` | Search |
-| `s` | The Settings page: masking, the clipboard, loading this project's keys in its shells, checking for a newer version, a backup, and uninstalling. Enter changes or runs the selected one |
-| esc | Clear the search, hide values, or go back to your keys |
-| `?` | Every key it takes |
-| `q` | Quit |
-
-In a pipe or a script, plain `keynook` prints the names instead.
+Every key the view takes is listed in [Commands and keys](docs/commands.md#full-screen-view-keys), and `?` lists them in the view. In a pipe or a script, plain `keynook` prints the names instead.
 
 ## How it works
 
@@ -373,42 +282,13 @@ In a pipe or a script, plain `keynook` prints the names instead.
 
 ## Commands
 
-| Command | What it does |
-| --- | --- |
-| `keynook run -- CMD` | Run a command with the keys the project here needs. `--profile NAME` uses a profile; `-k NAME` adds a key; `--no-mask` shows values in the output (a person at a terminal only) |
-| `keynook status` | What the project here reads and which key fills each name. `--profile NAME` for another profile; `--json` for scripts and agents, with Keynook's version; it never holds a value |
-| `keynook profile [NAME]` | List the project's profiles, or make one the default. `--new` makes an empty one, `--rename NEW` renames one with its values, `--remove` deletes one and its values; `--all` lists every project's; `--json` for scripts |
-| `keynook shell on\|off` | Load the project's keys in shells while they're inside it |
-| `keynook env-file -- <command>` | Run a command with the project's `.env` served from a named pipe, so tools that read `.env` themselves work without the values on disk; the pipe goes when the command ends. Without a command, serves until Ctrl-C (macOS and Linux) |
-| `keynook add NAME` | Store a new key and share it with every new terminal and app; `--private` keeps it for `keynook run`. Asks with typing hidden, reads a pipe, or opens a system dialog when there's no terminal; `--paste` takes the clipboard |
-| `keynook set NAME` | Replace a key's value |
-| `keynook rename OLD NEW` | Rename a key, keeping its value and every project that uses it. `--profile NAME` renames one in a profile |
-| `keynook remove NAME` | Delete a key. Asks first; `--yes` doesn't |
-| `keynook list` | Your keys. In a terminal each has a hint, its last four characters and length; in a pipe, names only. `--json` for scripts |
-| `keynook copy NAME` | Copy a value to the clipboard, which clears after 45 seconds; `--profile NAME` copies a profile's. Only in a terminal |
-| `keynook get NAME` | Print a value; `--profile NAME` prints a profile's. Only in a terminal |
-| `keynook share NAME...` | Give keys to every new terminal and app; `--all` for every key. Alone, lists the shared keys; `--json` for scripts |
-| `keynook unshare NAME...` | Stop giving keys to every terminal and app; `--all` for every shared key |
-| `keynook export` | Write keys out as .env files: `NAME...` or `--all` of yours into `keys.env`, `--profile NAME` (repeatable) or `--all-profiles` as `.env.<profile>`, `--project NAME` for other projects. Into a new folder in Downloads, or `--to` a folder or file; never prints a value |
-| `keynook need NAME` | Add a name the project here reads; `--remove` takes it out |
-| `keynook use NAME KEY` | Fill a name in the project here from another key |
-| `keynook scan` | Find keys written in plain text in the project and your shell's files and history, and move them into the store |
-| `keynook settings` | Show or change masking and the clipboard |
-| `keynook setup` | Teach the coding agents you have to use Keynook |
-| `keynook doctor` | Check the store, plain-text keys, the agent skill and leftovers from older versions |
-| `keynook update` | Install the newest version the way this copy was installed. `--check` only says whether one is out; `--auto off` stops automatic updates |
-| `keynook news` | Messages from the maintainers that apply to this computer |
-| `keynook backup` | Save every key, profile value and project setting in one file locked with a passphrase you choose |
-| `keynook restore FILE` | Put back the keys from a backup, keeping any value you have now |
-| `keynook uninstall` | Save a backup, then remove everything Keynook added, your keys included, then Keynook itself |
-
-Key names are environment variable names: uppercase letters, digits and underscores. Keynook refuses names the system relies on, such as `PATH`, `HOME` and anything starting with `DYLD_`.
+[Commands and keys](docs/commands.md) lists every command, its flags and every key of the full-screen view, and how backups work.
 
 ## FAQ
 
 ### How do I keep API keys out of .env files?
 
-Add each key once with `keynook add NAME`, then start programs with `keynook run -- <command>`. For tools that read a `.env` file themselves, `keynook env-file on` serves `.env`, `.env.dev`, `.env.qa` and the rest from the secret store, so nothing with a value is written to disk or committed. See [Profiles as .env files](#profiles-as-env-files).
+Add each key once with `keynook add NAME`, then start programs with `keynook run -- <command>`. For tools that read a `.env` file themselves, `keynook env-file on` serves `.env`, `.env.dev`, `.env.qa` and the rest from the secret store, so nothing with a value is written to disk or committed. See [Profiles as .env files](docs/profiles.md#profiles-as-env-files).
 
 ### How is it different from dotenv, direnv or a password manager's CLI?
 
@@ -427,12 +307,6 @@ Yes. Linux uses the Secret Service (GNOME Keyring or KWallet), and Windows uses 
 `keynook update` installs the newest version the way this copy was installed. A copy from an install script also updates itself unless you run `keynook update --auto off`; one from a package manager updates with your other packages.
 
 To remove Keynook and everything it added, your keys included, run `keynook uninstall` rather than your package manager's uninstall: it removes the program with the package manager that installed it. Before it deletes anything, it saves an encrypted backup of every key to your Downloads folder, named `Keynook KEYS (DO NOT TOUCH BACKUP) <date>.age`, after you choose its passphrase; `--no-backup` skips that. Your package manager's own uninstall removes only the program and leaves your keys in the store.
-
-### Backups
-
-`keynook backup` saves your keys, every project's profile values, which keys are shared and what you set for each project in one file, encrypted with a passphrase you choose, and only you can read the file. `keynook restore <file>` puts them back on this or another computer; a key you already have keeps its current value, and Keynook lists it. Run by a coding agent, a system dialog asks you for the passphrase, so the agent can start a backup or a restore when you ask but never learns the passphrase.
-
-The file is in [age](https://age-encryption.org)'s passphrase format, so `age -d` opens it without Keynook too; inside is JSON. Keep the passphrase somewhere safe: without it, nobody can open the file.
 
 **Coming from 0.x:** the first command after the update removes what 0.x set up: the block in your shell's startup file, the login item, the keys it put in the login session and its old files. Your keys stay where they are. A project's 0.x `.keynook` file still lists its names, and the profile it had becomes `keynook use` choices. Terminals and apps no longer get keys by themselves: start programs with `keynook run`. The [changelog](CHANGELOG.md) lists what changed.
 
