@@ -27,6 +27,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Changed
+
+- **One description of Keynook everywhere.** `keynook --help`, the Homebrew formula, the Scoop manifest and the Linux packages now say Keynook shares keys by name with your terminals, apps, MCP servers and coding agents; they said it handed keys to one command at a time. ([#145](https://github.com/tyldra/keynook/pull/145))
+
 ## [2.0.0] - 2026-12-10
 
 **Profiles give each project its own dev, qa and prod values, served as .env files with nothing written to disk, and the full-screen view is redesigned around them.**

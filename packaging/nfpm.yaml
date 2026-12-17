@@ -18,9 +18,9 @@ vendor: Tyldra
 homepage: https://github.com/tyldra/keynook
 license: Apache-2.0
 description: |-
-  API key manager for the terminal, backed by the system's secret store.
+  API key manager that shares keys from the system's secret store by name.
   Keynook keeps API keys in the Secret Service (GNOME Keyring or KWallet) and
-  hands them to shells, apps and single commands.
+  shares them by name with terminals, apps, MCP servers and coding agents.
 # Keynook needs a Secret Service; desktops bring one, KDE's is KWallet.
 suggests:
   - gnome-keyring
@@ -59,6 +59,6 @@ contents:
   - src: ./keynook.fish
     dst: /usr/share/fish/vendor_completions.d/keynook.fish
 rpm:
-  summary: API key manager for the terminal, backed by the system's secret store
+  summary: API key manager that shares keys from the system's secret store by name
 archlinux:
   packager: Tyldra <tyldra@users.noreply.github.com>

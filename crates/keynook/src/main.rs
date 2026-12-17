@@ -1,5 +1,5 @@
-//! keynook: keeps API keys in your system's secret store and hands them to one command at a
-//! time.
+//! keynook: keeps API keys in your system's secret store and shares them by name with your
+//! terminals, apps, MCP servers and coding agents.
 
 mod backup;
 mod clipboard;
@@ -90,7 +90,8 @@ macro_rules! groups {
     };
 }
 
-/// Keeps API keys in your system's secret store and hands them to one command at a time.
+/// Keeps API keys in your system's secret store and shares them by name with your terminals,
+/// apps, MCP servers and coding agents.
 ///
 /// Run keynook on its own for the full-screen view.
 #[derive(Parser, Debug)]
