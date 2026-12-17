@@ -29,6 +29,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Changed
 
+- **The agent skill keeps coding agents from `keynook list` and runs `keynook scan --list` first.** Plain `keynook list` at a terminal prints each value's length and last four characters, so the skill tells agents to use `list --json`, which holds names only. For keys in plain text it has them list where they are with `scan --list` and run `scan --yes`, which edits startup files and shell history, only when you ask. Updates bring it. ([#151](https://github.com/tyldra/keynook/pull/151))
 - **The agent skill lists what its managing reference covers.** The reference for managing keys, profiles and projects without a terminal now opens with a list of its sections. Updates bring it. ([#143](https://github.com/tyldra/keynook/pull/143))
 - **One description of Keynook everywhere.** `keynook --help`, the Homebrew formula, the Scoop manifest and the Linux packages now say Keynook shares keys by name with your terminals, apps, MCP servers and coding agents; they said it handed keys to one command at a time. ([#145](https://github.com/tyldra/keynook/pull/145))
 

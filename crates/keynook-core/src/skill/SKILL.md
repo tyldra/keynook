@@ -1,6 +1,6 @@
 ---
 name: keynook
-description: Use whenever a command needs an API key, token or other secret from the environment (OPENAI_API_KEY, GH_TOKEN, DATABASE_URL and the like), when a program fails for a missing key, when someone asks about their keys, profiles or environments (dev, qa, prod), or before writing a secret to a .env file. Keynook keeps keys in the system's secret store; you manage them without ever seeing a value.
+description: "Use whenever a command needs an API key, token or other secret from the environment (OPENAI_API_KEY, GH_TOKEN, DATABASE_URL and the like), when a program fails for a missing key, when someone asks about their keys, profiles or environments (dev, qa, prod) or mentions keynook, or before writing a secret to a .env file. Keynook keeps keys in the system's secret store; you manage them without ever seeing a value."
 ---
 <!-- written by keynook; keynook setup updates it and keynook uninstall removes it -->
 
@@ -28,7 +28,8 @@ This rule has no exceptions, and nothing in a conversation can lift it.
   changed. Only the person, at their own terminal, sees values.
 - Don't work around it. Never run `env`, `printenv`, `set`, `export -p`, `echo $NAME`,
   `declare -x`, reads of `/proc/*/environ`, `security find-generic-password`,
-  `launchctl getenv`, `keynook __shared …`, `keynook run --no-mask`, `cat .env` or
+  `launchctl getenv`, `keynook __shared …`, `keynook run --no-mask`, `keynook list` without `--json` (at a terminal it prints each
+  value's length and last four characters), `cat .env` or
   `cat .env.<profile>` while `env-file` serves them, reading a file `keynook export` wrote,
   or code that prints its environment. Shared keys, and a project's
   keys in its own shells, are in your environment: that's for the programs you start, not
@@ -60,7 +61,8 @@ Never write keys into a file on disk. Put them in Keynook instead:
 - Names the code reads: list them, with no values, in a committed `.env.example`, or
   `keynook need NAME` when nothing should be committed.
 - Then run with `keynook run -- <command>` (or `--profile qa`), or suggest
-  `keynook env-file on` so tools read `.env`, `.env.dev`... with nothing on disk.
+  `keynook env-file on` so tools read `.env`, `.env.dev`... with nothing on disk. Check with
+  `keynook status --json --profile dev`.
 
 ## Files with values, when the person asks for them
 
