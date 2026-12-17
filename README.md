@@ -5,7 +5,7 @@
 <h1 align="center">Keynook</h1>
 
 <p align="center">
-  <strong>API key manager CLI that keeps your .env secrets in your system's keychain, for your projects and AI coding agents</strong>
+  <strong>API key manager that keeps your keys in your system's keychain and shares them by name with your terminals, apps, MCP servers and AI coding agents</strong>
 </p>
 
 <p align="center">
