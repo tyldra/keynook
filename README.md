@@ -5,7 +5,7 @@
 <h1 align="center">Keynook</h1>
 
 <p align="center">
-  <strong>API key manager that keeps keys in your OS keychain and shares them by name with your terminals, apps, MCP servers and coding agents, instead of .env files</strong>
+  <strong>API key manager that keeps keys in your OS keychain, shares them by name with your terminals, apps, MCP servers and coding agents, and serves your .env files without writing them to disk</strong>
 </p>
 
 <p align="center">
@@ -34,7 +34,7 @@
 
 Keynook is a secrets manager for developers on macOS, Linux and Windows. It keeps your API keys in your system's own secret store (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and shares them by name with your terminals, apps, MCP servers and coding agents as ordinary environment variables, without writing them into any file. A key you keep private goes to one command at a time instead, through `keynook run`, which hides its value in the command's output.
 
-It replaces the API keys you'd otherwise paste into `.env` files or shell startup files. Coding agents such as Claude Code, Codex and Cursor use the same commands, and Keynook never prints a value to them.
+It replaces the API keys you'd otherwise paste into `.env` files or shell startup files. Tools that read a `.env` file themselves still get one: on macOS and Linux, `keynook env-file` serves a project's `.env` and its profiles (`.env.dev`, `.env.qa` and the rest) from the secret store through named pipes, so no value is written to disk. See [Profiles as .env files](docs/profiles.md#profiles-as-env-files). Coding agents such as Claude Code, Codex and Cursor use the same commands, and Keynook never prints a value to them.
 
 There is nothing to set up per project. Keynook reads the names a project needs from the files it already has, such as `.env.example`, and finds the project from its git remote, so every clone and worktree is the same project. Nothing is written into the project.
 
