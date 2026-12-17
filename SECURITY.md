@@ -6,15 +6,16 @@ outside your system's secret store (the login Keychain, the Secret Service or
 Credential Manager). So is a way for another user on the computer to read or
 change your keys, or to run code through Keynook.
 
-A key reaching a program its scope excludes is a security problem too: a
-`shells` key in the login session, any key in the session environment on
-Windows, or an `on-demand` key in a shell or in `keynook run` without
-`--only`.
+A key reaching a program it shouldn't is a security problem too: a private key
+in the login session or in a new terminal's environment, or a key a project
+doesn't read in its shells, its served `.env` files or `keynook run` (unless
+named with `-k`).
 
 Out of scope, because it is how Keynook works and
 [docs/how-it-works.md](docs/how-it-works.md) says so: any
-process in your own login session can read the keys Keynook publishes to the
-session, a program inherits the keys of the shell that starts it, and
+process in your own login session can read the shared keys Keynook publishes to
+the session, a program inherits the keys of the shell that starts it, any
+program in a project can read the `.env` files Keynook serves for it, and
 `launchctl setenv` (macOS) and `systemctl --user set-environment` (Linux)
 show a value in the process list for the moment they run. Any program running
 as you can also read a key from the store: on macOS the Keychain items trust
@@ -29,9 +30,9 @@ In scope as well: `keynook` showing a message, flag or value from
 install script or by hand installing an archive that file doesn't list, an
 automatic Homebrew update from a formula that doesn't match it, and any change
 Keynook makes outside its own folder (`~/.config/keynook`, or
-`%APPDATA%\keynook` on Windows) other than the marked block in your shell
-startup file and its login item, or one that `keynook uninstall` leaves
-behind.
+`%APPDATA%\keynook` on Windows) other than what
+[Everything Keynook adds](docs/how-it-works.md#everything-keynook-adds) lists,
+or one that `keynook uninstall` leaves behind.
 
 ## Supported versions
 
