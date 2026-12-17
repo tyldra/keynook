@@ -1,9 +1,11 @@
 # AGENTS.md
 
-Keynook: a command-line tool that keeps API keys in the system's secret store
-(the login Keychain on macOS, the Secret Service on Linux, Credential Manager
-on Windows) and hands them to one command at a time, for their projects and
-their coding agents. Humans read [CONTRIBUTING.md](CONTRIBUTING.md). The user's
+Keynook: a cross-platform API key manager. It keeps API keys in the system's
+secret store (the login Keychain on macOS, the Secret Service on Linux,
+Credential Manager on Windows) and shares them by name, as ordinary environment
+variables, with terminals, apps, MCP servers and coding agents, instead of .env
+files. A private key goes to one command at a time through `keynook run`.
+Humans read [CONTRIBUTING.md](CONTRIBUTING.md). The user's
 instructions in the conversation override this file.
 
 Profile: public, collaboration on, a CLI for macOS, Linux and Windows. Release
