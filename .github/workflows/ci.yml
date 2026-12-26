@@ -258,23 +258,26 @@ jobs:
 
   formula:
     # brew style and audit on the formula, as the tap's CI runs them. Its own job,
-    # so it runs beside the Rust jobs instead of after them. It needs Homebrew, not
-    # Xcode; the image matches the release workflow's formula check.
+    # so it runs beside the Rust jobs instead of after them. They need Homebrew, not a
+    # Mac: the tap checks formulas on Linux too.
     name: Homebrew formula
     needs: changes
     if: needs.changes.outputs.formula == 'true'
-    runs-on: xcode-27
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # check-formula.sh checks with the newest Homebrew, as the tap's CI does.
-      # Updating first lets the gem cache key follow Homebrew's Gemfile.lock.
-      - name: Update Homebrew
+      - name: Set up Homebrew
+        uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+        with:
+          token: ${{ github.token }}
+      # setup-homebrew checks out the newest Homebrew, so the gem cache key follows its
+      # Gemfile.lock. check-formula.sh updates Homebrew itself in CI.
+      - name: Find Homebrew's gems
         id: brew
         run: |
-          brew update --quiet
           repo=$(brew --repository)
           echo "gems-path=$repo/Library/Homebrew/vendor/bundle/ruby/" >> "$GITHUB_OUTPUT"
           echo "gems-hash=$(shasum -a 256 "$repo/Library/Homebrew/Gemfile.lock" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
