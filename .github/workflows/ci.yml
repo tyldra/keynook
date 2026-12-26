@@ -177,7 +177,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.macos == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.code == 'true')
     # macOS 27 with Xcode 27 (public preview image).
-    runs-on: xcode-27
+    runs-on: ${{ github.run_attempt == 2 && 'blacksmith-6vcpu-macos-27' || 'xcode-27' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -215,7 +215,7 @@ jobs:
     name: Windows
     needs: changes
     if: needs.changes.outputs.windows == 'true' || needs.changes.outputs.installers == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.code == 'true')
-    runs-on: windows-2025
+    runs-on: ${{ github.run_attempt == 2 && 'blacksmith-4vcpu-windows-2025' || 'windows-2025' }}
     timeout-minutes: 30
     defaults:
       run:
@@ -298,6 +298,36 @@ jobs:
         with:
           path: ${{ steps.brew.outputs.gems-path }}
           key: ${{ runner.os }}-rubygems-${{ steps.brew.outputs.gems-hash }}
+
+  waiting:
+    # GitHub sometimes has no free Mac for many minutes. After one minute this moves the run's
+    # unfinished jobs to Blacksmith (spare-runners.yml). Pull requests from forks and Dependabot
+    # get a read-only token, so they keep waiting for GitHub.
+    name: Watch for waiting jobs
+    needs: changes
+    if: >-
+      github.run_attempt == 1 && github.event_name != 'schedule' && github.actor != 'dependabot[bot]'
+      && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+      && (needs.changes.outputs.code == 'true' || needs.changes.outputs.macos == 'true'
+      || needs.changes.outputs.windows == 'true' || needs.changes.outputs.installers == 'true')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: write # start spare-runners.yml
+    steps:
+      - name: Wait until every Mac and Windows job has a runner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ github.run_id }}
+          BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          for _ in $(seq 7); do
+            sleep 10
+            waiting=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.status == "queued" and any(.labels[]; test("^(macos|xcode|windows)")))] | length')
+            [ "$waiting" -gt 0 ] || exit 0
+          done
+          gh workflow run spare-runners.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" -f run="$RUN"
 
   required:
     # The single required status check. It succeeds only if every needed job
