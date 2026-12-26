@@ -263,7 +263,8 @@ jobs:
     name: Homebrew formula
     needs: changes
     if: needs.changes.outputs.formula == 'true'
-    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    # Blacksmith's Linux lacks Homebrew and installs it for minutes, so this waits for GitHub.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -300,8 +301,8 @@ jobs:
           key: ${{ runner.os }}-rubygems-${{ steps.brew.outputs.gems-hash }}
 
   waiting:
-    # GitHub sometimes has no free runner, most often no Mac, for many minutes. After one minute this moves the run's
-    # unfinished jobs to Blacksmith (spare-runners.yml), whose free minutes are few: only for runs
+    # GitHub sometimes has no free runner, most often no Mac, for many minutes. After one minute
+    # this moves the run's unfinished jobs to Blacksmith (spare-runners.yml), whose free minutes are few: only for runs
     # the maintainer started, of commits that are the maintainer's alone. Others wait for GitHub.
     name: Watch for waiting jobs
     needs: changes

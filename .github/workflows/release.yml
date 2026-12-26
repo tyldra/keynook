@@ -300,7 +300,8 @@ jobs:
     # request passes. Beside build, on its own runner. They need Homebrew, not a
     # Mac: the tap checks formulas on Linux too.
     name: Check the formula
-    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    # Blacksmith's Linux lacks Homebrew and installs it for minutes, so this waits for GitHub.
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
