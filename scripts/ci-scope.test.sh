@@ -84,6 +84,7 @@ expect classify full=false scripts/e2e-installers.ps1
 expect classify code=true scripts/linux-packages.sh
 expect classify shell=true scripts/linux-packages.sh
 expect classify installers=true scripts/package-test.sh
+expect classify installers=true scripts/test-packages.sh
 expect classify installers=true scripts/scoop-manifest.sh
 expect classify installers=true crates/keynook/src/installers.rs
 expect classify installers=true crates/keynook-core/src/updates.rs

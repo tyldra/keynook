@@ -56,7 +56,7 @@ is_windows() {
 # scripts and Scoop, tested on Linux and Windows.
 is_installers() {
   case $1 in
-    packaging/* | scripts/nfpm.sh | scripts/linux-packages.sh | scripts/package-test.sh) return 0 ;;
+    packaging/* | scripts/nfpm.sh | scripts/linux-packages.sh | scripts/package-test.sh | scripts/test-packages.sh) return 0 ;;
     scripts/install-scripts.sh | scripts/e2e-install-script.sh | scripts/e2e-installers.ps1 | scripts/scoop-manifest.sh) return 0 ;;
     crates/*/src/updates.rs | crates/keynook/src/installers.rs | crates/keynook/src/lifecycle.rs) return 0 ;;
     *) return 1 ;;

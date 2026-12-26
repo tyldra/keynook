@@ -162,12 +162,8 @@ jobs:
           ./scripts/e2e-install-script.sh "$ARCHIVE"
           NFPM=$(./scripts/nfpm.sh "$RUNNER_TEMP/nfpm")
           export NFPM
-          ./scripts/linux-packages.sh "$ARCHIVE" "$RUNNER_TEMP/packages" > "$RUNNER_TEMP/packages.txt"
-          ./scripts/linux-packages.sh "$ARCHIVE" "$RUNNER_TEMP/newer" 99.0.0 > "$RUNNER_TEMP/newer.txt"
-          paste "$RUNNER_TEMP/packages.txt" "$RUNNER_TEMP/newer.txt" > "$RUNNER_TEMP/pairs.txt"
-          while read -r package newer; do
-            ./scripts/package-test.sh "$package" "$newer" < /dev/null
-          done < "$RUNNER_TEMP/pairs.txt"
+          ./scripts/linux-packages.sh "$ARCHIVE" "$(dirname "$ARCHIVE")"
+          ./scripts/test-packages.sh "$ARCHIVE"
 
   macos:
     # The tests on macOS, with the one against the real login Keychain, and
