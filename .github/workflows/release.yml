@@ -252,12 +252,19 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  oldest-macos:
-    # The archive that will be published, on the oldest macOS Keynook supports and on Intel: build
-    # tests it only on the newest macOS and Apple silicon.
-    name: Test on macOS 15 Intel
+  older-macos:
+    # The archive that will be published, on the older macOS versions Keynook supports. Not legs of
+    # build: each would test an archive of its own, not the one built there on the newest macOS.
+    name: Test on ${{ matrix.name }}
     needs: build
-    runs-on: macos-15-intel
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS 26, runner: macos-26, spare: blacksmith-6vcpu-macos-26 }
+          # The oldest one supported. Blacksmith has no Intel Mac.
+          - { name: macOS 15 Intel, runner: macos-15-intel }
+    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && matrix.spare || matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -380,7 +387,7 @@ jobs:
     # job that runs no project code: only it can mint an identity token, so a
     # compromised dependency in build can't sign anything.
     name: Attest build provenance
-    needs: [verify, build, oldest-macos, sbom]
+    needs: [verify, build, older-macos, sbom]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -423,7 +430,7 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [verify, build, oldest-macos, formula, attest]
+    needs: [verify, build, older-macos, formula, attest]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
