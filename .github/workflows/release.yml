@@ -253,7 +253,9 @@ jobs:
       - if: runner.os == 'Windows'
         name: Install pywinpty
         run: python -m pip install --quiet pywinpty==3.1.2
-      - if: runner.os == 'macOS'
+      # Homebrew has no built tmux for Intel Macs and would compile it and OpenSSL for over five
+      # minutes, so there the test skips the full-screen view.
+      - if: runner.os == 'macOS' && runner.arch == 'ARM64'
         name: Install tmux
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
@@ -287,10 +289,16 @@ jobs:
           NFPM=$(./scripts/nfpm.sh "$RUNNER_TEMP/nfpm")
           export NFPM
           ./scripts/linux-packages.sh "$ARCHIVE" "$RUNNER_TEMP/newer" 99.0.0 > "$RUNNER_TEMP/newer.txt"
+          # At the same time, each line saying which package it is about.
+          tests=()
           while read -r newer; do
-            package="${ARCHIVE%.tar.gz}.${newer##*-linux-"$(uname -m)".}"
-            ./scripts/package-test.sh "$package" "$newer" < /dev/null
+            extension=${newer##*-linux-"$(uname -m)".}
+            (./scripts/package-test.sh "${ARCHIVE%.tar.gz}.$extension" "$newer" < /dev/null 2>&1 | sed "s/^/$extension: /") &
+            tests+=($!)
           done < "$RUNNER_TEMP/newer.txt"
+          failed=0
+          for test in "${tests[@]}"; do wait "$test" || failed=1; done
+          exit "$failed"
       # The archive installed with Scoop and install.ps1, updated, and removed
       # with keynook uninstall.
       - if: runner.os == 'Windows'
