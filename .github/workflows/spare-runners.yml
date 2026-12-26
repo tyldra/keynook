@@ -1,6 +1,7 @@
 # Moves a run whose Mac or Windows jobs wait too long for one of GitHub's runners: it cancels the
-# run and starts what had not finished again. A second attempt takes those jobs to Blacksmith, any
-# other to GitHub. The "waiting" job in ci.yml starts this; it checks out no code.
+# run and starts what had not finished again. That second attempt takes those jobs to Blacksmith; one
+# started by a person stays on GitHub. The "waiting" job in ci.yml starts this, only for the
+# maintainer's own runs. It checks out no code.
 name: Spare runners
 
 on:
@@ -25,16 +26,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run }}
+          OWNER: yogeshprasad098
         run: |
           [[ $RUN =~ ^[0-9]+$ ]]
           run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN"
-          # A newer push may have cancelled it already: starting it again would stop the newer run.
-          state=$(gh api "$run" --jq '"\(.status) \(.run_attempt)"')
-          case $state in
-            "completed "*) echo "The run has ended: nothing to move."; exit 0 ;;
-            *" 1") ;;
-            *) echo "The run was moved before."; exit 0 ;;
-          esac
+          # Only the maintainer's own run, and only once. A run that has ended stays so: a newer push
+          # may have cancelled it, and starting it again would stop the newer run.
+          movable=$(gh api "$run" --jq '.actor.login == env.OWNER and .status != "completed"
+            and .run_attempt == 1 and .head_repository.full_name == env.GITHUB_REPOSITORY')
+          if [ "$movable" != true ]; then echo "Not a run to move."; exit 0; fi
           gh api -X POST "$run/cancel"
           for _ in $(seq 60); do
             status=$(gh api "$run" --jq .status)
