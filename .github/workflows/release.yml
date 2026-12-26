@@ -252,6 +252,34 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  oldest-macos:
+    # The archive that will be published, on the oldest macOS Keynook supports and on Intel: build
+    # tests it only on the newest macOS and Apple silicon.
+    name: Test on macOS 15 Intel
+    needs: build
+    runs-on: macos-15-intel
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-macos
+          path: ${{ runner.temp }}/dist
+      - name: Install tmux
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: brew install --quiet tmux
+      - name: Test the archive end to end
+        env:
+          KEYNOOK_E2E_REAL: "1"
+        run: scripts/e2e-test.sh "$RUNNER_TEMP"/dist/keynook-*-macos.tar.gz
+      - name: Test install.sh
+        run: ./scripts/e2e-install-script.sh "$RUNNER_TEMP"/dist/keynook-*-macos.tar.gz
+
   waiting:
     # When GitHub has no runner free for one minute, this moves the rest of a dry run to Blacksmith
     # (spare-runners.yml): only a run the maintainer started, of commits that are the maintainer's
@@ -352,7 +380,7 @@ jobs:
     # job that runs no project code: only it can mint an identity token, so a
     # compromised dependency in build can't sign anything.
     name: Attest build provenance
-    needs: [verify, build, sbom]
+    needs: [verify, build, oldest-macos, sbom]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -395,7 +423,7 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [verify, build, formula, attest]
+    needs: [verify, build, oldest-macos, formula, attest]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
