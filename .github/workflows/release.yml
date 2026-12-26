@@ -8,16 +8,18 @@
 # passed, so nothing unchecked is signed or published:
 #   verify    the tag, the release notes and the full check, on Linux
 #   build     one archive per system, each built on that system from scratch,
-#             unpacked and tested end to end there, against the real
-#             secret store (scripts/e2e-test.sh), with its checksum:
+#             with its checksum:
 #               keynook-<version>-macos.tar.gz           Apple silicon and Intel
 #               keynook-<version>-linux-x86_64.tar.gz    static
 #               keynook-<version>-linux-aarch64.tar.gz   static
 #               keynook-<version>-windows-x86_64.zip
 #               keynook-<version>-windows-aarch64.zip
 #             Linux also builds keynook-<version>-linux-<arch>.deb, .rpm, .apk
-#             and .pkg.tar.zst from its archive's binary and tests them in
-#             Ubuntu, Debian, Fedora, Alpine and Arch containers
+#             and .pkg.tar.zst from its archive's binary
+#   test      what build made, on other machines, every supported macOS
+#             among them: each archive unpacked and used end to end against the
+#             real secret store (scripts/e2e-test.sh); the packages in Ubuntu,
+#             Debian, Fedora, Alpine and Arch containers
 #             (scripts/package-test.sh); Windows installs its archive with Scoop
 #             and install.ps1 (scripts/e2e-installers.ps1), the others with
 #             install.sh. Each test updates and uninstalls too, and checks that
@@ -149,7 +151,7 @@ jobs:
           - { name: Windows aarch64, id: windows-aarch64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
     runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && matrix.spare || matrix.runner }}
     timeout-minutes: 30
-    # Builds and tests with a read-only token; attest signs what it made.
+    # Builds with a read-only token; attest signs what it made.
     permissions:
       contents: read
     defaults:
@@ -175,6 +177,71 @@ jobs:
             export PATH="$HOME/.cargo/bin:$PATH"
           fi
           rustup show active-toolchain || rustup toolchain install
+      # From scratch, without any cache: what is published is built only from
+      # this commit.
+      - name: Build and package
+        id: package
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          archive=$(./scripts/package.sh "$RUNNER_TEMP/dist" "$TARGET")
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+      # From the archive's binary. test installs them.
+      - if: runner.os == 'Linux'
+        name: Build the Linux packages
+        env:
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          NFPM=$(./scripts/nfpm.sh "$RUNNER_TEMP/nfpm")
+          export NFPM
+          ./scripts/linux-packages.sh "$ARCHIVE" "$(dirname "$ARCHIVE")"
+      - name: Keep the archive and its checksum for publishing
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dist-${{ matrix.id }}
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+          retention-days: 7
+
+  test:
+    # What will be published, on every system it is for: a machine that did not build it, so
+    # nothing the build left behind can hide a missing file, and every macOS version supported.
+    name: Test on ${{ matrix.name }}
+    needs: build
+    strategy:
+      # One system's failure must not hide another's.
+      fail-fast: false
+      matrix:
+        include:
+          - { name: macOS 27, id: macos, runner: xcode-27, spare: blacksmith-6vcpu-macos-27 }
+          - { name: macOS 26, id: macos, runner: macos-26, spare: blacksmith-6vcpu-macos-26 }
+          # The oldest one supported. Blacksmith has no Intel Mac.
+          - { name: macOS 15 Intel, id: macos, runner: macos-15-intel }
+          - { name: Linux x86_64, id: linux-x86_64, runner: ubuntu-24.04, spare: blacksmith-4vcpu-ubuntu-2404 }
+          - { name: Linux aarch64, id: linux-aarch64, runner: ubuntu-24.04-arm, spare: blacksmith-4vcpu-ubuntu-2404-arm }
+          - { name: Windows x86_64, id: windows-x86_64, runner: windows-2025, spare: blacksmith-4vcpu-windows-2025 }
+          - { name: Windows aarch64, id: windows-aarch64, runner: windows-11-arm }
+    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && matrix.spare || matrix.runner }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist-${{ matrix.id }}
+          path: ${{ runner.temp }}/dist
+      - name: Find the archive
+        id: archive
+        env:
+          ID: ${{ matrix.id }}
+        run: |
+          extension=tar.gz
+          if [[ "$RUNNER_OS" == Windows ]]; then extension=zip; fi
+          name=$(cd "$RUNNER_TEMP/dist" && ls keynook-*-"$ID.$extension")
+          echo "path=$RUNNER_TEMP/dist/$name" >> "$GITHUB_OUTPUT"
       # What the end-to-end test drives: a throwaway GNOME Keyring, tmux for
       # the full-screen view (pywinpty on Windows), zsh, and on Linux a virtual
       # display for the clipboard. PowerShell comes with every image.
@@ -191,21 +258,12 @@ jobs:
         env:
           HOMEBREW_NO_AUTO_UPDATE: "1"
         run: brew install --quiet tmux
-      # From scratch, without any cache: what is published is built only from
-      # this commit.
-      - name: Build and package
-        id: package
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          archive=$(./scripts/package.sh "$RUNNER_TEMP/dist" "$TARGET")
-          echo "archive=$archive" >> "$GITHUB_OUTPUT"
       # The release test: the archive unpacked and used end to end on its own
       # system, against the real secret store, the clean-up after 0.x and
       # uninstall included.
       - name: Test the archive end to end
         env:
-          ARCHIVE: ${{ steps.package.outputs.archive }}
+          ARCHIVE: ${{ steps.archive.outputs.path }}
           KEYNOOK_E2E_REAL: "1"
         run: |
           if [[ "$RUNNER_OS" == Linux ]]; then
@@ -217,75 +275,31 @@ jobs:
       - if: runner.os != 'Windows'
         name: Test install.sh
         env:
-          ARCHIVE: ${{ steps.package.outputs.archive }}
+          ARCHIVE: ${{ steps.archive.outputs.path }}
         run: ./scripts/e2e-install-script.sh "$ARCHIVE"
-      # The packages, from the archive's binary, installed and updated in
-      # containers as each package manager does, then removed with keynook
-      # uninstall.
+      # The packages installed and updated in containers as each package
+      # manager does, then removed with keynook uninstall.
       - if: runner.os == 'Linux'
-        name: Build and test the Linux packages
+        name: Test the Linux packages
         env:
-          ARCHIVE: ${{ steps.package.outputs.archive }}
+          ARCHIVE: ${{ steps.archive.outputs.path }}
         run: |
           NFPM=$(./scripts/nfpm.sh "$RUNNER_TEMP/nfpm")
           export NFPM
-          ./scripts/linux-packages.sh "$ARCHIVE" "$(dirname "$ARCHIVE")" > "$RUNNER_TEMP/packages.txt"
           ./scripts/linux-packages.sh "$ARCHIVE" "$RUNNER_TEMP/newer" 99.0.0 > "$RUNNER_TEMP/newer.txt"
-          paste "$RUNNER_TEMP/packages.txt" "$RUNNER_TEMP/newer.txt" > "$RUNNER_TEMP/pairs.txt"
-          while read -r package newer; do
+          while read -r newer; do
+            package="${ARCHIVE%.tar.gz}.${newer##*-linux-"$(uname -m)".}"
             ./scripts/package-test.sh "$package" "$newer" < /dev/null
-          done < "$RUNNER_TEMP/pairs.txt"
+          done < "$RUNNER_TEMP/newer.txt"
       # The archive installed with Scoop and install.ps1, updated, and removed
       # with keynook uninstall.
       - if: runner.os == 'Windows'
         name: Test Scoop and install.ps1
         shell: pwsh
         env:
-          ARCHIVE: ${{ steps.package.outputs.archive }}
+          ARCHIVE: ${{ steps.archive.outputs.path }}
           KEYNOOK_E2E_REAL: "1"
         run: ./scripts/e2e-installers.ps1 -Archive $env:ARCHIVE
-      - name: Keep the archive and its checksum for publishing
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: dist-${{ matrix.id }}
-          path: ${{ runner.temp }}/dist/
-          if-no-files-found: error
-          retention-days: 7
-
-  older-macos:
-    # The archive that will be published, on the older macOS versions Keynook supports. Not legs of
-    # build: each would test an archive of its own, not the one built there on the newest macOS.
-    name: Test on ${{ matrix.name }}
-    needs: build
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: macOS 26, runner: macos-26, spare: blacksmith-6vcpu-macos-26 }
-          # The oldest one supported. Blacksmith has no Intel Mac.
-          - { name: macOS 15 Intel, runner: macos-15-intel }
-    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && matrix.spare || matrix.runner }}
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: dist-macos
-          path: ${{ runner.temp }}/dist
-      - name: Install tmux
-        env:
-          HOMEBREW_NO_AUTO_UPDATE: "1"
-        run: brew install --quiet tmux
-      - name: Test the archive end to end
-        env:
-          KEYNOOK_E2E_REAL: "1"
-        run: scripts/e2e-test.sh "$RUNNER_TEMP"/dist/keynook-*-macos.tar.gz
-      - name: Test install.sh
-        run: ./scripts/e2e-install-script.sh "$RUNNER_TEMP"/dist/keynook-*-macos.tar.gz
 
   waiting:
     # When GitHub has no runner free for one minute, this moves the rest of a dry run to Blacksmith
@@ -387,7 +401,7 @@ jobs:
     # job that runs no project code: only it can mint an identity token, so a
     # compromised dependency in build can't sign anything.
     name: Attest build provenance
-    needs: [verify, build, older-macos, sbom]
+    needs: [verify, build, test, sbom]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -430,7 +444,7 @@ jobs:
 
   publish:
     name: Publish the release
-    needs: [verify, build, older-macos, formula, attest]
+    needs: [verify, build, test, formula, attest]
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
