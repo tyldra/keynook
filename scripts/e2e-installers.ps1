@@ -96,7 +96,8 @@ try {
   $scoopRoot = Join-Path $env:USERPROFILE 'scoop'
   if (-not (Test-Path (Join-Path $scoopRoot 'shims\scoop.cmd'))) {
     $installer = Join-Path $env:RUNNER_TEMP 'install-scoop.ps1'
-    Invoke-RestMethod https://get.scoop.sh -OutFile $installer
+    # Scoop's site is sometimes too busy for a moment.
+    Invoke-RestMethod https://get.scoop.sh -OutFile $installer -MaximumRetryCount 5 -RetryIntervalSec 10
     & $installer -RunAsAdmin | Out-Null
   }
   $env:Path = "$(Join-Path $scoopRoot 'shims');$env:Path"
