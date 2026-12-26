@@ -16,7 +16,7 @@ permissions: {}
 
 jobs:
   move:
-    name: Move the run
+    name: Move waiting jobs to Blacksmith
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

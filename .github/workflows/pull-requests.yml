@@ -19,7 +19,7 @@
 # Until outside contributions cause a real problem, this is the only check. The
 # linked-issue, labeler and contributors jobs, and the issues trigger they
 # need, come back then; git history has them.
-name: pull-requests
+name: Pull request rules
 
 on:
   pull_request_target: # zizmor: ignore[dangerous-triggers] no checkout; reads API metadata and default-branch config only

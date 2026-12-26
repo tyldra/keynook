@@ -42,6 +42,7 @@
 # checks, builds and end-to-end tests for the version in the source, without
 # attesting, publishing or touching the tap, the bucket or the repositories.
 name: Release
+run-name: ${{ github.ref_type == 'tag' && format('Release {0}', github.ref_name) || format('Test release of {0}', github.ref_name) }}
 
 on:
   push:
@@ -299,7 +300,7 @@ jobs:
     # brew style and audit, as the tap's CI runs them, so the tap's pull
     # request passes. Beside build, on its own runner. They need Homebrew, not a
     # Mac: the tap checks formulas on Linux too.
-    name: Check the formula
+    name: Check the Homebrew formula
     # Blacksmith's Linux lacks Homebrew and installs it for minutes, so this waits for GitHub.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
