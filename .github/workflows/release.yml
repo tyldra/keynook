@@ -253,9 +253,10 @@ jobs:
 
   formula:
     # brew style and audit, as the tap's CI runs them, so the tap's pull
-    # request passes. Beside build, on its own runner.
+    # request passes. Beside build, on its own runner. They need Homebrew, not a
+    # Mac: the tap checks formulas on Linux too.
     name: Check the formula
-    runs-on: xcode-27
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
@@ -263,6 +264,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Set up Homebrew
+        uses: Homebrew/actions/setup-homebrew@b5774e604ae5b43db5b6eb59a831cb604f1ce660 # 2026.12.07.1
+        with:
+          token: ${{ github.token }}
       - name: Check the formula
         run: ./scripts/check.sh --all formula
 
