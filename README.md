@@ -55,15 +55,27 @@ shop  ~/code/shop
 
 ## Install
 
-Keynook runs on macOS 15 or later (Apple silicon and Intel), on Linux (x86_64 and aarch64) and on Windows (x86_64 and Arm).
+### macOS
 
-**macOS and Linux:**
+For macOS 15 or later, on Apple silicon and Intel.
 
 ```sh
 curl -fsSL https://github.com/tyldra/keynook/releases/latest/download/install.sh | sh
 ```
 
-**Windows**, in PowerShell or the command prompt:
+It checks the download against its checksum and installs for you alone in `~/.local/bin`, without `sudo`. Set `KEYNOOK_INSTALL_DIR` for another folder.
+
+Or with Homebrew:
+
+```sh
+brew install tyldra/tools/keynook
+```
+
+The script's copy updates itself. Homebrew updates its own.
+
+### Windows
+
+For x86_64 and Arm. In PowerShell or the command prompt:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/tyldra/keynook/releases/latest/download/install.ps1 | iex"
@@ -75,45 +87,46 @@ Or with curl, in the command prompt:
 curl -fsSLo "%TEMP%\keynook-install.ps1" https://github.com/tyldra/keynook/releases/latest/download/install.ps1 && powershell -ExecutionPolicy Bypass -File "%TEMP%\keynook-install.ps1"
 ```
 
-Each checks the download against its checksum and installs for you alone, without `sudo` or an administrator: in `~/.local/bin`, or in `%LOCALAPPDATA%\Programs\keynook`, which the Windows script adds to your `Path`. Set `KEYNOOK_INSTALL_DIR` for another folder, and `KEYNOOK_NO_MODIFY_PATH` to leave `Path` alone.
+Both check the download against its checksum and install for you alone, without an administrator, in `%LOCALAPPDATA%\Programs\keynook`, which they add to your `Path`. Set `KEYNOOK_INSTALL_DIR` for another folder, and `KEYNOOK_NO_MODIFY_PATH` to leave `Path` alone.
 
-Then `keynook doctor` checks that Keynook can reach your secret store.
-
-<details>
-<summary>Homebrew, Scoop, APT, DNF, APK, pacman and downloads</summary>
-
-**Homebrew** (macOS and Linux):
-
-```sh
-brew install tyldra/tools/keynook
-```
-
-**Scoop** (Windows):
+Or with Scoop:
 
 ```powershell
 scoop bucket add tyldra https://github.com/tyldra/scoop-bucket
 scoop install keynook
 ```
 
-The Linux packages come from Tyldra's signed repositories, so your system's updates keep Keynook current.
+The script's copy updates itself. Scoop updates its own.
 
-**Debian and Ubuntu:**
+### Linux
+
+For any distribution, on x86_64 and aarch64. Keynook needs a Secret Service, which GNOME and KDE desktops run: GNOME Keyring or KWallet. On a system without one, install `gnome-keyring`.
+
+```sh
+curl -fsSL https://github.com/tyldra/keynook/releases/latest/download/install.sh | sh
+```
+
+It installs as on macOS and updates itself. Homebrew works here too, with the command under macOS. Or use Tyldra's signed package repositories, and your system's updates keep Keynook current:
+
+**Debian and Ubuntu**
 
 ```sh
 sudo install -d -m 0755 /etc/apt/keyrings
-curl -fsSL https://tyldra.github.io/packages/tyldra.asc | sudo tee /etc/apt/keyrings/tyldra.asc >/dev/null
-curl -fsSL https://tyldra.github.io/packages/tyldra.sources | sudo tee /etc/apt/sources.list.d/tyldra.sources >/dev/null
+curl -fsSL https://tyldra.github.io/packages/tyldra.asc |
+  sudo tee /etc/apt/keyrings/tyldra.asc >/dev/null
+curl -fsSL https://tyldra.github.io/packages/tyldra.sources |
+  sudo tee /etc/apt/sources.list.d/tyldra.sources >/dev/null
 sudo apt update && sudo apt install keynook
 ```
 
-**Fedora:**
+**Fedora**
 
 ```sh
 sudo curl -fsSLo /etc/yum.repos.d/tyldra.repo https://tyldra.github.io/packages/tyldra.repo
 sudo dnf install keynook
 ```
 
-**Alpine:**
+**Alpine**
 
 ```sh
 sudo wget -qO /etc/apk/keys/tyldra.rsa.pub https://tyldra.github.io/packages/tyldra.rsa.pub
@@ -121,7 +134,7 @@ echo https://tyldra.github.io/packages/apk | sudo tee -a /etc/apk/repositories
 sudo apk add --update-cache keynook
 ```
 
-**Arch** (paru and yay read the same repository):
+**Arch** (paru and yay read the same repository)
 
 ```sh
 curl -fsSL https://tyldra.github.io/packages/tyldra.asc | sudo pacman-key --add -
@@ -130,9 +143,18 @@ curl -fsSL https://tyldra.github.io/packages/tyldra.conf | sudo tee -a /etc/pacm
 sudo pacman -Syu keynook
 ```
 
-On Linux, Keynook needs a Secret Service, which GNOME and KDE desktops run: GNOME Keyring or KWallet. On a system without one, install `gnome-keyring`; `keynook doctor` says when it can't reach one.
+### Check that it works
 
-**By hand:** each [release](https://github.com/tyldra/keynook/releases/latest) has an archive with the program for each system: one for every Mac, a static binary for any Linux distribution (x86_64 or aarch64), and one for Windows (x86_64 or Arm). Put `keynook` in a folder on your `PATH`.
+```sh
+keynook doctor
+```
+
+It says whether Keynook can reach your secret store.
+
+<details>
+<summary>Install by hand, or check a download</summary>
+
+Each [release](https://github.com/tyldra/keynook/releases/latest) has an archive with the program for each system: one for every Mac, a static binary for any Linux distribution (x86_64 or aarch64), and one for Windows (x86_64 or Arm). Put `keynook` in a folder on your `PATH`.
 
 Each release is built by GitHub Actions from its tag, with a SHA-256 checksum and a build provenance attestation for every file; [Verifying releases](SECURITY.md#verifying-releases) shows how to check them. The install scripts, the Homebrew formula and the Scoop manifest pin the checksums, and the Linux repositories are signed. Homebrew and the Linux packages install shell completions for zsh, bash and fish.
 
