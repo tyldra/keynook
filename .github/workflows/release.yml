@@ -288,17 +288,7 @@ jobs:
         run: |
           NFPM=$(./scripts/nfpm.sh "$RUNNER_TEMP/nfpm")
           export NFPM
-          ./scripts/linux-packages.sh "$ARCHIVE" "$RUNNER_TEMP/newer" 99.0.0 > "$RUNNER_TEMP/newer.txt"
-          # At the same time, each line saying which package it is about.
-          tests=()
-          while read -r newer; do
-            extension=${newer##*-linux-"$(uname -m)".}
-            (./scripts/package-test.sh "${ARCHIVE%.tar.gz}.$extension" "$newer" < /dev/null 2>&1 | sed "s/^/$extension: /") &
-            tests+=($!)
-          done < "$RUNNER_TEMP/newer.txt"
-          failed=0
-          for test in "${tests[@]}"; do wait "$test" || failed=1; done
-          exit "$failed"
+          ./scripts/test-packages.sh "$ARCHIVE"
       # The archive installed with Scoop and install.ps1, updated, and removed
       # with keynook uninstall.
       - if: runner.os == 'Windows'

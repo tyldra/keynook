@@ -42,8 +42,9 @@ either only there.
 Release scripts, only when the user asks (each documents its usage at the top):
 `package.sh` builds this system's archive and `e2e-test.sh <archive>` runs every
 command against the real store under a throwaway prefix; `e2e-install-script.sh`
-tests install.sh in a temporary home; `linux-packages.sh` and `package-test.sh`
-need nfpm and Docker and run on Linux (`.github/workflows/ci.yml` shows the
+tests install.sh in a temporary home; `linux-packages.sh`, `package-test.sh` and
+`test-packages.sh`, which runs it for every package at once, need nfpm and
+Docker and run on Linux (`.github/workflows/ci.yml` shows the
 sequence); `formula.sh`, `scoop-manifest.sh` and `install-scripts.sh` print
 what a release publishes; `credits.sh <version>` checks that a version's
 changelog credits everyone who did real work. Signing and the `feed` approval:
