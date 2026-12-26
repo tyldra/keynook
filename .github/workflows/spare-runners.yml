@@ -1,4 +1,4 @@
-# Moves a run whose Mac or Windows jobs wait too long for one of GitHub's runners: it cancels the
+# Moves a run whose jobs wait too long for one of GitHub's runners: it cancels the
 # run and starts what had not finished again. That second attempt takes those jobs to Blacksmith; one
 # started by a person stays on GitHub. The "waiting" job in ci.yml starts this, only for the
 # maintainer's own runs. It checks out no code.
@@ -30,10 +30,11 @@ jobs:
         run: |
           [[ $RUN =~ ^[0-9]+$ ]]
           run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN"
-          # Only the maintainer's own run, and only once. A run that has ended stays so: a newer push
+          # Only the maintainer's own run, only once, and never a tagged release. A run that has ended stays so: a newer push
           # may have cancelled it, and starting it again would stop the newer run.
           movable=$(gh api "$run" --jq '.actor.login == env.OWNER and .status != "completed"
-            and .run_attempt == 1 and .head_repository.full_name == env.GITHUB_REPOSITORY')
+            and .run_attempt == 1 and .head_repository.full_name == env.GITHUB_REPOSITORY
+            and (.head_branch | test("^v[0-9]") | not)')
           if [ "$movable" != true ]; then echo "Not a run to move."; exit 0; fi
           gh api -X POST "$run/cancel"
           for _ in $(seq 60); do
