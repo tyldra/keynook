@@ -1,6 +1,7 @@
 # Moves a run whose jobs wait too long for one of GitHub's runners: it cancels the
 # run and starts what had not finished again. That second attempt takes those jobs to Blacksmith; one
-# started by a person stays on GitHub. The "waiting" job in ci.yml starts this, only for the
+# started by a person stays on GitHub. When Blacksmith does not take them, a third attempt brings them
+# back to GitHub. The "waiting" job in ci.yml starts this, only for the
 # maintainer's own runs. It checks out no code.
 name: Spare runners
 
@@ -18,11 +19,12 @@ jobs:
   move:
     name: Move waiting jobs to Blacksmith
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # Watches the moved run to its end.
+    timeout-minutes: 90
     permissions:
       actions: write # cancel and start again
     steps:
-      - name: Cancel, then start the unfinished jobs again
+      - name: Start the unfinished jobs again, and bring back what is refused
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run }}
@@ -41,5 +43,38 @@ jobs:
             status=$(gh api "$run" --jq .status)
             [ "$status" != completed ] || break
             sleep 5
+          done
+          gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
+
+          # Back to GitHub when Blacksmith does not take a job: out of free minutes it fails each one
+          # before its first step, and without a machine they stay queued. The third attempt runs on
+          # GitHub and is the last. A job that did run and failed stays red.
+          stuck=0
+          while sleep 15; do
+            state=$(gh api "$run" --jq '"\(.run_attempt) \(.status) \(.conclusion)"') || continue
+            read -r attempt status conclusion <<<"$state"
+            [ "$attempt" != 1 ] || continue
+            [ "$attempt" = 2 ] || exit 0
+            jobs=$(gh api "$run/attempts/2/jobs?per_page=100" \
+              --jq '[.jobs[] | select(any(.labels[]; startswith("blacksmith-")))]') || continue
+            if [ "$status" = completed ]; then
+              refused=$(jq '[.[] | select(.conclusion == "failure" and all(.steps[];
+                .conclusion != "success" or (.name | test("^(Set up|Complete) (job|runner)$"))))] | length' <<<"$jobs")
+              # Cancelled means that a newer push took over.
+              if [ "$refused" = 0 ] || [ "$conclusion" = cancelled ]; then exit 0; fi
+              echo "Blacksmith refused $refused jobs: back to GitHub."
+              break
+            fi
+            if [ "$(jq '[.[] | select(.status == "queued")] | length' <<<"$jobs")" = 0 ]; then stuck=0; continue; fi
+            stuck=$((stuck + 1))
+            [ "$stuck" -ge 12 ] || continue
+            echo "Blacksmith had no machine for three minutes: back to GitHub."
+            gh api -X POST "$run/cancel"
+            for _ in $(seq 60); do
+              status=$(gh api "$run" --jq .status)
+              [ "$status" != completed ] || break
+              sleep 5
+            done
+            break
           done
           gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
