@@ -96,7 +96,7 @@ jobs:
     name: Shell and workflows
     needs: changes
     if: needs.changes.outputs.shell == 'true' || needs.changes.outputs.workflows == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,7 +115,7 @@ jobs:
     name: Format, lint, build and test
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -263,7 +263,7 @@ jobs:
     name: Homebrew formula
     needs: changes
     if: needs.changes.outputs.formula == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -300,7 +300,7 @@ jobs:
           key: ${{ runner.os }}-rubygems-${{ steps.brew.outputs.gems-hash }}
 
   waiting:
-    # GitHub sometimes has no free Mac for many minutes. After one minute this moves the run's
+    # GitHub sometimes has no free runner, most often no Mac, for many minutes. After one minute this moves the run's
     # unfinished jobs to Blacksmith (spare-runners.yml), whose free minutes are few: only for runs
     # the maintainer started, of commits that are the maintainer's alone. Others wait for GitHub.
     name: Watch for waiting jobs
@@ -311,15 +311,13 @@ jobs:
       && github.event.pull_request.user.login == 'yogeshprasad098'
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.commits <= 250))
-      && (needs.changes.outputs.code == 'true' || needs.changes.outputs.macos == 'true'
-      || needs.changes.outputs.windows == 'true' || needs.changes.outputs.installers == 'true')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       actions: write # start spare-runners.yml
       pull-requests: read # who wrote the commits
     steps:
-      - name: Wait until every Mac and Windows job has a runner
+      - name: Wait until every job has a runner
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ github.run_id }}
@@ -343,7 +341,7 @@ jobs:
           for _ in $(seq 7); do
             sleep 10
             waiting=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" \
-              --jq '[.jobs[] | select(.status == "queued" and any(.labels[]; test("^(macos|xcode|windows)")))] | length')
+              --jq '[.jobs[] | select(.status == "queued" and any(.labels[]; test("^(macos|xcode|windows|ubuntu)")))] | length')
             [ "$waiting" -gt 0 ] || exit 0
           done
           gh workflow run spare-runners.yml --repo "$GITHUB_REPOSITORY" --ref "$BRANCH" -f run="$RUN"

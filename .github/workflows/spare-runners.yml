@@ -1,4 +1,4 @@
-# Moves a run whose Mac or Windows jobs wait too long for one of GitHub's runners: it cancels the
+# Moves a run whose jobs wait too long for one of GitHub's runners: it cancels the
 # run and starts what had not finished again. That second attempt takes those jobs to Blacksmith; one
 # started by a person stays on GitHub. The "waiting" job in ci.yml starts this, only for the
 # maintainer's own runs. It checks out no code.
