@@ -326,7 +326,7 @@ Yes. Linux uses the Secret Service (GNOME Keyring or KWallet), and Windows uses 
 
 ## Update and uninstall
 
-`keynook update` installs the newest version the way this copy was installed. A copy from an install script also updates itself unless you run `keynook update --auto off`; one from a package manager updates with your other packages.
+`keynook update` installs the newest version the way this copy was installed. A copy from an install script also updates itself unless you run `keynook update --auto off`; one from a package manager updates with your other packages. When a newer version is out, the full-screen view offers it in a panel: `u` updates Keynook and opens it again, `l` waits a day and `s` skips that version. **Update automatically** on its Settings page is the same switch as `--auto`.
 
 To remove Keynook and everything it added, your keys included, run `keynook uninstall` rather than your package manager's uninstall: it removes the program with the package manager that installed it. Before it deletes anything, it saves an encrypted backup of every key to your Downloads folder, named `Keynook KEYS (DO NOT TOUCH BACKUP) <date>.age`, after you choose its passphrase; `--no-backup` skips that. Your package manager's own uninstall removes only the program and leaves your keys in the store.
 

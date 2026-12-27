@@ -106,7 +106,7 @@ pub fn check_now() -> Result<(), KeynookError> {
         None
     };
     store.save(&state)?;
-    if !newer || !state.automatic {
+    if !newer || !state.automatic || state.skipped.as_ref() == Some(&release.version) {
         return Ok(());
     }
     let Some(sha256) = signed_sha256(&context, &release.version) else {
@@ -258,10 +258,16 @@ pub fn due_messages(placement: Option<Placement>) -> Vec<Item> {
     due
 }
 
-/// What the full-screen view shows at start: a newer version first, else a remote message.
+/// What the full-screen view shows at start: that Keynook updated itself, else a remote message.
+/// It offers a newer version in a panel of its own.
 pub fn announcement() -> Option<String> {
-    if let Some(notice) = notice() {
-        return Some(notice);
+    if is_disabled() {
+        return None;
+    }
+    let context = Context::current();
+    if let Some(updated) = updated_itself(&UpdateStore::new(&context.environment.config_directory))
+    {
+        return Some(updated);
     }
     let item = due_messages(None).into_iter().next()?;
     Some(if item.commands.as_ref().is_some_and(|c| !c.is_empty()) {
@@ -269,6 +275,18 @@ pub fn announcement() -> Option<String> {
     } else {
         format!("{}. {}", item.title, item.body)
     })
+}
+
+/// The line that says Keynook updated itself, once.
+fn updated_itself(store: &UpdateStore) -> Option<String> {
+    let mut state = store.load();
+    let from = state
+        .updated_from
+        .clone()
+        .filter(|from| is_newer(VERSION, from))?;
+    state.updated_from = None;
+    let _ = store.save(&state);
+    Some(format!("Keynook updated itself from {from} to {VERSION}."))
 }
 
 /// The line that says Keynook updated itself, once, or that a newer version is out, once a day at
@@ -279,14 +297,10 @@ pub fn notice() -> Option<String> {
     }
     let context = Context::current();
     let store = UpdateStore::new(&context.environment.config_directory);
-    let mut state = store.load();
-    if let Some(from) = state.updated_from.clone()
-        && is_newer(VERSION, &from)
-    {
-        state.updated_from = None;
-        let _ = store.save(&state);
-        return Some(format!("Keynook updated itself from {from} to {VERSION}."));
+    if let Some(updated) = updated_itself(&store) {
+        return Some(updated);
     }
+    let mut state = store.load();
     let now = OffsetDateTime::now_utc();
     if state
         .told
@@ -294,7 +308,8 @@ pub fn notice() -> Option<String> {
     {
         return None;
     }
-    let latest = announced(&context, &state)?;
+    let latest =
+        announced(&context, &state).filter(|version| state.skipped.as_ref() != Some(version))?;
     state.told = Some(now);
     let _ = store.save(&state);
     Some(format!(
@@ -365,6 +380,14 @@ pub fn install_release(release: &Release, context: &Context) -> Result<Done, Key
         )),
     }
     Ok(done)
+}
+
+/// The program to open again after an update; none while the update waits for this one to end.
+pub fn updated_program(context: &Context) -> Option<std::path::PathBuf> {
+    match installation(context) {
+        Installation::Script(binary) | Installation::Manual(binary) => Some(binary),
+        installation => installers::program(&installation),
+    }
 }
 
 /// Has the new program remove what older versions left, now rather than at its first

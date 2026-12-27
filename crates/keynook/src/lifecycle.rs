@@ -7,7 +7,7 @@ use std::path::Path;
 use keynook_core::legacy;
 use keynook_core::platform::command::SystemCommandRunner;
 use keynook_core::skills::{Installer, Outcome as SkillOutcome, State as SkillState};
-use keynook_core::updates::{Installation, UpdateStore, is_newer};
+use keynook_core::updates::{Installation, Release, UpdateStore, is_newer};
 use keynook_core::upgrade::Upgrade;
 use keynook_core::{KeyName, KeynookError, scan};
 use time::OffsetDateTime;
@@ -268,20 +268,7 @@ impl Update {
         let store = UpdateStore::new(&context.environment.config_directory);
         let mut state = store.load();
         if let Some(auto) = &self.auto {
-            state.automatic = auto == "on";
-            state.automatic_chosen = true;
-            store.save(&state)?;
-            if !state.automatic {
-                terminal::say(
-                    "Automatic updates off. Keynook still tells you when a new version is out.",
-                );
-            } else if let Some(reason) = updates::installation(&context).no_automatic_updates() {
-                terminal::say(&format!(
-                    "Automatic updates on, but not for this copy. {reason}"
-                ));
-            } else {
-                terminal::say("Automatic updates on: Keynook installs new versions by itself.");
-            }
+            terminal::say(&set_automatic_updates(&context, auto == "on")?);
             return Ok(());
         }
         let release = updates::latest()?;
@@ -305,22 +292,31 @@ impl Update {
     }
 }
 
-/// Asks GitHub for the newest version now, as keynook update --check does, and says what
-/// it found; the full-screen view's settings use it.
-pub fn check_for_update(context: &Context) -> Result<String, KeynookError> {
+/// Turns automatic updates on or off, and says what that means for this copy.
+pub fn set_automatic_updates(context: &Context, on: bool) -> Result<String, KeynookError> {
+    let store = UpdateStore::new(&context.environment.config_directory);
+    let mut state = store.load();
+    state.automatic = on;
+    state.automatic_chosen = true;
+    store.save(&state)?;
+    Ok(if !on {
+        "Automatic updates off. Keynook still tells you when a new version is out.".into()
+    } else if let Some(reason) = updates::installation(context).no_automatic_updates() {
+        format!("Automatic updates on, but not for this copy. {reason}")
+    } else {
+        "Automatic updates on: Keynook installs new versions by itself.".into()
+    })
+}
+
+/// Asks GitHub for the newest version now, as keynook update --check does; none when this is
+/// it. The full-screen view's settings use it.
+pub fn check_for_update(context: &Context) -> Result<Option<Release>, KeynookError> {
     let store = UpdateStore::new(&context.environment.config_directory);
     let mut state = store.load();
     let release = updates::latest()?;
     state.record(&release, OffsetDateTime::now_utc());
     let _ = store.save(&state);
-    if !is_newer(&release.version, VERSION) {
-        return Ok(format!("Keynook {VERSION} is the newest version"));
-    }
-    Ok(format!(
-        "Keynook {} is out; you have {VERSION}. {}",
-        release.version,
-        updates::installation(context).how_to_update()
-    ))
+    Ok(is_newer(&release.version, VERSION).then_some(release))
 }
 
 /// Show news from the Keynook maintainers, such as steps after a change.

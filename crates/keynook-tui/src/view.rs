@@ -625,6 +625,24 @@ fn note(text: impl Into<String>, indent: usize) -> Line {
     ]
 }
 
+/// How wide a panel's sentences run: they fit the narrowest one.
+const WRAP: usize = 52;
+
+/// `text` in lines of at most `width` characters, broken between words.
+fn wrapped(text: &str, width: usize) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    for word in text.split_whitespace() {
+        match lines.last_mut() {
+            Some(line) if line.chars().count() + 1 + word.chars().count() <= width => {
+                line.push(' ');
+                line.push_str(word);
+            }
+            _ => lines.push(word.to_owned()),
+        }
+    }
+    lines
+}
+
 fn typing(text: &str, tone: Tone) -> Line {
     vec![span(text, tone), span("▏", Tone::Accent)]
 }
@@ -1062,6 +1080,34 @@ fn panel(screen: &Screen) -> Option<Panel> {
             back: keep,
             danger: true,
         },
+        Mode::Update(offer) => {
+            let mut body: Vec<Line> = offer
+                .about
+                .iter()
+                .flat_map(|about| wrapped(about, WRAP))
+                .map(|line| vec![span("   ", Tone::Plain), span(line, Tone::Plain)])
+                .collect();
+            if let Some(text) = &offer.note {
+                if !body.is_empty() {
+                    body.push(Vec::new());
+                }
+                body.extend(wrapped(text, WRAP).into_iter().map(|line| note(line, 0)));
+            }
+            let mut go = Vec::new();
+            if offer.can_update {
+                go.push(("u", "update".to_owned()));
+            }
+            go.push(("n", "what's new".to_owned()));
+            go.push(("s", "skip it".to_owned()));
+            Panel {
+                title: format!("Keynook {} is out", offer.version),
+                context: dim(format!("you have {}", offer.current)),
+                body,
+                go,
+                back: vec![("l", "later")],
+                danger: false,
+            }
+        }
         Mode::Help => Panel {
             title: "Keys".into(),
             context: Vec::new(),

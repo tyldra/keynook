@@ -27,6 +27,11 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- **The full-screen view updates Keynook with one key.** When a newer version is out, a panel says so and what it brings: `u` updates Keynook the way it was installed and opens it again, `l` asks again in a day, `s` skips that version and `n` opens its notes. The view also looks for new versions while it stays open. ([#169](https://github.com/tyldra/keynook/pull/169))
+- **Update automatically, in the view's settings.** It is on unless you turn it off, the same switch as `keynook update --auto`. A copy that your package manager updates says so there instead. ([#169](https://github.com/tyldra/keynook/pull/169))
+
 ## [2.0.2] - 2026-12-27
 
 **A maintenance release: the libraries Keynook is built from are up to date.**
