@@ -27,6 +27,18 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [2.0.2] - 2026-12-27
+
+**A maintenance release: the libraries Keynook is built from are up to date.**
+
+### Action needed
+
+None. This release needs no changes from you.
+
+### Changed
+
+- **Keynook is built with newer versions of its libraries**, among them the one that gets random numbers from your system when Keynook encrypts. Nothing works differently. ([#154](https://github.com/tyldra/keynook/pull/154), [#164](https://github.com/tyldra/keynook/pull/164))
+
 ## [2.0.1] - 2026-12-17
 
 **The agent skill keeps coding agents away from commands that show part of a key, and Keynook describes itself the same way everywhere.**
@@ -404,7 +416,8 @@ None. This release needs no changes from you.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v2.0.1...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v2.0.2...HEAD
+[2.0.2]: https://github.com/tyldra/keynook/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/tyldra/keynook/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/tyldra/keynook/compare/v1.2.0...v2.0.0
 [1.2.0]: https://github.com/tyldra/keynook/compare/v1.1.1...v1.2.0
