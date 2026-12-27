@@ -165,9 +165,9 @@ jobs:
               crates/keynook-tui/* | crates/keynook/src/ui.rs) echo 'area: full-screen view' ;;
               crates/*/src/project*.rs | crates/*/src/profiles.rs) echo 'area: projects' ;;
               crates/*/src/shells.rs) echo 'area: shell' ;;
-              crates/*/src/installers.rs | crates/*/src/lifecycle.rs | crates/*/src/updates.rs) echo 'area: install' ;;
-              crates/*/src/upgrade.rs | crates/*/src/skill* | crates/*/tests/update.rs) echo 'area: install' ;;
-              packaging/*) echo 'area: install' ;;
+              crates/*/src/installers.rs | crates/*/src/lifecycle.rs | crates/*/src/updates.rs) echo 'area: install and update' ;;
+              crates/*/src/upgrade.rs | crates/*/src/skill* | crates/*/tests/update.rs) echo 'area: install and update' ;;
+              packaging/*) echo 'area: install and update' ;;
               crates/*/src/store.rs | crates/*/src/secret.rs | crates/*/src/share*.rs) echo 'area: key storage' ;;
               crates/*/src/backup.rs | crates/*/src/hardening.rs | crates/*/src/private_files.rs) echo 'area: key storage' ;;
               crates/*/src/platform/* | crates/*/tests/store.rs) echo 'area: key storage' ;;
@@ -205,7 +205,7 @@ jobs:
               *"(store)"* | *"(keys)"* | *"(share)"*) add+=('area: key storage') ;;
               *"(projects)"* | *"(profiles)"*) add+=('area: projects') ;;
               *"(shell)"*) add+=('area: shell') ;;
-              *"(install)"* | *"(uninstall)"* | *"(update)"*) add+=('area: install') ;;
+              *"(install)"* | *"(uninstall)"* | *"(update)"*) add+=('area: install and update') ;;
               *)
                 # The two areas with the most changed files. Those about the project itself count
                 # when no part of the app changed, or when the title is ci, chore or build.
@@ -252,7 +252,7 @@ jobs:
             'Storing, sharing or approving keys') area='area: key storage' ;;
             'Projects and profiles') area='area: projects' ;;
             'Shell startup') area='area: shell' ;;
-            'Installing, updating or uninstalling') area='area: install' ;;
+            'Installing, updating or uninstalling') area='area: install and update' ;;
             *) echo "No area chosen."; exit 0 ;;
           esac
           echo "Adding: $area"
