@@ -51,8 +51,7 @@ pub fn run(host: &dyn Host) -> std::io::Result<()> {
             if screen.shake > 0 {
                 screen.shake -= 1;
             } else {
-                // Pick up changes made elsewhere, such as in another terminal.
-                screen.reload(host);
+                screen.idle(host);
             }
             continue;
         }

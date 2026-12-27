@@ -34,8 +34,39 @@ pub trait Host {
     }
     /// A project started or stopped loading its keys in shells: the shell block follows.
     fn shells_changed(&self) {}
-    /// Looks for a newer version now, and says what it found.
-    fn check_updates(&self) -> Result<String, KeynookError> {
+    /// A newer version to offer in the middle of the view now, if any.
+    fn offer(&self) -> Option<Offer> {
+        None
+    }
+    /// Updates Keynook once the view has closed, then opens it again.
+    fn update(&self) -> Result<(), KeynookError> {
+        Err(KeynookError::new("Run keynook update in a terminal."))
+    }
+    /// Keeps `version` quiet for a day, or with `skip`, for good.
+    fn put_off(&self, version: &str, skip: bool) -> Result<(), KeynookError> {
+        let _ = (version, skip);
+        Ok(())
+    }
+    /// Opens the page that says everything new in `version`.
+    fn whats_new(&self, version: &str) -> Result<(), KeynookError> {
+        Err(KeynookError::new(format!(
+            "See github.com/tyldra/keynook/releases/tag/v{version}"
+        )))
+    }
+    /// Whether new versions install by themselves.
+    fn automatic_updates(&self) -> Automatic {
+        Automatic::Unavailable {
+            value: "not here".into(),
+            reason: "Run keynook update in a terminal.".into(),
+        }
+    }
+    /// Turns that on or off, and says what it means for this copy.
+    fn set_automatic_updates(&self, on: bool) -> Result<String, KeynookError> {
+        let _ = on;
+        Err(KeynookError::new("Run keynook update in a terminal."))
+    }
+    /// Looks for a newer version now: one to offer, or what to say when there is none.
+    fn check_updates(&self) -> Result<Found, KeynookError> {
         Err(KeynookError::new("Run keynook update in a terminal."))
     }
     /// Uninstalls Keynook once the view has closed, after an encrypted backup: its
@@ -48,6 +79,35 @@ pub trait Host {
         let _ = passphrase;
         Err(KeynookError::new("Run keynook backup in a terminal."))
     }
+}
+
+/// A newer version, as the view offers it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    pub version: String,
+    pub current: String,
+    /// What it brings, in a sentence.
+    pub about: Option<String>,
+    /// What to know before updating, such as who installs it.
+    pub note: Option<String>,
+    /// Whether Keynook can update this copy; otherwise `note` says how.
+    pub can_update: bool,
+}
+
+/// What a check for a newer version found.
+pub enum Found {
+    Nothing(String),
+    Newer(Offer),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Automatic {
+    Switch(bool),
+    /// This copy doesn't: what its row in the settings shows, and why.
+    Unavailable {
+        value: String,
+        reason: String,
+    },
 }
 
 /// The shortest passphrase a backup takes, as `keynook backup` asks.
@@ -218,6 +278,8 @@ pub enum Mode {
         name: KeyName,
         share: bool,
     },
+    /// A newer version is out.
+    Update(Offer),
     /// Every key and what it does.
     Help,
     /// The first time the view opens: what Keynook does and the first steps.
@@ -259,11 +321,14 @@ pub struct Screen {
     pub revealed_profiles: HashMap<(ProjectId, EnvName, KeyName), SecretValue>,
     /// Whether shells inside the project load its keys.
     pub shell: bool,
+    /// Whether new versions install by themselves.
+    pub automatic: Automatic,
     pub page: Page,
 }
 
-/// Masking, the clipboard, shells in this project, updates, a backup, uninstall.
-pub const SETTINGS_ROWS: usize = 6;
+/// Masking, the clipboard, shells in this project, automatic updates, a check for one, a backup,
+/// uninstall.
+pub const SETTINGS_ROWS: usize = 7;
 /// The welcome's choices: add a key, set up coding agents, go to the keys.
 pub const WELCOME_ROWS: usize = 3;
 
@@ -289,6 +354,7 @@ impl Screen {
             environments: Vec::new(),
             revealed_profiles: HashMap::new(),
             shell: false,
+            automatic: host.automatic_updates(),
             page: Page::Keys,
         };
         screen.reload(host);
@@ -299,10 +365,27 @@ impl Screen {
                 screen.fail(error);
             }
         }
-        if screen.message.is_none() {
+        screen.offer_update(host);
+        if screen.message.is_none() && !matches!(screen.mode, Mode::Update(_)) {
             screen.message = host.announcement().map(|text| (text, false));
         }
         screen
+    }
+
+    /// Nobody pressed a key for a while: picks up changes made elsewhere, such as in another
+    /// terminal, and offers a version that came out meanwhile.
+    pub fn idle(&mut self, host: &dyn Host) {
+        self.reload(host);
+        self.offer_update(host);
+    }
+
+    /// Offers a newer version, unless a panel is open or someone is searching.
+    fn offer_update(&mut self, host: &dyn Host) {
+        if self.mode == Mode::Browse
+            && let Some(offer) = host.offer()
+        {
+            self.mode = Mode::Update(offer);
+        }
     }
 
     /// Reads the keys, the project and the hints again, keeping the selection on the same key.
@@ -310,6 +393,7 @@ impl Screen {
         let keynook = host.keynook();
         let current = self.selected_row().cloned();
         self.settings = keynook.settings();
+        self.automatic = host.automatic_updates();
         let keys = match keynook.keys() {
             Ok(keys) => keys,
             Err(error) => {
@@ -578,6 +662,7 @@ impl Screen {
                     self.reload(host);
                 }
             }
+            Mode::Update(offer) => self.update_key(key, &offer, host),
             Mode::Help => match key.code {
                 KeyCode::Char('q') => self.quit = true,
                 KeyCode::Esc | KeyCode::Char('?') | KeyCode::Enter => self.mode = Mode::Browse,
@@ -618,6 +703,49 @@ impl Screen {
                 self.shake = SHAKE_FRAMES;
                 false
             }
+        }
+    }
+
+    fn update_key(&mut self, key: KeyEvent, offer: &Offer, host: &dyn Host) {
+        let done = match key.code {
+            KeyCode::Char('u' | 'U') if offer.can_update => {
+                host.update().map(|()| self.quit = true)
+            }
+            KeyCode::Char('l' | 'L') | KeyCode::Esc => host.put_off(&offer.version, false),
+            KeyCode::Char('s' | 'S') => host.put_off(&offer.version, true).map(|()| {
+                self.say(format!(
+                    "Skipping {}; the next version is offered",
+                    offer.version
+                ));
+            }),
+            KeyCode::Char('n' | 'N') => {
+                // The panel stays: this is for deciding.
+                if let Err(error) = host.whats_new(&offer.version) {
+                    self.fail(error);
+                }
+                return;
+            }
+            _ => {
+                self.shake = SHAKE_FRAMES;
+                return;
+            }
+        };
+        self.mode = Mode::Browse;
+        if let Err(error) = done {
+            self.fail(error);
+        }
+    }
+
+    fn toggle_automatic(&mut self, host: &dyn Host) {
+        match self.automatic.clone() {
+            Automatic::Switch(on) => match host.set_automatic_updates(!on) {
+                Ok(text) => {
+                    self.automatic = host.automatic_updates();
+                    self.say(text);
+                }
+                Err(error) => self.fail(error),
+            },
+            Automatic::Unavailable { reason, .. } => self.say(reason),
         }
     }
 
@@ -1362,14 +1490,16 @@ impl Screen {
                             cycle(&CLIPBOARD_CHOICES, settings.clipboard_seconds, false)
                     }
                     2 => return self.toggle_shell(host),
-                    3 => {
+                    3 => return self.toggle_automatic(host),
+                    4 => {
                         match host.check_updates() {
-                            Ok(text) => self.say(text),
+                            Ok(Found::Nothing(text)) => self.say(text),
+                            Ok(Found::Newer(offer)) => self.mode = Mode::Update(offer),
                             Err(error) => self.fail(error),
                         }
                         return;
                     }
-                    4 => {
+                    5 => {
                         self.mode = Mode::Prompt {
                             prompt: Prompt::Backup { first: None },
                             text: String::new(),
@@ -1418,6 +1548,10 @@ impl Screen {
             Some(_) => on(self.shell),
             None => "open in a project".to_owned(),
         };
+        let automatic = match &self.automatic {
+            Automatic::Switch(is_on) => on(*is_on),
+            Automatic::Unavailable { value, .. } => value.clone(),
+        };
         [
             ("Hide values in command output", on(self.settings.mask)),
             (
@@ -1425,6 +1559,7 @@ impl Screen {
                 format!("{} seconds", self.settings.clipboard_seconds),
             ),
             ("Shells in this project load its keys", shell),
+            ("Update automatically", automatic),
             (
                 "Check for a newer version",
                 format!("you have {}", env!("CARGO_PKG_VERSION")),

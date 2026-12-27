@@ -48,7 +48,7 @@ Key names are environment variable names: uppercase letters, digits and undersco
 | `p` | Switch to the Profiles page: each project, its profiles and the values in each. Each profile says ready or how many keys it lacks. Enter makes a profile the default or copies a value; `a` adds a value to the selected profile (tab picks another of the project's profiles), `e` changes one, `r` renames a value or a profile, `d` deletes a value or a whole profile (asks first), `n` makes a profile. `p` or esc goes back to your keys |
 | `[` `]` | Make the previous or next profile the project's default: what plain `keynook run` and its shells get. Every profile stays usable by name |
 | `/` | Search |
-| `s` | The Settings page: masking, the clipboard, loading this project's keys in its shells, checking for a newer version, a backup, and uninstalling. Enter changes or runs the selected one |
+| `s` | The Settings page: masking, the clipboard, loading this project's keys in its shells, automatic updates, checking for a newer version, a backup, and uninstalling. Enter changes or runs the selected one |
 | esc | Clear the search, hide values, or go back to your keys |
 | `?` | Every key it takes |
 | `q` | Quit |

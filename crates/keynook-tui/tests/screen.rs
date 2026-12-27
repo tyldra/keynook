@@ -10,8 +10,8 @@ use keynook_core::project::{EnvName, Project};
 use keynook_core::store::MemoryStore;
 use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
 use keynook_tui::{
-    Host, MIN_HEIGHT, MIN_WIDTH, Mode, Page, Row, SETTINGS_ROWS, SHAKE_FRAMES, Screen, Tone,
-    render, text,
+    Automatic, Found, Host, MIN_HEIGHT, MIN_WIDTH, Mode, Offer, Page, Row, SETTINGS_ROWS,
+    SHAKE_FRAMES, Screen, Tone, render, text,
 };
 
 const VALUE: &str = "sk-live-abcdefghijklmnop";
@@ -21,6 +21,10 @@ struct TestHost {
     project: Option<Project>,
     copied: Cell<usize>,
     backups: std::cell::RefCell<Vec<String>>,
+    offer: std::cell::RefCell<Option<Offer>>,
+    /// What the view asked of a newer version.
+    asked: std::cell::RefCell<Vec<String>>,
+    automatic: std::cell::RefCell<Automatic>,
 }
 
 impl Host for TestHost {
@@ -36,6 +40,33 @@ impl Host for TestHost {
     }
     fn set_up_agents(&self) -> Result<String, KeynookError> {
         Ok("done for Claude Code".into())
+    }
+    fn offer(&self) -> Option<Offer> {
+        self.offer.borrow().clone()
+    }
+    fn update(&self) -> Result<(), KeynookError> {
+        self.asked.borrow_mut().push("update".into());
+        Ok(())
+    }
+    fn put_off(&self, version: &str, skip: bool) -> Result<(), KeynookError> {
+        let what = if skip { "skip" } else { "later" };
+        self.asked.borrow_mut().push(format!("{what} {version}"));
+        self.offer.take();
+        Ok(())
+    }
+    fn whats_new(&self, version: &str) -> Result<(), KeynookError> {
+        self.asked.borrow_mut().push(format!("new {version}"));
+        Ok(())
+    }
+    fn automatic_updates(&self) -> Automatic {
+        self.automatic.borrow().clone()
+    }
+    fn set_automatic_updates(&self, on: bool) -> Result<String, KeynookError> {
+        self.automatic.replace(Automatic::Switch(on));
+        Ok(format!("automatic: {on}"))
+    }
+    fn check_updates(&self) -> Result<Found, KeynookError> {
+        Ok(Found::Newer(offer()))
     }
     fn backup(&self, passphrase: &SecretValue) -> Result<String, KeynookError> {
         self.backups
@@ -53,6 +84,19 @@ impl Host for TestHost {
         }
         file.save(&keys)?;
         Ok(format!("shared: {on}"))
+    }
+}
+
+fn offer() -> Offer {
+    Offer {
+        version: "9.1.0".into(),
+        current: "9.0.0".into(),
+        about: Some(
+            "Profiles give each project its own dev, qa and prod values, served as .env files."
+                .into(),
+        ),
+        note: Some("Homebrew installs it, then Keynook opens again.".into()),
+        can_update: true,
     }
 }
 
@@ -82,6 +126,9 @@ fn new_host(home: &Path) -> TestHost {
         project: Some(Project::find(&root)),
         copied: Cell::new(0),
         backups: Default::default(),
+        offer: Default::default(),
+        asked: Default::default(),
+        automatic: Automatic::Switch(true).into(),
     }
 }
 
@@ -382,6 +429,9 @@ fn empty_host(home: &Path, project: bool) -> TestHost {
         project: project.then(|| Project::find(&root)),
         copied: Cell::new(0),
         backups: Default::default(),
+        offer: Default::default(),
+        asked: Default::default(),
+        automatic: Automatic::Switch(true).into(),
     };
     host.keynook.mark_welcomed().unwrap();
     host
@@ -944,13 +994,137 @@ fn settings_offer_project_shells_updates_and_uninstall() {
     press(&mut screen, &host, KeyCode::Enter);
     let project = host.project.clone().unwrap();
     assert!(host.keynook.projects().load(&project).unwrap().shell);
-    for _ in 0..3 {
+    for _ in 0..4 {
         press(&mut screen, &host, KeyCode::Down);
     }
     press(&mut screen, &host, KeyCode::Enter);
     assert!(matches!(screen.mode, Mode::ConfirmUninstall));
     press(&mut screen, &host, KeyCode::Esc);
     assert!(!screen.quit, "esc keeps Keynook");
+}
+
+#[test]
+fn a_newer_version_is_offered_in_a_panel_that_updates_puts_off_or_skips() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path());
+    let open = || {
+        host.offer.replace(Some(offer()));
+        host.asked.borrow_mut().clear();
+        Screen::new(&host)
+    };
+    let mut screen = open();
+    for (width, height) in [(MIN_WIDTH, MIN_HEIGHT), (100, 30)] {
+        let shown = render(&mut screen, width, height)
+            .iter()
+            .map(text)
+            .collect::<Vec<_>>()
+            .join("\n");
+        for part in [
+            "Keynook 9.1.0 is out",
+            "you have 9.0.0",
+            "Profiles give each project its own dev, qa and prod",
+            "values, served as .env files.",
+            "Homebrew installs it, then Keynook opens again.",
+            "u update",
+            "n what's new",
+            "s skip it",
+            "l later",
+        ] {
+            assert!(shown.contains(part), "{part}: {shown}");
+        }
+    }
+    // A key that means nothing here, enter included, leaves it open.
+    press(&mut screen, &host, KeyCode::Enter);
+    assert_eq!(screen.shake, SHAKE_FRAMES);
+    press(&mut screen, &host, KeyCode::Char('n'));
+    assert!(
+        matches!(screen.mode, Mode::Update(_)),
+        "reading on keeps it"
+    );
+    press(&mut screen, &host, KeyCode::Char('u'));
+    assert!(screen.quit, "it updates once the view has closed");
+    assert_eq!(*host.asked.borrow(), ["new 9.1.0", "update"]);
+
+    for (code, asked) in [
+        (KeyCode::Char('l'), "later 9.1.0"),
+        (KeyCode::Esc, "later 9.1.0"),
+        (KeyCode::Char('s'), "skip 9.1.0"),
+    ] {
+        let mut screen = open();
+        press(&mut screen, &host, code);
+        assert_eq!((&screen.mode, screen.quit), (&Mode::Browse, false));
+        assert_eq!(*host.asked.borrow(), [asked]);
+        screen.idle(&host);
+        assert_eq!(screen.mode, Mode::Browse, "and stays quiet");
+    }
+}
+
+#[test]
+fn a_version_that_comes_out_meanwhile_waits_until_no_panel_is_open() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path());
+    let mut screen = Screen::new(&host);
+    host.offer.replace(Some(offer()));
+    press(&mut screen, &host, KeyCode::Char('a'));
+    screen.idle(&host);
+    assert!(matches!(screen.mode, Mode::Prompt { .. }));
+    press(&mut screen, &host, KeyCode::Esc);
+    screen.idle(&host);
+    assert!(matches!(screen.mode, Mode::Update(_)));
+}
+
+#[test]
+fn a_copy_keynook_cannot_update_is_not_offered_the_key() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path());
+    host.offer.replace(Some(Offer {
+        note: Some("Run: sudo pacman -Syu (or paru, or yay)".into()),
+        can_update: false,
+        ..offer()
+    }));
+    let mut screen = Screen::new(&host);
+    let shown = drawn(&mut screen);
+    assert!(shown.contains("sudo pacman -Syu"), "{shown}");
+    assert!(!shown.contains("u update"), "{shown}");
+    press(&mut screen, &host, KeyCode::Char('u'));
+    assert!(!screen.quit);
+    assert!(host.asked.borrow().is_empty());
+}
+
+#[test]
+fn settings_turn_automatic_updates_on_and_off_and_check_for_one() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path());
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('s'));
+    for _ in 0..3 {
+        press(&mut screen, &host, KeyCode::Down);
+    }
+    let row = |screen: &mut Screen| {
+        drawn(screen)
+            .lines()
+            .find(|line| line.contains("Update automatically"))
+            .unwrap()
+            .to_owned()
+    };
+    assert!(row(&mut screen).contains("● on"), "on unless turned off");
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(row(&mut screen).contains("○ off"));
+    assert_eq!(*host.automatic.borrow(), Automatic::Switch(false));
+
+    // A copy its package manager updates says so instead.
+    host.automatic.replace(Automatic::Unavailable {
+        value: "with APT".into(),
+        reason: "APT updates this copy.".into(),
+    });
+    screen.reload(&host);
+    assert!(row(&mut screen).contains("with APT"));
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(drawn(&mut screen).contains("APT updates this copy."));
+
+    press(&mut screen, &host, KeyCode::Down);
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(matches!(screen.mode, Mode::Update(_)));
 }
 
 #[test]
@@ -1368,7 +1542,7 @@ fn settings_say_the_version_and_back_up_in_a_panel() {
     let shown = drawn(&mut screen);
     let version = format!("you have {}", env!("CARGO_PKG_VERSION"));
     assert!(shown.contains(&version), "{shown}");
-    for _ in 0..4 {
+    for _ in 0..5 {
         press(&mut screen, &host, KeyCode::Down);
     }
     press(&mut screen, &host, KeyCode::Enter);
