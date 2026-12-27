@@ -172,38 +172,53 @@ jobs:
               crates/*/src/backup.rs | crates/*/src/hardening.rs | crates/*/src/private_files.rs) echo 'area: key storage' ;;
               crates/*/src/platform/* | crates/*/tests/store.rs) echo 'area: key storage' ;;
               crates/keynook/src/*) echo 'area: commands' ;;
-              .github/* | scripts/* | feed/*) echo 'area: build' ;;
+              .github/workflows/release.yml) echo 'area: release' ;;
+              .github/workflows/pull-requests.yml | .github/*dependabot* | .github/ISSUE_TEMPLATE/*) echo 'area: repository' ;;
+              .github/MAINTAINERS | .github/PULL_REQUEST_TEMPLATE.md | .github/VOUCHED.td) echo 'area: repository' ;;
+              .github/* | scripts/check.sh | scripts/ci-scope* | scripts/lint-platforms.sh) echo 'area: ci' ;;
+              scripts/with-test-keyring.sh | scripts/e2e-ui-windows.py) echo 'area: ci' ;;
+              scripts/* | feed/*) echo 'area: release' ;;
             esac
           }
           # Only what is missing: labels given when it was opened win.
           have=$(gh api "repos/$REPO/issues/$NUMBER/labels" --jq '.[].name')
           type=${TITLE%%[!a-z]*}
           add=()
-          if ! grep -qxE 'bug|enhancement|documentation|question' <<< "$have"; then
+          case $TITLE in
+            build\(deps* | ci\(deps*) add+=(dependencies); type=deps ;;
+          esac
+          if ! grep -qxE 'bug|enhancement|documentation|maintenance|question' <<< "$have"; then
             case $type in
-              feat) add+=(enhancement) ;;
+              feat | perf) add+=(enhancement) ;;
               fix) add+=(bug) ;;
               docs) add+=(documentation) ;;
+              ci | chore | build | test | refactor | style | revert) add+=(maintenance) ;;
             esac
           fi
+          if [[ ${TITLE%%:*} == *! ]]; then add+=('breaking change'); fi
           if ! grep -q '^area: ' <<< "$have"; then
             case $TITLE in
-              docs* | build\(deps* | ci\(deps*) ;;
-              ci* | chore* | build* | *"(release)"* | *"(scripts)"*) add+=('area: build') ;;
+              docs* | build\(deps*) ;;
+              ci\(deps*) add+=('area: ci') ;;
+              'chore: release '* | *"(release)"* | *"(feed)"*) add+=('area: release') ;;
               *"(tui)"*) add+=('area: full-screen view') ;;
               *"(store)"* | *"(keys)"* | *"(share)"*) add+=('area: key storage') ;;
               *"(projects)"* | *"(profiles)"*) add+=('area: projects') ;;
               *"(shell)"*) add+=('area: shell') ;;
               *"(install)"* | *"(uninstall)"* | *"(update)"*) add+=('area: install') ;;
               *)
-                # The two areas with the most changed files; build only when it is the only one.
+                # The two areas with the most changed files. Those about the project itself count
+                # when no part of the app changed, or when the title is ci, chore or build.
+                own='area: (ci|release|repository)'
                 files=$(gh api --paginate "repos/$REPO/pulls/$NUMBER/files" --jq '.[].filename')
                 areas=$(while IFS= read -r file; do area_of "$file"; done <<< "$files" | sort | uniq -c | sort -rn | sed 's/^ *[0-9]* //')
-                parts=$(grep -vx 'area: build' <<< "$areas" || true)
+                parts=$(grep -vxE "$own" <<< "$areas" || true)
+                case $type in ci | chore | build) parts="" ;; esac
+                if [ -z "$parts" ]; then parts=$(grep -xE "$own" <<< "$areas" || true); fi
+                if [ -z "$parts" ] && [[ $type == ci || $type == test ]]; then parts='area: ci'; fi
                 while IFS= read -r area; do
                   if [ -n "$area" ]; then add+=("$area"); fi
-                done <<< "$(head -n 2 <<< "${parts:-$areas}")"
-                if [ -z "$areas" ] && [ "$type" = test ]; then add+=('area: build'); fi
+                done <<< "$(head -n 2 <<< "$parts")"
                 ;;
             esac
           fi
