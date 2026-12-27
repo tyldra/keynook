@@ -10,6 +10,20 @@ body:
       value: |
         Describe the problem first. A clear problem statement is more useful
         than a specific solution.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where in Keynook
+      options:
+        - Commands in the terminal
+        - The full-screen view
+        - Storing, sharing or approving keys
+        - Projects and profiles
+        - Shell startup
+        - Installing, updating or uninstalling
+        - Something new
+    validations:
+      required: true
   - type: textarea
     id: problem
     attributes:

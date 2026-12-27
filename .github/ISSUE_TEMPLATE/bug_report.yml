@@ -11,6 +11,20 @@ body:
         Thanks for the report. Never paste a key's value here: describe it by
         name and length instead. Anything that could expose a key is a
         security problem; report it privately as SECURITY.md describes.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Where in Keynook
+      options:
+        - Commands in the terminal
+        - The full-screen view
+        - Storing, sharing or approving keys
+        - Projects and profiles
+        - Shell startup
+        - Installing, updating or uninstalling
+        - Something else
+    validations:
+      required: true
   - type: textarea
     id: description
     attributes:
