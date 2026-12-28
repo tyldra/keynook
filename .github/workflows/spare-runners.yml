@@ -1,9 +1,11 @@
-# Moves a run whose jobs wait too long for one of GitHub's runners: it cancels the
-# run and starts what had not finished again. That second attempt takes those jobs to Blacksmith; one
-# started by a person stays on GitHub. When Blacksmith does not take them, a third attempt brings them
-# back to GitHub, where the maintainer's own Mac may take a Mac job too. The "waiting" job in ci.yml
-# starts this, only for the maintainer's own runs. It checks out no code.
+# Finds a machine for the maintainer's runs that wait for one, in this order: GitHub, the maintainer's
+# own Mac (Mac jobs only), Blacksmith, and then GitHub's line again. Each has about a minute.
+# The "waiting" jobs in ci.yml and release.yml start this, only for the maintainer's own runs. The
+# program on the maintainer's Mac takes a run by itself, and stops this when it does. Moving a run
+# cancels it and starts what had not finished again: attempt 2, started here, is Blacksmith's.
+# It checks out no code.
 name: Spare runners
+run-name: Move waiting jobs of run ${{ inputs.run }}
 
 on:
   workflow_dispatch:
@@ -18,70 +20,109 @@ permissions: {}
 jobs:
   move:
     name: Move waiting jobs
+    # The maintainer's Mac has it already.
+    if: vars.TYLDRA_MAC_RUN != inputs.run
     runs-on: ubuntu-24.04
-    # Watches the moved run to its end.
+    # Watches the run to its end.
     timeout-minutes: 140
     permissions:
       actions: write # cancel and start again
     steps:
-      - name: Start the unfinished jobs again, and bring back what is refused
+      - name: Move the waiting jobs, and start again what got no machine
         env:
           GH_TOKEN: ${{ github.token }}
           RUN: ${{ inputs.run }}
           OWNER: yogeshprasad098
+          # Empty in a repository the maintainer's Mac does not serve.
+          MAC: ${{ vars.TYLDRA_MAC_RUN }}
         run: |
           [[ $RUN =~ ^[0-9]+$ ]]
-          run="repos/$GITHUB_REPOSITORY/actions/runs/$RUN"
-          # Only the maintainer's own run, only once, and never a tagged release. A run that has ended stays so: a newer push
+          runs="repos/$GITHUB_REPOSITORY/actions/runs"
+          run="$runs/$RUN"
+          # Only the maintainer's own run, and only once. A run that has ended stays so: a newer push
           # may have cancelled it, and starting it again would stop the newer run.
           movable=$(gh api "$run" --jq '.actor.login == env.OWNER and .status != "completed"
-            and .run_attempt == 1 and .head_repository.full_name == env.GITHUB_REPOSITORY
-            and (.head_branch | test("^v[0-9]") | not)')
+            and .run_attempt == 1 and .head_repository.full_name == env.GITHUB_REPOSITORY')
           if [ "$movable" != true ]; then echo "Not a run to move."; exit 0; fi
-          gh api -X POST "$run/cancel"
-          for _ in $(seq 60); do
-            status=$(gh api "$run" --jq .status)
-            [ "$status" != completed ] || break
-            sleep 5
-          done
-          gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY"
 
-          # Then it looks after the run until every job had a machine, for two hours at most.
-          # Attempt 2 is Blacksmith's: out of free minutes it fails each job before its first step, and
-          # without a machine they stay queued. After a minute they go back to GitHub. There they keep
-          # their place in line, and the program on the maintainer's Mac takes a Mac job when that Mac is
-          # free. GitHub gives up on a job after 15 minutes in line, so that one starts again. A job that
-          # did run and failed stays red.
           again() { gh run rerun "$RUN" --failed --repo "$GITHUB_REPOSITORY" || true; }
-          began=$(date +%s) stuck=0
+          move() {
+            gh api -X POST "$run/cancel" || return 0
+            for _ in $(seq 60); do
+              [ "$(gh api "$run" --jq .status)" != completed ] || break
+              sleep 5
+            done
+            again
+          }
+          # Blacksmith fails a job it refuses before the job's first step.
+          refused='(.conclusion == "failure" and any(.labels[]; startswith("blacksmith-")) and all(.steps[];
+            .conclusion != "success" or (.name | test("^(Set up|Complete) (job|runner)$"))))'
+          # Closed when it refused its newest jobs here within a day, as it does once the free minutes
+          # are used up. So it is asked again once a day.
+          blacksmith_open() {
+            local id answer
+            for id in $(gh api "$runs?per_page=100&created=%3E$(jq -nr 'now - 86400 | todate')" \
+              --jq '.workflow_runs[] | select(.run_attempt > 1) | .id'); do
+              answer=$(gh api "$runs/$id/attempts/2/jobs?per_page=100" --jq "[.jobs[]
+                | select(any(.labels[]; startswith(\"blacksmith-\")) and (.conclusion == \"success\" or .conclusion == \"failure\"))
+                | $refused] | if length == 0 then empty else any end")
+              case $answer in
+                true) return 1 ;;
+                false) return 0 ;;
+              esac
+            done
+          }
+          # Jobs that waited long enough for Blacksmith: a minute, or two where the maintainer's Mac
+          # comes first. It has no Intel Mac and no Arm Windows, and never gets the job that holds a
+          # release's certificate. Once a release is being published, nothing moves.
+          due='if any(.[]; (.name | startswith("Publish ")) and .conclusion != "skipped") then 0 else
+            [.[] | select(.status == "queued"
+              and (any(.labels[]; test("intel|windows-11-arm|^tyldra-")) | not)
+              and ((env.TAG == "true" and (.name | startswith("Sign "))) | not)
+              and now - (.created_at | fromdate) > (if env.MAC != "" and any(.labels[]; . == "xcode-27") then 120 else 60 end))]
+            | length end'
+          TAG=$(gh api "$run" --jq '.event == "push" and (.path | startswith(".github/workflows/release.yml"))')
+          export TAG
+
+          # It looks after the run until every job had a machine, for two hours at most. GitHub gives up
+          # on a job after 15 minutes in line, so that one starts again. A job that did run and failed
+          # stays red.
+          began=$(date +%s) stuck=0 moved=false blacksmith=unknown
           while sleep 15; do
             if [ $(($(date +%s) - began)) -gt 7200 ]; then echo "Two hours without a machine."; exit 0; fi
             state=$(gh api "$run" --jq '"\(.run_attempt) \(.status) \(.conclusion)"') || continue
             read -r attempt status conclusion <<<"$state"
-            [ "$attempt" != 1 ] || continue
+            if [ "$attempt" = 1 ] && [ "$moved" = true ]; then continue; fi
             jobs=$(gh api "$run/attempts/$attempt/jobs?per_page=100" --jq .jobs) || continue
             if [ "$status" = completed ]; then
               # Cancelled means that a newer push, or the maintainer's Mac, took over.
               if [ "$conclusion" != failure ]; then exit 0; fi
-              lost=$(jq '[.[] | select((.conclusion == "cancelled" and (.runner_name // "") == "")
-                or (.conclusion == "failure" and any(.labels[]; startswith("blacksmith-")) and all(.steps[];
-                .conclusion != "success" or (.name | test("^(Set up|Complete) (job|runner)$")))))] | length' <<<"$jobs")
+              lost=$(jq "[.[] | select((.conclusion == \"cancelled\" and (.runner_name // \"\") == \"\") or $refused)] | length" <<<"$jobs")
               if [ "$lost" = 0 ]; then exit 0; fi
-              echo "$lost jobs had no machine: back to GitHub."
+              echo "$lost jobs had no machine: starting them again."
               again
+              moved=true
               continue
             fi
-            if [ "$attempt" != 2 ]; then continue; fi
-            waiting=$(jq '[.[] | select(.status == "queued" and any(.labels[]; startswith("blacksmith-")))] | length' <<<"$jobs")
-            if [ "$waiting" = 0 ]; then stuck=0; continue; fi
-            stuck=$((stuck + 1))
-            [ "$stuck" -ge 4 ] || continue
-            echo "Blacksmith had no machine for a minute: back to GitHub."
-            gh api -X POST "$run/cancel" || continue
-            for _ in $(seq 60); do
-              status=$(gh api "$run" --jq .status)
-              [ "$status" != completed ] || break
-              sleep 5
-            done
-            again
+            case $attempt in
+              1)
+                if [ "$(jq "$due" <<<"$jobs")" = 0 ]; then continue; fi
+                if [ "$blacksmith" = unknown ]; then
+                  if blacksmith_open; then blacksmith=open; else blacksmith=closed; fi
+                  echo "Blacksmith is $blacksmith."
+                fi
+                # The jobs keep their place in GitHub's line.
+                if [ "$blacksmith" = closed ]; then continue; fi
+                move
+                moved=true
+                ;;
+              2)
+                waiting=$(jq '[.[] | select(.status == "queued" and any(.labels[]; startswith("blacksmith-")))] | length' <<<"$jobs")
+                if [ "$waiting" = 0 ]; then stuck=0; continue; fi
+                stuck=$((stuck + 1))
+                [ "$stuck" -ge 4 ] || continue
+                echo "Blacksmith had no machine for a minute: back to GitHub."
+                move
+                ;;
+            esac
           done

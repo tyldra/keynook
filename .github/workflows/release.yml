@@ -149,7 +149,10 @@ jobs:
           - { name: Linux aarch64, id: linux-aarch64, runner: ubuntu-24.04-arm, spare: blacksmith-4vcpu-ubuntu-2404-arm, target: aarch64-unknown-linux-musl }
           - { name: Windows x86_64, id: windows-x86_64, runner: windows-2025, spare: blacksmith-4vcpu-windows-2025, target: x86_64-pc-windows-msvc }
           - { name: Windows aarch64, id: windows-aarch64, runner: windows-11-arm, target: aarch64-pc-windows-msvc }
-    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && matrix.spare || matrix.runner }}
+    runs-on: >-
+      ${{ vars.TYLDRA_MAC_RUN == github.run_id && matrix.runner == 'xcode-27'
+      && fromJSON(format('{{"group":"Tyldra Macs","labels":["tyldra-macos-27","run-{0}"]}}', github.run_id))
+      || github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && matrix.spare || matrix.runner }}
     timeout-minutes: 30
     # Builds with a read-only token; attest signs what it made.
     permissions:
@@ -221,7 +224,10 @@ jobs:
           - { name: Linux aarch64, id: linux-aarch64, runner: ubuntu-24.04-arm, spare: blacksmith-4vcpu-ubuntu-2404-arm }
           - { name: Windows x86_64, id: windows-x86_64, runner: windows-2025, spare: blacksmith-4vcpu-windows-2025 }
           - { name: Windows aarch64, id: windows-aarch64, runner: windows-11-arm }
-    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && matrix.spare || matrix.runner }}
+    runs-on: >-
+      ${{ vars.TYLDRA_MAC_RUN == github.run_id && matrix.runner == 'xcode-27'
+      && fromJSON(format('{{"group":"Tyldra Macs","labels":["tyldra-macos-27","run-{0}"]}}', github.run_id))
+      || github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && matrix.spare || matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -300,12 +306,12 @@ jobs:
         run: ./scripts/e2e-installers.ps1 -Archive $env:ARCHIVE
 
   waiting:
-    # When GitHub has no runner free for one minute, this moves the rest of a dry run to Blacksmith
-    # (spare-runners.yml): only a run the maintainer started, of commits that are the maintainer's
-    # alone. A tagged release always stays on GitHub, as it builds what people download.
+    # When GitHub has no runner free for one minute, this starts the search for another one
+    # (spare-runners.yml): only for a run the maintainer started, of commits that are the maintainer's
+    # alone. The job with the release's certificate never goes to Blacksmith.
     name: Watch for waiting jobs
     if: >-
-      github.event_name == 'workflow_dispatch' && github.run_attempt == 1
+      github.run_attempt == 1
       && github.actor == 'yogeshprasad098' && github.triggering_actor == 'yogeshprasad098'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
