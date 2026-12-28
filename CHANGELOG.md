@@ -27,6 +27,14 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-12-27
+
+**Keynook updates itself from its full-screen view, with one key or by itself.**
+
+### Action needed
+
+None. This release needs no changes from you.
+
 ### Added
 
 - **The full-screen view updates Keynook with one key.** When a newer version is out, a panel says so and what it brings: `u` updates Keynook the way it was installed and opens it again, `l` asks again in a day, `s` skips that version and `n` opens its notes. The view also looks for new versions while it stays open. ([#169](https://github.com/tyldra/keynook/pull/169))
@@ -421,7 +429,8 @@ None. This release needs no changes from you.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v2.0.2...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v2.1.0...HEAD
+[2.1.0]: https://github.com/tyldra/keynook/compare/v2.0.2...v2.1.0
 [2.0.2]: https://github.com/tyldra/keynook/compare/v2.0.1...v2.0.2
 [2.0.1]: https://github.com/tyldra/keynook/compare/v2.0.0...v2.0.1
 [2.0.0]: https://github.com/tyldra/keynook/compare/v1.2.0...v2.0.0
