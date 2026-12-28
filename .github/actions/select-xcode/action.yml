@@ -11,5 +11,9 @@ runs:
     - name: Select Xcode 27.2
       shell: bash
       run: |
-        sudo xcode-select --switch /Applications/Xcode_27.2.app
+        # The maintainer's Mac has one Xcode, the one they build with, already chosen.
+        case $RUNNER_NAME in
+          tyldra-*) ;;
+          *) sudo xcode-select --switch /Applications/Xcode_27.2.app ;;
+        esac
         xcodebuild -version
