@@ -152,7 +152,7 @@ jobs:
     runs-on: >-
       ${{ vars.TYLDRA_MAC_RUN == github.run_id && matrix.runner == 'xcode-27'
       && fromJSON(format('{{"group":"Tyldra Macs","labels":["tyldra-macos-27","run-{0}"]}}', github.run_id))
-      || github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && matrix.spare || matrix.runner }}
+      || github.run_attempt == 2 && (github.triggering_actor == 'github-actions[bot]' || vars.TYLDRA_MAC_RUN == github.run_id) && matrix.spare || matrix.runner }}
     timeout-minutes: 30
     # Builds with a read-only token; attest signs what it made.
     permissions:
@@ -227,7 +227,7 @@ jobs:
     runs-on: >-
       ${{ vars.TYLDRA_MAC_RUN == github.run_id && matrix.runner == 'xcode-27'
       && fromJSON(format('{{"group":"Tyldra Macs","labels":["tyldra-macos-27","run-{0}"]}}', github.run_id))
-      || github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && matrix.spare || matrix.runner }}
+      || github.run_attempt == 2 && (github.triggering_actor == 'github-actions[bot]' || vars.TYLDRA_MAC_RUN == github.run_id) && matrix.spare || matrix.runner }}
     timeout-minutes: 30
     permissions:
       contents: read
@@ -375,7 +375,7 @@ jobs:
     # from the source by Syft. It runs no project code and needs no token
     # beyond reading the repository; attest signs it.
     name: List the dependencies
-    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    runs-on: ${{ github.run_attempt == 2 && (github.triggering_actor == 'github-actions[bot]' || vars.TYLDRA_MAC_RUN == github.run_id) && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: read

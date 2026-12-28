@@ -96,7 +96,7 @@ jobs:
     name: Check scripts and workflows
     needs: changes
     if: needs.changes.outputs.shell == 'true' || needs.changes.outputs.workflows == 'true'
-    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    runs-on: ${{ github.run_attempt == 2 && (github.triggering_actor == 'github-actions[bot]' || vars.TYLDRA_MAC_RUN == github.run_id) && 'blacksmith-2vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -115,7 +115,7 @@ jobs:
     name: Check and test on Linux
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
+    runs-on: ${{ github.run_attempt == 2 && (github.triggering_actor == 'github-actions[bot]' || vars.TYLDRA_MAC_RUN == github.run_id) && 'blacksmith-4vcpu-ubuntu-2404' || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -177,7 +177,7 @@ jobs:
     runs-on: >-
       ${{ vars.TYLDRA_MAC_RUN == github.run_id
       && fromJSON(format('{{"group":"Tyldra Macs","labels":["tyldra-macos-27","run-{0}"]}}', github.run_id))
-      || github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && 'blacksmith-6vcpu-macos-27' || 'xcode-27' }}
+      || github.run_attempt == 2 && (github.triggering_actor == 'github-actions[bot]' || vars.TYLDRA_MAC_RUN == github.run_id) && 'blacksmith-6vcpu-macos-27' || 'xcode-27' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -219,7 +219,7 @@ jobs:
     name: Test on Windows
     needs: changes
     if: needs.changes.outputs.windows == 'true' || needs.changes.outputs.installers == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.code == 'true')
-    runs-on: ${{ github.run_attempt == 2 && github.triggering_actor == 'github-actions[bot]' && 'blacksmith-4vcpu-windows-2025' || 'windows-2025' }}
+    runs-on: ${{ github.run_attempt == 2 && (github.triggering_actor == 'github-actions[bot]' || vars.TYLDRA_MAC_RUN == github.run_id) && 'blacksmith-4vcpu-windows-2025' || 'windows-2025' }}
     timeout-minutes: 30
     defaults:
       run:
