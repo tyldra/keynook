@@ -495,6 +495,12 @@ jobs:
             (cd "$dist" && sha256sum --check "$archive.sha256")
             files+=("$dist/$archive" "$dist/$archive.sha256")
           done
+          # The same archives under names without a version, for releases/latest/download links.
+          for kind in macos.tar.gz linux-{x86_64,aarch64}.tar.gz windows-{x86_64,aarch64}.zip; do
+            cp "$dist/keynook-$version-$kind" "$dist/keynook-$kind"
+            (cd "$dist" && sha256sum "keynook-$kind" > "keynook-$kind.sha256")
+            files+=("$dist/keynook-$kind" "$dist/keynook-$kind.sha256")
+          done
           sha() { awk '{ print $1 }' "$dist/keynook-$version-$1.sha256"; }
           macos=$(sha macos.tar.gz)
           linux_x86_64=$(sha linux-x86_64.tar.gz)

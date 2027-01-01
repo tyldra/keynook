@@ -154,7 +154,11 @@ It says whether Keynook can reach your secret store.
 <details>
 <summary>Install by hand, or check a download</summary>
 
-Each [release](https://github.com/tyldra/keynook/releases/latest) has an archive with the program for each system: one for every Mac, a static binary for any Linux distribution (x86_64 or aarch64), and one for Windows (x86_64 or Arm). Put `keynook` in a folder on your `PATH`.
+Download the archive for your system and put `keynook` in a folder on your `PATH`:
+
+- macOS: [Apple silicon and Intel](https://github.com/tyldra/keynook/releases/download/v2.2.0/keynook-2.2.0-macos.tar.gz)
+- Linux, a static binary for any distribution: [x86_64](https://github.com/tyldra/keynook/releases/download/v2.2.0/keynook-2.2.0-linux-x86_64.tar.gz) or [aarch64](https://github.com/tyldra/keynook/releases/download/v2.2.0/keynook-2.2.0-linux-aarch64.tar.gz)
+- Windows: [x86_64](https://github.com/tyldra/keynook/releases/download/v2.2.0/keynook-2.2.0-windows-x86_64.zip) or [Arm](https://github.com/tyldra/keynook/releases/download/v2.2.0/keynook-2.2.0-windows-aarch64.zip)
 
 Each release is built by GitHub Actions from its tag, with a SHA-256 checksum and a build provenance attestation for every file; [Verifying releases](SECURITY.md#verifying-releases) shows how to check them. The install scripts, the Homebrew formula and the Scoop manifest pin the checksums, and the Linux repositories are signed. Homebrew and the Linux packages install shell completions for zsh, bash and fish.
 
