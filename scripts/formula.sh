@@ -39,7 +39,7 @@ class Keynook < Formula
   end
 
   on_macos do
-    depends_on macos: :sequoia
+    depends_on macos: :tahoe
   end
 
   # The macOS archive above holds a universal binary; Linux has one per

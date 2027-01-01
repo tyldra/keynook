@@ -218,8 +218,8 @@ jobs:
         include:
           - { name: macOS 27, id: macos, runner: xcode-27, spare: blacksmith-6vcpu-macos-27 }
           - { name: macOS 26, id: macos, runner: macos-26, spare: blacksmith-6vcpu-macos-26 }
-          # The oldest one supported. Blacksmith has no Intel Mac.
-          - { name: macOS 15 Intel, id: macos, runner: macos-15-intel }
+          # The last macOS for Intel. Blacksmith has no Intel Mac.
+          - { name: macOS 26 Intel, id: macos, runner: macos-26-intel }
           - { name: Linux x86_64, id: linux-x86_64, runner: ubuntu-24.04, spare: blacksmith-4vcpu-ubuntu-2404 }
           - { name: Linux aarch64, id: linux-aarch64, runner: ubuntu-24.04-arm, spare: blacksmith-4vcpu-ubuntu-2404-arm }
           - { name: Windows x86_64, id: windows-x86_64, runner: windows-2025, spare: blacksmith-4vcpu-windows-2025 }

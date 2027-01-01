@@ -27,6 +27,16 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+**Keynook now needs macOS 26 or later on a Mac.**
+
+### Action needed
+
+On macOS 15, keep [Keynook 2.1.0](https://github.com/tyldra/keynook/releases/tag/v2.1.0) and turn off updates with `keynook update --auto off`. Nothing changes on macOS 26 and later, Linux or Windows.
+
+### Changed
+
+- **On a Mac, Keynook needs macOS 26 or later.** The install script and Homebrew stop on an older system and say so. ([#175](https://github.com/tyldra/keynook/pull/175))
+
 ## [2.1.0] - 2026-12-27
 
 **Keynook updates itself from its full-screen view, with one key or by itself.**

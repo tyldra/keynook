@@ -14,7 +14,7 @@ APT, DNF, APK and pacman repositories, and the plain archives.
 
 Stack: Rust, edition 2024, a Cargo workspace of three crates: `keynook-core`,
 `keynook-tui` (crossterm) and the `keynook` binary (clap). The toolchain is
-pinned in `rust-toolchain.toml`. Releases ship for macOS 15 or later, Linux and
+pinned in `rust-toolchain.toml`. Releases ship for macOS 26 or later, Linux and
 Windows (each x86_64 and Arm).
 
 ## Commands
