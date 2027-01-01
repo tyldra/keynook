@@ -57,7 +57,7 @@ shop  ~/code/shop
 
 ### macOS
 
-For macOS 15 or later, on Apple silicon and Intel.
+For macOS 26 or later, on Apple silicon and Intel.
 
 ```sh
 curl -fsSL https://github.com/tyldra/keynook/releases/latest/download/install.sh | sh

@@ -111,7 +111,7 @@ unpack it and put \`keynook\` (\`keynook.exe\` on Windows) in a folder on your \
 
 | System | Archive |
 | --- | --- |
-| macOS 15 or later, Apple silicon or Intel | [\`keynook-$version-macos.tar.gz\`]($download-macos.tar.gz) |
+| macOS 26 or later, Apple silicon or Intel | [\`keynook-$version-macos.tar.gz\`]($download-macos.tar.gz) |
 | Linux x86_64, any distribution | [\`keynook-$version-linux-x86_64.tar.gz\`]($download-linux-x86_64.tar.gz) |
 | Linux aarch64, any distribution | [\`keynook-$version-linux-aarch64.tar.gz\`]($download-linux-aarch64.tar.gz) |
 | Windows x86_64 | [\`keynook-$version-windows-x86_64.zip\`]($download-windows-x86_64.zip) |

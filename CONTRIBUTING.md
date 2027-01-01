@@ -18,7 +18,7 @@ This guide explains how to propose a change and what makes it easy to accept.
 
 You need [rustup](https://rustup.rs). It installs the Rust version that
 `rust-toolchain.toml` names on the first build. Keynook builds and is released
-for macOS 15 or later, Linux and Windows, each on x86_64 and Arm.
+for macOS 26 or later, Linux and Windows, each on x86_64 and Arm.
 
 ```sh
 git clone https://github.com/tyldra/keynook.git

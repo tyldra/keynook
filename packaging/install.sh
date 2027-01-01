@@ -38,7 +38,7 @@ main() {
   case "$(uname -s)" in
     Darwin)
       major=$(sw_vers -productVersion | cut -d. -f1)
-      [ "$major" -ge 15 ] || fail "Keynook needs macOS 15 or later"
+      [ "$major" -ge 26 ] || fail "Keynook needs macOS 26 or later"
       platform=macos expected=@SHA256_MACOS@
       ;;
     Linux)
