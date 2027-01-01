@@ -308,11 +308,12 @@ jobs:
     # GitHub sometimes has no free runner, most often no Mac, for many minutes. After one minute
     # this moves the run's unfinished jobs to Blacksmith (spare-runners.yml), whose free minutes are few: only for runs
     # the maintainer started, of commits that are the maintainer's alone. Others wait for GitHub.
+    # The weekly run counts as its newest commit, which the push to main treated the same way.
     name: Watch for waiting jobs
     needs: changes
     if: >-
       github.run_attempt == 1 && github.actor == 'yogeshprasad098' && github.triggering_actor == 'yogeshprasad098'
-      && (github.event_name == 'push' || (github.event_name == 'pull_request'
+      && (github.event_name == 'push' || github.event_name == 'schedule' || (github.event_name == 'pull_request'
       && github.event.pull_request.user.login == 'yogeshprasad098'
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.event.pull_request.commits <= 250))
@@ -335,6 +336,9 @@ jobs:
             or (.message | test("co-authored-by:"; "i")))] | length'
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             commits=$(jq '[.commits[] | {author: .author.username, committer: .committer.username, message}]' "$GITHUB_EVENT_PATH")
+          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            commits=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA" |
+              jq '[{author: .author.login, committer: .committer.login, message: .commit.message}]')
           else
             commits=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$NUMBER/commits" |
               jq -s '[add[] | {author: .author.login, committer: .committer.login, message: .commit.message}]')
