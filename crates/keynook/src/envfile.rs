@@ -276,6 +276,8 @@ mod unix {
         path: &Path,
         environment: Option<&EnvName>,
     ) -> Outcome {
+        // What the last lookup failed with, so a tool that reads again and again is told once.
+        let mut told = None;
         loop {
             // Blocks until a program opens the file to read it.
             let mut pipe = match std::fs::OpenOptions::new().write(true).open(path) {
@@ -288,10 +290,24 @@ mod unix {
                     );
                 }
             };
-            let plan = context.keynook.plan_in(project, environment)?;
-            let text = keynook_core::env_files::render(&context.keynook.values(&plan)?);
-            // A reader that closed early is its own business.
-            let _ = pipe.write_all(text.as_bytes());
+            let values = context
+                .keynook
+                .plan_in(project, environment)
+                .and_then(|plan| context.keynook.values(&plan));
+            match values {
+                // A reader that closed early is its own business.
+                Ok(values) => {
+                    let text = keynook_core::env_files::render(&values);
+                    let _ = pipe.write_all(text.as_bytes());
+                    told = None;
+                }
+                // This reader gets an empty file. The next may find the store unlocked.
+                Err(error) if told.as_ref() == Some(&error.message) => {}
+                Err(error) => {
+                    terminal::warn(&format!("keynook: {}", error.message));
+                    told = Some(error.message);
+                }
+            }
             drop(pipe);
             // Lets the reader reach the end and close before the pipe opens again, so it gets
             // one copy.
@@ -320,5 +336,71 @@ mod unix {
             "\n"
         };
         let _ = std::fs::write(&exclude, format!("{text}{separator}{line}\n"));
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use std::io::Read;
+        use std::os::unix::fs::OpenOptionsExt;
+        use std::sync::Arc;
+        use std::time::{Duration, Instant};
+
+        use keynook_core::Keynook;
+        use keynook_core::paths::KeynookEnvironment;
+        use keynook_core::store::MemoryStore;
+
+        use super::*;
+
+        #[test]
+        fn a_read_that_finds_the_store_locked_doesnt_stop_the_next_one() {
+            let home = tempfile::tempdir().unwrap();
+            let root = home.path().join("app");
+            std::fs::create_dir(&root).unwrap();
+            std::fs::write(root.join(".env.example"), "A_KEY=\n").unwrap();
+            let store = MemoryStore::with(&[("A_KEY", "a-test-value")]);
+            let unreadable = Arc::clone(&store.unreadable);
+            unreadable.lock().unwrap().insert("A_KEY".into());
+            let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
+            let context = Context {
+                keynook: Keynook {
+                    environment: environment.clone(),
+                    store: Arc::new(store),
+                    store_name: "test store",
+                },
+                environment,
+                executable: "keynook".into(),
+            };
+            let pipe = root.join(".env");
+            let c_path = CString::new(pipe.as_os_str().as_bytes()).unwrap();
+            // SAFETY: mkfifo reads the NUL-terminated path for the call.
+            assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+            let served = pipe.clone();
+            let project = Project::find(&root);
+            std::thread::spawn(move || {
+                let _ = answer_reads(&context, &project, &served, None);
+            });
+            // Opened without waiting, so a server that stopped fails the test, not hangs it.
+            let read = || {
+                let mut file = std::fs::OpenOptions::new()
+                    .read(true)
+                    .custom_flags(libc::O_NONBLOCK)
+                    .open(&pipe)
+                    .unwrap();
+                let deadline = Instant::now() + Duration::from_secs(5);
+                let mut text = String::new();
+                while text.is_empty() && Instant::now() < deadline {
+                    let _ = file.read_to_string(&mut text);
+                    std::thread::sleep(Duration::from_millis(5));
+                    if !unreadable.lock().unwrap().is_empty() {
+                        std::thread::sleep(Duration::from_millis(200));
+                        break;
+                    }
+                }
+                text
+            };
+            assert_eq!(read(), "");
+            unreadable.lock().unwrap().clear();
+            assert!(read().contains("a-test-value"));
+        }
     }
 }

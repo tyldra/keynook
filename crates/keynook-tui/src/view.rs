@@ -950,10 +950,7 @@ fn panel(screen: &Screen) -> Option<Panel> {
                             false,
                             false,
                         ),
-                        note(
-                            "dev, qa, prod or any name. prod and live ask every time.",
-                            LABEL,
-                        ),
+                        note("dev, qa, prod or any name.", LABEL),
                     ],
                     go: go("enter", "make"),
                     back: cancel,
@@ -1148,14 +1145,9 @@ fn welcome(screen: &Screen, selected: usize) -> Vec<Line> {
         ("Go to my keys", Vec::new()),
     ];
     let mut lines = vec![
-        note(
-            format!(
-                "Your keys stay in your {}. A project gets them",
-                screen.store_name
-            ),
-            0,
-        ),
-        note("only when you start a command through Keynook:", 0),
+        note(format!("Your keys stay in your {}.", screen.store_name), 0),
+        note("New terminals and apps get each key you add, unless", 0),
+        note("you make it private. To run a project with its keys:", 0),
         Vec::new(),
         vec![span("     keynook run -- npm run dev", Tone::Plain)],
         Vec::new(),

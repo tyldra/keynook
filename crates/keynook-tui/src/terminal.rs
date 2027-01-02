@@ -4,7 +4,7 @@
 use std::io::{Write, stdout};
 use std::time::Duration;
 
-use crossterm::event::{self, Event, KeyEventKind};
+use crossterm::event::{self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyEventKind};
 use crossterm::style::{
     Attribute, Color, Print, SetAttribute, SetBackgroundColor, SetForegroundColor,
 };
@@ -19,6 +19,7 @@ struct Restore;
 impl Drop for Restore {
     fn drop(&mut self) {
         let _ = terminal::disable_raw_mode();
+        let _ = execute!(stdout(), DisableBracketedPaste);
         let _ = execute!(stdout(), terminal::LeaveAlternateScreen, cursor::Show);
     }
 }
@@ -34,6 +35,8 @@ pub fn run(host: &dyn Host) -> std::io::Result<()> {
     terminal::enable_raw_mode()?;
     let _restore = Restore;
     execute!(stdout(), terminal::EnterAlternateScreen, cursor::Hide)?;
+    // Older Windows consoles can't; there a paste still arrives as typed keys.
+    let _ = execute!(stdout(), EnableBracketedPaste);
     let colour = colours();
     loop {
         let (width, height) = terminal::size()?;
@@ -55,10 +58,10 @@ pub fn run(host: &dyn Host) -> std::io::Result<()> {
             }
             continue;
         }
-        if let Event::Key(key) = event::read()?
-            && key.kind != KeyEventKind::Release
-        {
-            screen.handle(key, host);
+        match event::read()? {
+            Event::Key(key) if key.kind != KeyEventKind::Release => screen.handle(key, host),
+            Event::Paste(pasted) => screen.paste(&pasted, host),
+            _ => {}
         }
     }
 }

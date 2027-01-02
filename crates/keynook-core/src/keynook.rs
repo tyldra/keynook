@@ -181,8 +181,7 @@ impl Keynook {
         self.refresh_shells()
     }
 
-    /// Deletes a key. Returns false when there was none.
-    /// Deletes a key; a shared one stops being shared.
+    /// Deletes a key; a shared one stops being shared. Returns false when there was none.
     pub fn remove(&self, name: &KeyName) -> Result<bool> {
         let removed = self.store.remove_value(name)?;
         let shared = self.shared_keys();
@@ -500,7 +499,6 @@ impl Keynook {
         self.refresh_shells()
     }
 
-    /// Whether shells inside `project` load its keys.
     /// Serves the project's profiles as .env files, or stops.
     pub fn set_env_files(&self, project: &Project, on: bool) -> Result<()> {
         let book = self.projects();
@@ -534,6 +532,7 @@ impl Keynook {
         Ok(plan)
     }
 
+    /// Loads the project's keys in shells inside it, or stops.
     pub fn set_shell(&self, project: &Project, on: bool) -> Result<()> {
         let book = self.projects();
         let mut entry = book.load(project)?;

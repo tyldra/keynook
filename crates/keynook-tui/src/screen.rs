@@ -23,8 +23,9 @@ pub trait Host {
     }
     /// A shared key changed: terminals and apps opened from now on get the new value, and a
     /// renamed or deleted key's old name (`gone`) leaves them.
-    fn shared_changed(&self, gone: Option<&KeyName>) {
+    fn shared_changed(&self, gone: Option<&KeyName>) -> Result<(), KeynookError> {
         let _ = gone;
+        Ok(())
     }
     /// Writes the agent skill, as `keynook setup` does, and says for which agents.
     fn set_up_agents(&self) -> Result<String, KeynookError> {
@@ -33,7 +34,9 @@ pub trait Host {
         ))
     }
     /// A project started or stopped loading its keys in shells: the shell block follows.
-    fn shells_changed(&self) {}
+    fn shells_changed(&self) -> Result<(), KeynookError> {
+        Ok(())
+    }
     /// A newer version to offer in the middle of the view now, if any.
     fn offer(&self) -> Option<Offer> {
         None
@@ -302,7 +305,6 @@ pub struct Screen {
     pub selected: usize,
     pub search: String,
     pub mode: Mode,
-    /// The one value on show, until the selection moves or tab is pressed again.
     /// Every value, while tab shows them; tab again, or escape, hides them.
     pub revealed: Option<HashMap<KeyName, SecretValue>>,
     pub message: Option<(String, bool)>,
@@ -612,6 +614,13 @@ impl Screen {
             }
             return;
         }
+        // No other ctrl key does anything here. AltGr, which types characters, is ctrl and alt.
+        if key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+            && matches!(key.code, KeyCode::Char(_))
+        {
+            return;
+        }
         self.message = None;
         match self.mode.clone() {
             Mode::Browse => self.browse(key, host),
@@ -644,8 +653,8 @@ impl Screen {
                     match host.keynook().remove(&name) {
                         Ok(_) => {
                             self.say(format!("Deleted {name}"));
-                            if was_shared {
-                                host.shared_changed(Some(&name));
+                            if was_shared && let Err(error) = host.shared_changed(Some(&name)) {
+                                self.fail(error);
                             }
                         }
                         Err(error) => self.fail(error),
@@ -675,8 +684,9 @@ impl Screen {
                         .remove_environment(&place.project, &place.profile)
                     {
                         Ok(gone) => self.say(format!(
-                            "Deleted {} and its {gone} values; your own keys stay",
-                            place.profile
+                            "Deleted {} and its {gone} value{}; your own keys stay",
+                            place.profile,
+                            if gone == 1 { "" } else { "s" }
                         )),
                         Err(error) => self.fail(error),
                     }
@@ -684,6 +694,31 @@ impl Screen {
                 }
             }
             Mode::Welcome { selected } => self.welcome_key(key, selected, host),
+        }
+    }
+
+    /// Text pasted at once. It goes where typing goes, and only there: on the list each
+    /// character would be a command.
+    pub fn paste(&mut self, pasted: &str, host: &dyn Host) {
+        let pasted = pasted.trim();
+        match &mut self.mode {
+            Mode::Search => {
+                self.search
+                    .extend(pasted.chars().filter(|&c| is_searchable(c)));
+                self.reload(host);
+            }
+            Mode::Prompt { prompt, text } => {
+                self.message = None;
+                if pasted.contains(['\n', '\r']) {
+                    self.shake = SHAKE_FRAMES;
+                    self.fail(KeynookError::new(
+                        "That's more than one line, so nothing was pasted",
+                    ));
+                    return;
+                }
+                text.extend(pasted.chars().filter_map(|c| prompt.typed(c)));
+            }
+            _ => {}
         }
     }
 
@@ -1181,7 +1216,7 @@ impl Screen {
             KeyCode::Backspace => {
                 self.search.pop();
             }
-            KeyCode::Char(c) if c.is_ascii_alphanumeric() || c == '_' => self.search.push(c),
+            KeyCode::Char(c) if is_searchable(c) => self.search.push(c),
             _ => return,
         }
         self.reload(host);
@@ -1223,14 +1258,7 @@ impl Screen {
             KeyCode::Backspace => {
                 text.pop();
             }
-            KeyCode::Char(c) if !c.is_control() => {
-                let c = match prompt {
-                    Prompt::Value { .. } | Prompt::Backup { .. } => c,
-                    Prompt::NewProfile(_) | Prompt::RenameProfile(_) => c.to_ascii_lowercase(),
-                    _ => c.to_ascii_uppercase(),
-                };
-                text.push(c);
-            }
+            KeyCode::Char(c) => text.extend(prompt.typed(c)),
             KeyCode::Enter => {
                 self.mode = Mode::Browse;
                 self.finish(prompt, text, host);
@@ -1431,8 +1459,11 @@ impl Screen {
                         } else {
                             format!("Saved {name}")
                         });
-                        if !new && self.shared.contains(&name) {
-                            host.shared_changed(None);
+                        if !new
+                            && self.shared.contains(&name)
+                            && let Err(error) = host.shared_changed(None)
+                        {
+                            self.fail(error);
                         }
                         if new && share {
                             match host.share(&name, true) {
@@ -1453,10 +1484,12 @@ impl Screen {
                 Ok(new) if new == old => {}
                 Ok(new) => match keynook.rename(&old, &new) {
                     Ok(()) => {
-                        if self.shared.contains(&old) {
-                            host.shared_changed(Some(&old));
-                        }
                         self.say(format!("Renamed {old} to {new}"));
+                        if self.shared.contains(&old)
+                            && let Err(error) = host.shared_changed(Some(&old))
+                        {
+                            self.fail(error);
+                        }
                         self.reload(host);
                         self.select(&new);
                     }
@@ -1529,13 +1562,15 @@ impl Screen {
         let on = !self.shell;
         match host.keynook().set_shell(&project, on) {
             Ok(()) => {
-                host.shells_changed();
                 self.shell = on;
                 self.say(if on {
                     format!("New shells in {} load its keys", project.name())
                 } else {
                     format!("Shells in {} no longer load its keys", project.name())
                 });
+                if let Err(error) = host.shells_changed() {
+                    self.fail(error);
+                }
             }
             Err(error) => self.fail(error),
         }
@@ -1568,6 +1603,22 @@ impl Screen {
             ("Uninstall Keynook", "enter".to_owned()),
         ]
     }
+}
+
+impl Prompt {
+    /// `c` as this prompt takes it: names in capitals, profiles in small letters.
+    fn typed(&self, c: char) -> Option<char> {
+        (!c.is_control()).then(|| match self {
+            Self::Value { .. } | Self::Backup { .. } => c,
+            Self::NewProfile(_) | Self::RenameProfile(_) => c.to_ascii_lowercase(),
+            _ => c.to_ascii_uppercase(),
+        })
+    }
+}
+
+/// Key names hold nothing else.
+fn is_searchable(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_'
 }
 
 fn cycle(choices: &[u32], current: u32, back: bool) -> u32 {

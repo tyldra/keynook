@@ -621,6 +621,33 @@ pub fn sync_blocks(place: &Place, shared: bool) -> Applied {
     applied
 }
 
+/// Makes the startup files, the login item and the login session match the shared keys, and
+/// takes `unshared` back out of the session. When their values can't be read, as with a locked
+/// keyring, everything else stays as it is: no value read isn't the same as nothing shared.
+pub fn sync(
+    keynook: &crate::Keynook,
+    place: &Place,
+    unshared: &[KeyName],
+    runner: &dyn CommandRunner,
+) -> Applied {
+    match keynook.shared_values() {
+        Ok(values) => apply(place, &values, unshared, runner),
+        Err(error) => {
+            if !place.environment.is_preview() {
+                let unshared: Vec<&str> = unshared.iter().map(KeyName::as_str).collect();
+                unset_session(&unshared, runner);
+            }
+            Applied {
+                done: Vec::new(),
+                problems: vec![format!(
+                    "Couldn't read your shared keys, so new terminals and apps may not match them yet: {}",
+                    error.message
+                )],
+            }
+        }
+    }
+}
+
 /// Makes the startup files, the login item and the login session match the shared keys.
 /// `values` are the shared keys' values; `unshared` the names to take back out of the
 /// session. A preview copy changes files only under a stand-in home folder, and never the
@@ -965,6 +992,39 @@ mod tests {
             std::fs::read_to_string(&file).unwrap(),
             "export EDITOR=vim\nalias ll=ls\n"
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_store_that_cant_be_read_doesnt_count_as_nothing_shared() {
+        let home = tempfile::tempdir().unwrap();
+        let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
+        let store = crate::store::MemoryStore::with(&[("A_KEY", "a-value")]);
+        let unreadable = std::sync::Arc::clone(&store.unreadable);
+        let keynook = crate::Keynook {
+            environment: environment.clone(),
+            store: std::sync::Arc::new(store),
+            store_name: "test store",
+        };
+        keynook
+            .shared_keys()
+            .save(&BTreeSet::from([name("A_KEY")]))
+            .unwrap();
+        let place = Place {
+            environment: &environment,
+            executable: "/tmp/keynook",
+            zdotdir: None,
+            login_shell: Some("/bin/zsh"),
+        };
+        let runner = crate::platform::command::ScriptedRunner::default();
+        sync(&keynook, &place, &[], &runner);
+        let startup = home.path().join(".zshrc");
+        assert!(std::fs::read_to_string(&startup).unwrap().contains(BEGIN));
+
+        unreadable.lock().unwrap().insert("A_KEY".into());
+        let applied = sync(&keynook, &place, &[], &runner);
+        assert_eq!(applied.problems.len(), 1);
+        assert!(std::fs::read_to_string(&startup).unwrap().contains(BEGIN));
     }
 
     #[test]

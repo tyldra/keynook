@@ -89,7 +89,7 @@ pub fn installation(context: &Context) -> Installation {
 
 /// Asks GitHub now and remembers the answer; with automatic updates on, installs a newer version
 /// over the install script's copy or through Homebrew, once its release is signed. Any other copy
-/// gets only the notice. This is the check after a command in a terminal, and the login item's, from keynook publish.
+/// gets only the notice. This is the check after a command in a terminal.
 pub fn check_now() -> Result<(), KeynookError> {
     let context = Context::current();
     // The remote config changes without a release, so it is read on the same schedule.

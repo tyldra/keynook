@@ -87,6 +87,7 @@ impl CachedListing {
         }
     }
 
+    /// Called after each write: a listing another thread makes during one may be from before it.
     fn forget(&self) {
         *self.listing.lock().expect("lock") = None;
     }
@@ -98,13 +99,15 @@ impl SecretStore for CachedListing {
     }
 
     fn set_value(&self, value: &SecretValue, name: &KeyName) -> Result<()> {
+        let written = self.inner.set_value(value, name);
         self.forget();
-        self.inner.set_value(value, name)
+        written
     }
 
     fn remove_value(&self, name: &KeyName) -> Result<bool> {
+        let removed = self.inner.remove_value(name);
         self.forget();
-        self.inner.remove_value(name)
+        removed
     }
 
     fn stored_names(&self) -> Result<Vec<String>> {
@@ -208,6 +211,8 @@ impl SecretStore for MemoryStore {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{OnceLock, Weak};
+
     use super::*;
 
     /// Counts listings, to see which reach the store.
@@ -266,6 +271,42 @@ mod tests {
             "so is a write to a profile"
         );
         assert_eq!(*listings.lock().unwrap(), 3);
+    }
+
+    /// Lists through the cache while a write is under way, as another thread can.
+    struct ListsDuringWrites(MemoryStore, Arc<OnceLock<Weak<CachedListing>>>);
+
+    impl SecretStore for ListsDuringWrites {
+        fn value(&self, name: &KeyName) -> Result<Option<SecretValue>> {
+            self.0.value(name)
+        }
+        fn set_value(&self, value: &SecretValue, name: &KeyName) -> Result<()> {
+            let cache = self.1.get().and_then(Weak::upgrade).unwrap();
+            cache.stored_names()?;
+            self.0.set_value(value, name)
+        }
+        fn remove_value(&self, name: &KeyName) -> Result<bool> {
+            self.0.remove_value(name)
+        }
+        fn stored_names(&self) -> Result<Vec<String>> {
+            self.0.stored_names()
+        }
+        fn within(&self, scope: &str) -> Box<dyn SecretStore> {
+            self.0.within(scope)
+        }
+    }
+
+    #[test]
+    fn a_listing_made_during_a_write_is_forgotten() {
+        let cache = Arc::new(OnceLock::new());
+        let store = Arc::new(CachedListing::new(Arc::new(ListsDuringWrites(
+            MemoryStore::default(),
+            Arc::clone(&cache),
+        ))));
+        cache.set(Arc::downgrade(&store)).unwrap();
+        let value = SecretValue::new("a-value").unwrap();
+        store.set_value(&value, &names(&["A_KEY"])[0]).unwrap();
+        assert_eq!(store.stored_names().unwrap(), vec!["A_KEY"]);
     }
 
     #[test]

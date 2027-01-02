@@ -1,6 +1,17 @@
 //! keynook: keeps API keys in your system's secret store and shares them by name with your
 //! terminals, apps, MCP servers and coding agents.
 
+/// A line of data on stdout, as println! prints it, but one that a closed pipe doesn't end in a
+/// panic: see `terminal::print`.
+macro_rules! outln {
+    () => {
+        $crate::terminal::print("\n")
+    };
+    ($($argument:tt)*) => {
+        $crate::terminal::print(&(format!($($argument)*) + "\n"))
+    };
+}
+
 mod backup;
 mod clipboard;
 mod context;
@@ -56,7 +67,7 @@ macro_rules! groups {
     () => {
         "\x1b[1mUse\x1b[0m
   run        Run a command with the keys the project here reads
-  status     What the project here reads, and whether it may now
+  status     What the project here reads, and what's missing
   profile    Choose the project's profile: dev, qa, prod...
   shell      Load the project's keys in shells inside it
   env-file   Serve the project's .env without writing it to disk
@@ -198,12 +209,9 @@ impl Command {
             Self::Uninstall(c) => c.run(),
             Self::Ui => ui::run(),
             Self::Completions { shell } => {
-                clap_complete::generate(
-                    *shell,
-                    &mut Cli::command(),
-                    "keynook",
-                    &mut std::io::stdout(),
-                );
+                let mut script = Vec::new();
+                clap_complete::generate(*shell, &mut Cli::command(), "keynook", &mut script);
+                terminal::print(&String::from_utf8_lossy(&script));
                 Ok(())
             }
             Self::Clipboard(c) => c.run(),
@@ -246,7 +254,7 @@ fn main() {
     let cli = Cli::parse();
     // Only the number, as release checks and the Homebrew formula's test read it.
     if cli.version {
-        println!("{VERSION}");
+        outln!("{VERSION}");
         return;
     }
     let command = cli.command.unwrap_or(Command::Ui);

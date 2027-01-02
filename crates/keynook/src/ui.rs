@@ -176,9 +176,7 @@ impl keynook_tui::Host for Host {
         } else {
             crate::share::unshare(&self.context, std::slice::from_ref(name))?
         };
-        if let Some(problem) = applied.problems.first() {
-            return Err(KeynookError::new(problem.clone()));
-        }
+        first_problem(applied)?;
         Ok(if on {
             format!("Shared {name}; new terminals and apps get it")
         } else {
@@ -186,17 +184,17 @@ impl keynook_tui::Host for Host {
         })
     }
 
-    fn shared_changed(&self, gone: Option<&KeyName>) {
+    fn shared_changed(&self, gone: Option<&KeyName>) -> Result<(), KeynookError> {
         let gone = gone.map(std::slice::from_ref).unwrap_or_default();
-        crate::share::sync(&self.context, gone);
+        first_problem(crate::share::sync(&self.context, gone))
     }
 
     fn set_up_agents(&self) -> Result<String, KeynookError> {
         crate::lifecycle::set_up_agents(&self.context)
     }
 
-    fn shells_changed(&self) {
-        crate::share::sync_blocks(&self.context);
+    fn shells_changed(&self) -> Result<(), KeynookError> {
+        first_problem(crate::share::sync_blocks(&self.context))
     }
 
     fn check_updates(&self) -> Result<Found, KeynookError> {
@@ -217,6 +215,14 @@ impl keynook_tui::Host for Host {
 
     fn backup(&self, passphrase: &SecretValue) -> Result<String, KeynookError> {
         crate::backup::save_from_view(&self.context, passphrase)
+    }
+}
+
+/// The view has one line to say what failed in.
+fn first_problem(applied: keynook_core::shared::Applied) -> Result<(), KeynookError> {
+    match applied.problems.into_iter().next() {
+        Some(problem) => Err(KeynookError::new(problem)),
+        None => Ok(()),
     }
 }
 
@@ -273,17 +279,15 @@ fn update_and_reopen(context: &Context) -> Outcome {
 
 fn finish_uninstall(context: &Context) -> Outcome {
     let (done, problems) = crate::lifecycle::uninstall(context);
-    {
-        for line in &done {
-            println!("{line}");
-        }
-        for problem in &problems {
-            terminal::warn(problem);
-        }
-        if !problems.is_empty() {
-            return Err(Failure::Exit(1));
-        }
-        println!("Keynook is uninstalled.");
+    for line in &done {
+        outln!("{line}");
     }
+    for problem in &problems {
+        terminal::warn(problem);
+    }
+    if !problems.is_empty() {
+        return Err(Failure::Exit(1));
+    }
+    outln!("Keynook is uninstalled.");
     Ok(())
 }
