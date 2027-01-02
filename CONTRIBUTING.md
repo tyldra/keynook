@@ -1,17 +1,35 @@
 # Contributing to Keynook
 
-Keynook works on real API keys, so start with a scratch copy that can't touch
-your own, described below. For anything larger than a small fix, agree on the
-approach in an [issue](https://github.com/tyldra/keynook/issues) before you
-write code. Anything that could expose a key's value is a security problem:
-report it privately, as [SECURITY.md](SECURITY.md) says. The
-[Code of Conduct](CODE_OF_CONDUCT.md) applies throughout.
+Keynook works on real API keys: a wrong change can show one or lose one. Start
+with the scratch copy below, which can't touch yours. Anything that could expose
+a key's value is a security problem, so report it privately as
+[SECURITY.md](SECURITY.md) says.
+
+## Bug reports help most
+
+Use the [bug form](https://github.com/tyldra/keynook/issues/new/choose) and
+include the commands you ran, with made-up key names and values. One problem per
+issue. If it is already reported, add what you saw there instead.
+
+## Pull requests
+
+Send one for a bug you hit. Open an issue and wait for a yes before a new
+feature, a new dependency, or changing how something already behaves.
+
+A pull request can follow every rule here and still be closed.
+
+## Write it yourself
+
+Use whatever tools you like. You answer for every line: read it, run it and be
+able to explain it. Write the issue, the description and your replies yourself,
+and keep them short; translation help is fine. These are closed without a long
+explanation: a problem you never hit or reproduced, code you can't explain, and
+anything an unattended agent opened.
 
 ## Set up
 
-You need [rustup](https://rustup.rs), which installs the Rust version that
-`rust-toolchain.toml` names on the first build. Keynook builds on macOS 26 or
-later, Linux and Windows.
+You need [rustup](https://rustup.rs), which installs the right Rust on the first
+build, on macOS 26 or later, Linux or Windows.
 
 ```sh
 git clone https://github.com/tyldra/keynook.git
@@ -19,11 +37,12 @@ cd keynook
 ./scripts/check.sh
 ```
 
+`./scripts/check.sh` runs what CI runs; `--list` shows the stages.
+
 ### Keep your own keys out of it
 
-Keynook works on your real secret store (the login Keychain, the Secret
-Service or Credential Manager) and `~/.config/keynook`. While developing,
-point a build at a scratch folder and a separate set of store items:
+Point a build at a scratch folder and its own set of store items, and use
+made-up names and values:
 
 ```sh
 export KEYNOOK_CONFIG_DIR="$(mktemp -d)"
@@ -31,71 +50,42 @@ export KEYNOOK_SERVICE_PREFIX=keynook-dev
 cargo run -q -p keynook -- add EXAMPLE_KEY
 ```
 
-Use made-up names and values, and remove them when you are done. With its own
-prefix, `uninstall` leaves the installed program alone. `keynook setup` writes
-into your real agents' skill folders, so run it with `HOME` set to a scratch
-folder.
+Remove them when you are done. `keynook setup` writes into your real agents'
+skill folders, so run it with `HOME` set to a scratch folder.
 
-## Make a change
+## The change
 
-Branch from `main` and keep to one purpose. Add a test that fails without your
-change: the rules live in `crates/keynook-core` and are tested with an
-in-memory store, and the full-screen view's tests are in
-`crates/keynook-tui/tests/screen.rs`.
-
-If users will notice the change, update the docs and add a line to
-`CHANGELOG.md` under `Unreleased`. Write what they now see ("`keynook list`
-shows keys in the order you added them"), and end it with your pull request
-link and `by @your-handle`, so the release credits you. CI asks for the line on
-every `feat`, `fix` and `perf`; if users won't notice, put `No changelog:` and the
-reason on a line of the description instead.
-
-Then run `./scripts/check.sh`, which CI runs too. `--list` shows its stages, and
-a stage's name runs only that one. It skips a stage whose tool you don't have
-and says so. After a change in `crates/keynook-core/src/platform/`, also run the
-test against your system's real secret store, which uses a throwaway prefix:
-
-```sh
-KEYNOOK_STORE_TESTS=1 ./scripts/check.sh test
-```
-
-On Linux, put `scripts/with-test-keyring.sh` before `./scripts/check.sh` there
-to use a throwaway keyring instead of yours.
-
-## Open a pull request
-
-Pull requests are squash merged, so the title becomes the commit subject. It
-follows [Conventional Commits](https://www.conventionalcommits.org/), in at most
-64 characters, and names one change by its effect: `fix(shell): keep keys after
-rename`, not `fix: update shell code`. The types are `feat`, `fix`, `docs`,
-`style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore` and `revert`. A
-breaking change has `!` before the colon, and its description says how to move.
-
-Link the issue with `Closes #<number>`, or `Refs #<number>` for part of it. If
-you continue someone else's pull request, say `Based on #<number>`. The release
-credits people from these links.
-
-The required checks must pass before a merge. Answer review comments with new
-commits. If you hear nothing for a week, ask on the pull request. Dependabot's
-minor and patch updates merge by themselves once the checks pass; a maintainer
-handles its major ones.
-
-You are responsible for every line you submit, whatever tools wrote it: read it,
-test it and be able to explain it. Coding agents follow [AGENTS.md](AGENTS.md).
-Contributions are licensed under [Apache-2.0](LICENSE), like the project: submit
-only work you have the right to license that way.
+- Branch from `main`, one purpose.
+- Add a test that fails without the change, or say why there is none. The rules
+  are in `crates/keynook-core
+  `, tested with an in-memory store; the full-screen view's tests are in `crates/keynook-tui/tests/screen.rs`.
+- After a change in `crates/keynook-core/src/platform/
+  `, also run `KEYNOOK_STORE_TESTS=1 ./scripts/check.sh test
+  `, which uses your system's store under a throwaway prefix. On Linux, put `scripts/with-test-keyring.sh
+  ` before `./scripts/check.sh` for a throwaway keyring.
+- If users will notice, update the docs and add a line to `CHANGELOG.md
+  ` under Unreleased: what they now see ("`keynook list
+  ` shows keys in the order you added them"), ending in the pull request link and `by @your-handle
+  `. CI asks for it on every `feat`, `fix` and `perf`; if users won't notice, write
+  `No changelog: <reason>` in the description.
+- Title it `type(scope): summary`, such as `fix(shell): keep keys after rename`:
+  one change by its effect, lowercase, at most 64 characters. It becomes the
+  commit. The types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf
+  `, `test`, `build`, `ci`, `chore` and `revert`; `!` marks a breaking change
+  ([Conventional Commits](https://www.conventionalcommits.org/)).
+- Link the issue with `Closes #<number>`, `Refs` for part of it, or `Based on`
+  when you continue someone's pull request. The release credits people from
+  these links.
 
 ## Files only maintainers change
 
-The `protected-files` check fails a pull request that touches one of these,
-unless it comes from someone in [`.github/MAINTAINERS`](.github/MAINTAINERS).
-Open an issue describing the change instead.
-
-- Everything in `.github/`, the license and the policy files, this one included.
-- Instructions and settings for coding agents, such as `AGENTS.md`.
-- The scripts that decide what CI checks.
-- The install scripts, and what builds, signs and describes a release:
-  `packaging/`, `feed/` and the release scripts.
-
-The exact list is in
+The `protected-files` check fails a pull request from anyone not in
+[`.github/MAINTAINERS`](.github/MAINTAINERS) that touches `.github/`, the
+license and policy files, agent instructions, the install scripts, or what
+checks, builds and releases Keynook. Open an issue instead. The exact list is in
 [`pull-requests.yml`](.github/workflows/pull-requests.yml).
+
+## Conduct and license
+
+The [Code of Conduct](CODE_OF_CONDUCT.md) applies. Contributions are under
+[Apache-2.0](LICENSE); send only work you have the right to license that way.

@@ -1,26 +1,21 @@
 <!--
-Title: the commit subject. type(scope): summary, one change, imperative,
-at most 64 characters. One problem per pull request; split independent fixes.
-Write in your own words and in prose, not a list of files. Don't hard-wrap
-paragraphs. Report security problems privately (SECURITY.md), not here.
-A change users see needs a line in CHANGELOG.md under Unreleased, and the docs
-brought up to date. CI asks for that line on every feat, fix and perf; if users
-won't notice, say so on a line of its own: "No changelog: <reason>". A breaking change has ! in the title and says below how to
-move. Never paste a real key value, here or in code, tests or output.
+Title: type(scope): summary. One change, imperative, at most 64 characters. It becomes the commit.
+Write this yourself and keep it short. Delete what you have nothing for.
+Before you open it: docs still match, and a breaking change has ! in the title and the migration here.
+CI asks for a CHANGELOG.md line on every feat, fix and perf. If users won't notice, write "No changelog: <reason>" on a line here.
+Never paste a real key value, here or in code, tests or output.
+Security problems go to SECURITY.md, never here.
 -->
 
 Closes #
-<!-- The issue this resolves, if there is one; otherwise delete the line. -->
 
-<!-- One to three sentences: the problem, and what this change does about it.
-For output changes, paste before and after with made-up key names and values. -->
+<!-- The problem, and what this changes, in a few sentences. Anything visible: before and after. -->
 
 ### Review focus
 
-<!-- Where you want a careful look, and anything you are unsure about.
-Delete this section if there is nothing. -->
+<!-- Where to look hard, or what you're unsure about. Delete if nothing. -->
 
 ### Testing
 
-Tested: <!-- what you ran by hand beyond CI, where, and what you saw -->
-Not tested: <!-- what you could not check, and why -->
+Tested: <!-- what you ran beyond CI, on what, and what you saw. "CI passes" is not enough. -->
+Not tested: <!-- what you couldn't check, and why -->
