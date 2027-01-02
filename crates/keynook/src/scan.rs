@@ -1,7 +1,6 @@
 //! `keynook scan`: plain-text keys, moved into the secret store.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::collections::BTreeSet;
 
 use keynook_core::KeyName;
 use keynook_core::scan::{self, Finding, Place};
@@ -61,8 +60,7 @@ impl Scan {
             }
             return Ok(());
         }
-        let mut lines: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
-        let (mut moved, mut kept) = (0, 0);
+        let (mut moved, mut kept) = (Vec::new(), Vec::new());
         let mut to_share = BTreeSet::new();
         for finding in &findings {
             let place = format!("{}:{}", context.display(&finding.file), finding.line);
@@ -74,16 +72,12 @@ impl Scan {
             if !self.yes
                 && !terminal::confirm(&format!("Move {} from {place}{into}?", finding.name))
             {
-                kept += 1;
+                kept.push(finding);
                 continue;
             }
             match take(&context, finding) {
                 Ok(true) => {
-                    lines
-                        .entry(finding.file.clone())
-                        .or_default()
-                        .push(finding.line);
-                    moved += 1;
+                    moved.push(finding);
                     if finding.place != Place::Project {
                         to_share.insert(finding.name.clone());
                     }
@@ -93,33 +87,33 @@ impl Scan {
                         "{} is already stored with another value; left {place} as it is.",
                         finding.name
                     ));
-                    kept += 1;
+                    kept.push(finding);
                 }
                 Err(error) => {
                     terminal::warn(&error.message);
-                    kept += 1;
+                    kept.push(finding);
                 }
             }
         }
-        for (file, numbers) in &lines {
-            scan::remove_lines(file, numbers)?;
-        }
+        let left = scan::remove_moved(&moved, &kept);
         terminal::say(&format!(
-            "Moved {moved} into the {}.",
+            "Moved {} into the {}.",
+            moved.len(),
             context.keynook.store_name
         ));
-        if !share_all(&context, to_share) {
-            kept += 1;
+        for error in &left {
+            terminal::warn(&format!(
+                "{} Its lines stay; run keynook scan again.",
+                error.message
+            ));
         }
-        if findings
-            .iter()
-            .any(|f| f.place == Place::History && lines.contains_key(&f.file))
-        {
+        let is_shared = share_all(&context, to_share);
+        if moved.iter().any(|f| f.place == Place::History) {
             terminal::dim(
                 "Open shells keep their own history in memory; close them so they don't write it back.",
             );
         }
-        if kept > 0 {
+        if !kept.is_empty() || !left.is_empty() || !is_shared {
             return Err(Failure::Exit(1));
         }
         Ok(())

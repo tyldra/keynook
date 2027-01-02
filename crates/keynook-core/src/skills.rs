@@ -227,31 +227,56 @@ impl Installer {
             }]);
         }
         write_skill(&primary)?;
-        record.skill = Some(primary.clone());
+        // Where the skill was before, as when ~/.agents/skills appeared since: still Keynook's
+        // to refresh and remove.
+        if let Some(before) = record.skill.replace(primary.clone())
+            && before != primary
+            && !is_foreign(&before)
+            && before.join("SKILL.md").exists()
+        {
+            record.links.push(before);
+        }
+        let linked = self.link_others(&primary, &agents, use_shared, &mut record, &mut outcomes);
+        record.links.sort();
+        record.links.dedup();
+        // Also when a link failed, so uninstall knows what was made before it.
+        self.save(&record)?;
+        linked?;
+        Ok(outcomes)
+    }
+
+    /// Links the agents that don't read `primary` to it, adding each link to `record`.
+    fn link_others(
+        &self,
+        primary: &Path,
+        agents: &[Agent],
+        use_shared: bool,
+        record: &mut Record,
+        outcomes: &mut Vec<Outcome>,
+    ) -> Result<()> {
         let served: Vec<&'static str> = agents
             .iter()
             .filter(|a| {
                 let folder = self.home.join(a.skills);
-                folder == primary_folder || (use_shared && a.reads_shared)
+                folder.join(NAME) == primary || (use_shared && a.reads_shared)
             })
             .map(|a| a.name)
             .collect();
         outcomes.push(Outcome::Wrote {
-            path: primary.clone(),
+            path: primary.to_owned(),
             agents: served.clone(),
         });
 
         for agent in agents.iter().filter(|a| !served.contains(&a.name)) {
             let place = self.home.join(agent.skills).join(NAME);
             if place.exists() || place.symlink_metadata().is_ok() {
-                if points_to(&place, &primary)
+                if points_to(&place, primary)
                     || (!is_foreign(&place) && place.join("SKILL.md").exists())
                 {
-                    if !cfg!(unix) {
+                    record.links.push(place.clone());
+                    // A copy, as on Windows, rather than a link.
+                    if !place.is_symlink() {
                         write_skill(&place)?;
-                    }
-                    if !record.links.contains(&place) {
-                        record.links.push(place.clone());
                     }
                     outcomes.push(Outcome::Linked {
                         path: place,
@@ -267,17 +292,14 @@ impl Installer {
                     continue;
                 }
             }
-            link(&primary, &place)?;
+            link(primary, &place)?;
             record.links.push(place.clone());
             outcomes.push(Outcome::Linked {
                 path: place,
                 agent: agent.name,
             });
         }
-        record.links.sort();
-        record.links.dedup();
-        self.save(&record)?;
-        Ok(outcomes)
+        Ok(())
     }
 
     /// Whether the skill `install` recorded is this version's.
@@ -486,6 +508,37 @@ mod tests {
             primary
         );
         assert!(!home.path().join(".agents").exists());
+    }
+
+    #[test]
+    fn a_skill_that_moved_to_the_shared_folder_leaves_no_copy_behind() {
+        let home = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(home.path().join(".cursor")).unwrap();
+        let installer = installer(home.path());
+        installer.install().unwrap();
+        let before = home.path().join(".cursor/skills/keynook");
+        assert!(before.join("SKILL.md").exists());
+
+        std::fs::create_dir_all(home.path().join(".agents/skills")).unwrap();
+        installer.install().unwrap();
+        let removed = installer.uninstall().unwrap();
+        assert_eq!(removed.len(), 2);
+        assert!(!before.exists());
+        assert!(!home.path().join(".agents/skills/keynook").exists());
+    }
+
+    #[test]
+    fn what_was_made_before_a_link_failed_is_still_uninstalled() {
+        let home = tempfile::tempdir().unwrap();
+        for folder in [".agents/skills", ".claude"] {
+            std::fs::create_dir_all(home.path().join(folder)).unwrap();
+        }
+        // A file where the skills folder goes: no link can be made in it.
+        std::fs::write(home.path().join(".claude/skills"), "").unwrap();
+        let installer = installer(home.path());
+        assert!(installer.install().is_err());
+        installer.uninstall().unwrap();
+        assert!(!home.path().join(".agents/skills/keynook").exists());
     }
 
     #[test]

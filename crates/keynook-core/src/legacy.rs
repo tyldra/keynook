@@ -300,6 +300,13 @@ pub fn migrate(
         }
     }
 
+    // What didn't move is read from these again the next time.
+    let still_needed: &[&str] = if moved.problems.is_empty() {
+        &[]
+    } else {
+        &["projects.json", "profiles.json", "preferences.json"]
+    };
+
     for file in &leftovers.startup_files {
         match remove_block(file) {
             Ok(()) => moved.done.push(format!(
@@ -315,6 +322,9 @@ pub fn migrate(
     remove_login_item(environment, leftovers, runner, &mut moved);
     unset_session(&leftovers.session_names, runner, &mut moved);
     for file in &leftovers.files {
+        if still_needed.iter().any(|name| file.ends_with(name)) {
+            continue;
+        }
         if let Err(error) = std::fs::remove_file(file)
             && error.kind() != std::io::ErrorKind::NotFound
         {
@@ -387,7 +397,8 @@ fn bind_profile(
     projects.save(project, &entry)
 }
 
-/// Deletes the lines from BEGIN to END, keeping the rest of the file as it was.
+/// Deletes the lines from BEGIN to END, keeping the rest of the file as it was. An error when
+/// END is gone: what follows BEGIN may be the person's own.
 pub fn remove_block(file: &Path) -> std::io::Result<()> {
     let text = std::fs::read_to_string(file)?;
     let mut kept = Vec::new();
@@ -404,6 +415,9 @@ pub fn remove_block(file: &Path) -> std::io::Result<()> {
             continue;
         }
         kept.push(line);
+    }
+    if inside {
+        return Err(crate::shared::unclosed(END));
     }
     std::fs::write(file, kept.join("\n"))
 }
@@ -470,6 +484,54 @@ mod tests {
 
     fn environment(home: &Path) -> KeynookEnvironment {
         KeynookEnvironment::new(|_| None, home.to_owned())
+    }
+
+    #[test]
+    fn a_0x_block_without_its_last_line_is_left_for_the_person() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(".zshrc");
+        let text = format!("{BEGIN}\nold line\nalias ll=ls\n");
+        std::fs::write(&file, &text).unwrap();
+        assert!(remove_block(&file).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    }
+
+    #[test]
+    fn a_project_that_didnt_move_is_moved_the_next_time() {
+        let home = tempfile::tempdir().unwrap();
+        let environment = environment(home.path());
+        let folder = &environment.config_directory;
+        std::fs::create_dir_all(folder).unwrap();
+        let root = home.path().join("app");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(
+            folder.join("projects.json"),
+            serde_json::json!({
+                root.join(".keynook").display().to_string(): {"profile": "prod"}
+            })
+            .to_string(),
+        )
+        .unwrap();
+        std::fs::write(folder.join("shell.zsh"), "x").unwrap();
+        // A file where the projects' folder goes: no entry can be saved.
+        std::fs::write(folder.join("projects"), "").unwrap();
+        let migrate = || {
+            let leftovers = find(&environment, None);
+            migrate(
+                &environment,
+                &leftovers,
+                &BTreeSet::new(),
+                &ScriptedRunner::default(),
+            )
+        };
+        assert!(!migrate().problems.is_empty());
+        assert!(folder.join("projects.json").exists());
+        assert!(!folder.join("shell.zsh").exists(), "the rest still goes");
+
+        std::fs::remove_file(folder.join("projects")).unwrap();
+        let moved = migrate();
+        assert!(moved.problems.is_empty(), "{:?}", moved.problems);
+        assert!(!folder.join("projects.json").exists());
     }
 
     #[test]

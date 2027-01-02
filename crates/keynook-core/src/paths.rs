@@ -12,17 +12,21 @@ pub struct KeynookEnvironment {
     pub config_directory: PathBuf,
     /// The first part of each stored item's name: `KEYNOOK_SERVICE_PREFIX`, else `keynook`.
     pub service_prefix: String,
+    /// See `config_home`.
+    config_home: PathBuf,
 }
 
 impl KeynookEnvironment {
     /// Reads the settings from `variable`, which looks up an environment variable.
     pub fn new(variable: impl Fn(&str) -> Option<String>, home: PathBuf) -> Self {
         let set = |name: &str| variable(name).filter(|value| !value.is_empty());
+        let xdg = set("XDG_CONFIG_HOME")
+            .map(PathBuf::from)
+            .filter(|xdg| xdg.is_absolute());
         let config_directory = if let Some(directory) = set("KEYNOOK_CONFIG_DIR") {
             PathBuf::from(directory)
-        } else if let Some(xdg) = set("XDG_CONFIG_HOME").filter(|xdg| Path::new(xdg).is_absolute())
-        {
-            PathBuf::from(xdg).join("keynook")
+        } else if let Some(xdg) = &xdg {
+            xdg.join("keynook")
         } else if let Some(appdata) = set("APPDATA").filter(|_| cfg!(windows)) {
             PathBuf::from(appdata).join("keynook")
         } else {
@@ -31,6 +35,7 @@ impl KeynookEnvironment {
         let service_prefix =
             set("KEYNOOK_SERVICE_PREFIX").unwrap_or_else(|| DEFAULT_SERVICE_PREFIX.to_owned());
         Self {
+            config_home: xdg.unwrap_or_else(|| home.join(".config")),
             home,
             config_directory,
             service_prefix,
@@ -60,15 +65,7 @@ impl KeynookEnvironment {
 
     /// `$XDG_CONFIG_HOME`, else `~/.config`: where Linux keeps autostart entries.
     pub fn config_home(&self) -> PathBuf {
-        std::env::var("XDG_CONFIG_HOME")
-            .ok()
-            .filter(|xdg| Path::new(xdg).is_absolute())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| self.home.join(".config"))
-    }
-
-    pub fn registry_file(&self) -> PathBuf {
-        self.config_directory.join("keys")
+        self.config_home.clone()
     }
 
     /// Shortens a path under the home folder to `~/...` for display.
@@ -114,6 +111,19 @@ mod tests {
         assert_eq!(
             environment(&[("KEYNOOK_CONFIG_DIR", "/c"), ("XDG_CONFIG_HOME", xdg)]).config_directory,
             PathBuf::from("/c")
+        );
+    }
+
+    #[test]
+    fn the_folder_for_autostart_entries_follows_the_same_variables() {
+        let xdg = if cfg!(windows) { r"C:\x" } else { "/x" };
+        assert_eq!(
+            environment(&[("XDG_CONFIG_HOME", xdg)]).config_home(),
+            PathBuf::from(xdg)
+        );
+        assert_eq!(
+            environment(&[("XDG_CONFIG_HOME", "relative")]).config_home(),
+            PathBuf::from("/home/me/.config")
         );
     }
 
