@@ -5,7 +5,7 @@
 <h1 align="center">Keynook</h1>
 
 <p align="center">
-  <strong>API key manager that shares keychain keys by name and serves .env files</strong>
+  <strong>API key manager that keeps keys in your keychain and out of .env files</strong>
 </p>
 
 <p align="center">
@@ -32,9 +32,11 @@
 
 ---
 
-Keynook is a secrets manager for developers on macOS, Linux and Windows. It keeps your API keys in your system's own secret store (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and shares them by name with your terminals, apps, MCP servers and coding agents as ordinary environment variables, without writing them into any file. A key you keep private goes to one command at a time instead, through `keynook run`, which hides its value in the command's output.
+There's probably a `.env` file on your computer with a real API key in it.
 
-It replaces the API keys you'd otherwise paste into `.env` files or shell startup files. Tools that read a `.env` file themselves still get one: on macOS and Linux, `keynook env-file` serves a project's `.env` and its profiles (`.env.dev`, `.env.qa` and the rest) from the secret store through named pipes, so no value is written to disk. See [Profiles as .env files](docs/profiles.md#profiles-as-env-files). Coding agents such as Claude Code, Codex and Cursor use the same commands, and Keynook never prints a value to them.
+Keynook keeps your keys in the secret store your system already has (the login Keychain on macOS, the Secret Service on Linux, Credential Manager on Windows) and gives them to your terminals, apps, MCP servers and coding agents by name, as ordinary environment variables. Your code still reads `OPENAI_API_KEY`. The value just isn't sitting in a file anymore. Keynook is free and open source.
+
+A key you keep private goes to one command at a time instead, through `keynook run`, which hides its value in the command's output. Tools that read a `.env` file themselves still get one: on macOS and Linux, `keynook env-file` serves a project's `.env` and its profiles (`.env.dev`, `.env.qa` and the rest) from the secret store through named pipes, so no value is written to disk. See [Profiles as .env files](docs/profiles.md#profiles-as-env-files). Coding agents such as Claude Code, Codex and Cursor use the same commands, and Keynook never prints a value to them.
 
 There is nothing to set up per project. Keynook reads the names a project needs from the files it already has, such as `.env.example`, and finds the project from its git remote, so every clone and worktree is the same project. Nothing is written into the project.
 
