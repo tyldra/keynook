@@ -130,6 +130,9 @@ did real work. Signing and the `feed` approval: `feed/README.md`.
 - Pin GitHub Actions to full commit SHAs with the tag in a trailing comment.
 - Add a `CHANGELOG.md` entry under `Unreleased` for user-visible changes: what a
   user now sees, not how the code changed, ending with the pull request link.
+  On release, that version opens with one
+  bold sentence that sums it up, then Action needed.
+  `scripts/changelog-check.sh` checks both in every pull request.
 
 ## Skills
 
