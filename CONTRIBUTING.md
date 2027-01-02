@@ -57,21 +57,21 @@ skill folders, so run it with `HOME` set to a scratch folder.
 
 - Branch from `main`, one purpose.
 - Add a test that fails without the change, or say why there is none. The rules
-  are in `crates/keynook-core
-  `, tested with an in-memory store; the full-screen view's tests are in `crates/keynook-tui/tests/screen.rs`.
-- After a change in `crates/keynook-core/src/platform/
-  `, also run `KEYNOOK_STORE_TESTS=1 ./scripts/check.sh test
-  `, which uses your system's store under a throwaway prefix. On Linux, put `scripts/with-test-keyring.sh
-  ` before `./scripts/check.sh` for a throwaway keyring.
-- If users will notice, update the docs and add a line to `CHANGELOG.md
-  ` under Unreleased: what they now see ("`keynook list
-  ` shows keys in the order you added them"), ending in the pull request link and `by @your-handle
-  `. CI asks for it on every `feat`, `fix` and `perf`; if users won't notice, write
+  are in `crates/keynook-core`, tested with an in-memory store; the full-screen
+  view's tests are in `crates/keynook-tui/tests/screen.rs`.
+- After a change in `crates/keynook-core/src/platform/`, also run
+  `KEYNOOK_STORE_TESTS=1 ./scripts/check.sh test`, which uses your system's
+  store under a throwaway prefix. On Linux, put `scripts/with-test-keyring.sh`
+  before `./scripts/check.sh` for a throwaway keyring.
+- If users will notice, update the docs and add a line to `CHANGELOG.md` under
+  Unreleased: what they now see ("`keynook list` shows keys in the order you
+  added them"), ending in the pull request link and `by @your-handle`. CI asks
+  for it on every `feat`, `fix` and `perf`; if users won't notice, write
   `No changelog: <reason>` in the description.
 - Title it `type(scope): summary`, such as `fix(shell): keep keys after rename`:
   one change by its effect, lowercase, at most 64 characters. It becomes the
-  commit. The types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf
-  `, `test`, `build`, `ci`, `chore` and `revert`; `!` marks a breaking change
+  commit. The types are `feat`, `fix`, `docs`, `style`, `refactor`, `perf`,
+  `test`, `build`, `ci`, `chore` and `revert`; `!` marks a breaking change
   ([Conventional Commits](https://www.conventionalcommits.org/)).
 - Link the issue with `Closes #<number>`, `Refs` for part of it, or `Based on`
   when you continue someone's pull request. The release credits people from
