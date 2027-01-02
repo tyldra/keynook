@@ -29,7 +29,7 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Added
 
-- **The licenses of the software inside Keynook come with it.** Each archive has a `THIRD-PARTY-NOTICES` file beside `LICENSE`. Homebrew, DNF, APK and pacman install it too, and the `.deb` has the same text in `/usr/share/doc/keynook/copyright`. ([#PR](https://github.com/tyldra/keynook/pull/PR))
+- **The licenses of the software inside Keynook come with it.** Each archive has a `THIRD-PARTY-NOTICES` file beside `LICENSE`. Homebrew, DNF, APK and pacman install it too, and the `.deb` has the same text in `/usr/share/doc/keynook/copyright`. ([#179](https://github.com/tyldra/keynook/pull/179))
 
 ## [2.2.0] - 2026-12-31
 
