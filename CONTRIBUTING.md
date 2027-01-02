@@ -43,11 +43,10 @@ change: the rules live in `crates/keynook-core` and are tested with an
 in-memory store, and the full-screen view's tests are in
 `crates/keynook-tui/tests/screen.rs`.
 
-If users will notice the change, update the docs and add a line to
-`CHANGELOG.md` under `Unreleased`. Write what they now see ("`keynook list`
-shows keys in the order you added them"), and end it with your pull request
-link and `by @your-handle`, so the release credits you. CI asks for the line on
-every `feat`, `fix` and `perf`; if users won't notice, put `No changelog:` and the
+If users will notice the change, update the docs and add a small file to
+[`changelog.d/`](changelog.d/README.md). Write what they now see ("`keynook list`
+shows keys in the order you added them"), and end it with `by @your-handle`, so
+the release credits you. Leave `CHANGELOG.md` alone. CI asks for the file on every `feat`, `fix` and `perf`; if users won't notice, put `No changelog:` and the
 reason on a line of the description instead.
 
 Then run `./scripts/check.sh`, which CI runs too. `--list` shows its stages, and

@@ -22,7 +22,8 @@ on, supersedes or replaces. Maintainers and bots get none.
 scripts/credits.sh checks all four before a release; where it misjudges,
 add <!-- credits: skip @handle --> to the entry. Entries for work before the
 repository was public have no link.
-On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
+New entries go in changelog.d/, a file for each pull request. On release,
+scripts/changelog.sh release x.y.z puts them here, with their links.
 -->
 
 ## [Unreleased]

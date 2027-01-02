@@ -128,11 +128,11 @@ did real work. Signing and the `feed` approval: `feed/README.md`.
   pull request, squash merged with the PR title as the commit subject.
 - Keep changes focused. New behavior has a test that fails without it.
 - Pin GitHub Actions to full commit SHAs with the tag in a trailing comment.
-- Add a `CHANGELOG.md` entry under `Unreleased` for user-visible changes: what a
-  user now sees, not how the code changed, ending with the pull request link.
-  On release, that version opens with one
-  bold sentence that sums it up, then Action needed.
-  `scripts/changelog-check.sh` checks both in every pull request.
+- A user-visible change adds a file to `changelog.d/` (its README has the form):
+  what a user now sees, not how the code changed. Leave `CHANGELOG.md` alone.
+  The release pull request runs `scripts/changelog.sh release <version>`, then
+  opens the section with one bold sentence that sums it up.
+  `scripts/changelog-check.sh` checks this in every pull request.
 
 ## Skills
 
