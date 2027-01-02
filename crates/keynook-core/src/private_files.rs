@@ -60,7 +60,7 @@ fn replace(file: &Path, contents: &[u8]) -> io::Result<()> {
     let (temporary, mut writer) = create_temporary(file)?;
     let written = writer
         .write_all(contents)
-        .and_then(|()| writer.sync_all())
+        .and_then(|()| allow_unsupported(writer.sync_all()))
         .and_then(|()| {
             drop(writer);
             fs::rename(&temporary, file)
@@ -68,6 +68,21 @@ fn replace(file: &Path, contents: &[u8]) -> io::Result<()> {
     written.inspect_err(|_| {
         let _ = fs::remove_file(&temporary);
     })
+}
+
+/// Some file systems, such as a network share on a Mac, can't be told to flush. The contents are
+/// written all the same.
+fn allow_unsupported(flushed: io::Result<()>) -> io::Result<()> {
+    #[cfg(unix)]
+    if let Err(error) = &flushed
+        && matches!(
+            error.raw_os_error(),
+            Some(libc::ENOTSUP | libc::ENOSYS | libc::EINVAL)
+        )
+    {
+        return Ok(());
+    }
+    flushed
 }
 
 /// A new, empty file beside `file`. It never opens one that is there, or follows a link.
@@ -153,6 +168,15 @@ mod tests {
         write_private(&file, b"secret").unwrap();
         assert_eq!(fs::read_to_string(&theirs).unwrap(), "theirs");
         assert_eq!(fs::read(&file).unwrap(), b"secret");
+    }
+
+    #[test]
+    fn a_file_system_that_cant_flush_still_gets_the_file() {
+        let flushed = |code| allow_unsupported(Err(io::Error::from_raw_os_error(code)));
+        assert!(flushed(libc::ENOTSUP).is_ok());
+        assert!(flushed(libc::EINVAL).is_ok());
+        assert!(flushed(libc::EIO).is_err());
+        assert!(flushed(libc::ENOSPC).is_err());
     }
 
     #[test]
