@@ -26,6 +26,9 @@ pub const SERVICE_LABEL: &str = "keynook.env-files";
 /// The systemd user unit on Linux.
 pub const LINUX_UNIT: &str = "keynook-env-files.service";
 
+/// The version that last started the server, in Keynook's folder.
+const STARTED_VERSION_FILE: &str = "env-files-version";
+
 /// The list the server reads.
 pub fn list_file(environment: &KeynookEnvironment) -> PathBuf {
     environment.config_directory.join("env-files")
@@ -192,13 +195,13 @@ fn gui_domain(environment: &KeynookEnvironment) -> String {
     format!("gui/{uid}")
 }
 
-/// Writes the service's file and starts it. A running one restarts when its text changed, or
-/// with `restart`, as after an update, so it runs the new program.
+/// Writes the service's file and starts it. A running one restarts only when its text changed
+/// or another version started it, as after an update, so it runs the new program.
 pub fn start_service(
     environment: &KeynookEnvironment,
     launcher: &str,
+    version: &str,
     runner: &dyn CommandRunner,
-    restart: bool,
 ) -> Result<()> {
     let Some(file) = service_file(environment) else {
         return Err(KeynookError::new(
@@ -206,7 +209,11 @@ pub fn start_service(
         ));
     };
     let text = service_text(launcher);
-    let unchanged = !restart && std::fs::read_to_string(&file).is_ok_and(|current| current == text);
+    let started = environment.config_directory.join(STARTED_VERSION_FILE);
+    let holds = |file: &Path, expected: &str| {
+        std::fs::read_to_string(file).is_ok_and(|current| current == expected)
+    };
+    let unchanged = holds(&file, &text) && holds(&started, version);
     if !unchanged {
         if let Some(folder) = file.parent() {
             std::fs::create_dir_all(folder).map_err(|error| {
@@ -254,6 +261,12 @@ pub fn start_service(
     }
     #[cfg(not(any(target_os = "macos", target_os = "linux")))]
     let _ = runner;
+    // Only once it started, so a failed restart is tried again.
+    if !unchanged {
+        write_private(&started, version.as_bytes()).map_err(|error| {
+            KeynookError::new(format!("Couldn't save {}: {error}", started.display()))
+        })?;
+    }
     Ok(())
 }
 
@@ -385,6 +398,30 @@ mod tests {
             text.contains("'/opt/keynook/bin/keynook' __serve"),
             "{text}"
         );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_restart_that_failed_is_tried_again() {
+        use crate::platform::command::{ProcessResult, ScriptedRunner};
+        let home = tempfile::tempdir().unwrap();
+        let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
+        let start =
+            |runner: &ScriptedRunner| start_service(&environment, "keynook", "1.0.0", runner);
+        let runs = |runner: &ScriptedRunner| {
+            let calls = runner.calls.lock().unwrap();
+            calls.last().map(|(_, arguments, _)| arguments.join(" "))
+        };
+        // On both systems the third command is the one that starts it.
+        let failed = ProcessResult {
+            status: 1,
+            ..Default::default()
+        };
+        let failing = ScriptedRunner::new(vec![Default::default(), Default::default(), failed]);
+        assert!(start(&failing).is_err());
+        let working = ScriptedRunner::default();
+        start(&working).unwrap();
+        assert_eq!(runs(&working), runs(&failing), "the same start, once more");
     }
 
     #[cfg(unix)]
