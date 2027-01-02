@@ -17,6 +17,7 @@ pub mod paths;
 pub mod platform;
 mod private_files;
 pub mod project;
+pub mod release_notes;
 pub mod remote_config;
 pub mod scan;
 pub mod secret;

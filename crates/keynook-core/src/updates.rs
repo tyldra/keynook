@@ -6,6 +6,7 @@ use time::OffsetDateTime;
 
 use crate::error::{KeynookError, Result};
 use crate::private_files::write_private;
+use crate::release_notes::ReleaseNotes;
 use crate::remote_config::SignedRelease;
 
 /// A published Keynook release, read from GitHub's releases API.
@@ -13,10 +14,11 @@ use crate::remote_config::SignedRelease;
 pub struct Release {
     pub version: String,
     pub archive: String,
+    /// How many bytes the archive has, to say how much of it is here.
+    pub size: Option<u64>,
     /// When it came out.
     pub published: Option<OffsetDateTime>,
-    /// The sentence in bold its notes start with, when they do.
-    pub about: Option<String>,
+    pub notes: ReleaseNotes,
 }
 
 pub const RELEASE_FEED: &str = "https://api.github.com/repos/tyldra/keynook/releases/latest";
@@ -42,6 +44,7 @@ impl Release {
         struct Asset {
             name: String,
             browser_download_url: String,
+            size: Option<u64>,
         }
         #[derive(Deserialize)]
         struct Payload {
@@ -61,33 +64,20 @@ impl Release {
             return None;
         }
         let name = archive_name(&version);
-        let find = |wanted: &str| {
-            payload
-                .assets
-                .iter()
-                .find(|asset| asset.name == wanted)
-                .map(|asset| asset.browser_download_url.clone())
-                .filter(|url| url.starts_with("https://github.com/"))
-        };
+        let asset = payload.assets.into_iter().find(|asset| {
+            asset.name == name
+                && asset
+                    .browser_download_url
+                    .starts_with("https://github.com/")
+        })?;
         Some(Self {
-            archive: find(&name)?,
+            archive: asset.browser_download_url,
+            size: asset.size,
             published: payload.published_at.as_deref().and_then(parse_rfc3339),
-            about: payload.body.as_deref().and_then(about),
+            notes: ReleaseNotes::parse(payload.body.as_deref().unwrap_or_default()),
             version,
         })
     }
-}
-
-/// The sentence in bold that release notes start with, as plain text for a terminal.
-fn about(notes: &str) -> Option<String> {
-    let first = notes.lines().map(str::trim).find(|line| !line.is_empty())?;
-    let sentence = first.strip_prefix("**")?.strip_suffix("**")?;
-    let plain: String = sentence
-        .chars()
-        .filter(|c| !c.is_control() && !matches!(c, '*' | '`'))
-        .take(240)
-        .collect();
-    (!plain.is_empty()).then_some(plain)
 }
 
 /// MAJOR.MINOR.PATCH, digits only.
@@ -392,9 +382,15 @@ pub struct UpdateState {
     /// When each remote message was last shown, by id.
     #[serde(serialize_with = "serialize_shown")]
     pub shown: BTreeMap<String, OffsetDateTime>,
-    /// The sentence its notes start with.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub about: Option<String>,
+    /// When a check first found that version.
+    #[serde(
+        with = "time::serde::rfc3339::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub found: Option<OffsetDateTime>,
+    /// What it brings.
+    #[serde(skip_serializing_if = "ReleaseNotes::is_empty")]
+    pub notes: ReleaseNotes,
     /// The version put off in the full-screen view, and when.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub offered: Option<String>,
@@ -409,6 +405,9 @@ pub struct UpdateState {
     /// The version that replaced itself unasked, until the new one has said so.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_from: Option<String>,
+    /// The version whose news the full-screen view last showed, or that was here first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub seen: Option<String>,
 }
 
 fn serialize_shown<S: serde::Serializer>(
@@ -448,11 +447,13 @@ struct StoredState {
     automatic: Option<bool>,
     automatic_chosen: Option<bool>,
     shown: Option<BTreeMap<String, String>>,
-    about: Option<String>,
+    found: Option<String>,
+    notes: Option<ReleaseNotes>,
     offered: Option<String>,
     postponed: Option<String>,
     skipped: Option<String>,
     updated_from: Option<String>,
+    seen: Option<String>,
 }
 
 impl UpdateState {
@@ -485,24 +486,40 @@ impl UpdateState {
                 .into_iter()
                 .filter_map(|(id, when)| parse_rfc3339(&when).map(|w| (id, w)))
                 .collect(),
-            about: stored.about,
+            found: stored.found.as_deref().and_then(parse_rfc3339),
+            notes: stored.notes.unwrap_or_default(),
             offered: stored.offered,
             postponed: stored.postponed.as_deref().and_then(parse_rfc3339),
             skipped: stored.skipped,
             updated_from: stored.updated_from,
+            seen: stored.seen,
         }
     }
 
     /// Remembers what GitHub just answered.
     pub fn record(&mut self, release: &Release, now: OffsetDateTime) {
         self.checked = Some(now);
+        if self.latest.as_ref() != Some(&release.version) {
+            self.found = Some(now);
+        }
         self.latest = Some(release.version.clone());
         self.published = release.published;
-        self.about = release.about.clone();
+        self.notes = release.notes.clone();
+    }
+
+    /// The version `current` replaced, the first time this is asked after an update, however that
+    /// was installed.
+    pub fn take_replaced(&mut self, current: &str) -> Option<String> {
+        let from = [self.seen.take(), self.updated_from.take()]
+            .into_iter()
+            .flatten()
+            .find(|from| is_newer(current, from));
+        self.seen = Some(current.to_owned());
+        from
     }
 
     /// Whether the full-screen view offers `version` to someone running `current` now. A copy
-    /// that updates by itself gets some time to do so after a check first.
+    /// that updates by itself gets some time to do so first, from when a check found it.
     pub fn may_offer(
         &self,
         version: &str,
@@ -517,7 +534,7 @@ impl UpdateState {
         let is_skipped = self.skipped.as_deref() == Some(version);
         let is_put_off =
             self.offered.as_deref() == Some(version) && within(self.postponed, 24 * 60 * 60);
-        let is_on_its_way = updates_itself && self.automatic && within(self.checked, 10 * 60);
+        let is_on_its_way = updates_itself && self.automatic && within(self.found, 10 * 60);
         !(is_in_place || is_skipped || is_put_off || is_on_its_way)
     }
 
@@ -1005,9 +1022,9 @@ mod tests {
         assert!(!skipped.may_offer("2.1.0", "2.0.0", false, now));
         assert!(skipped.may_offer("2.2.0", "2.0.0", false, now));
 
-        // Just checked: a copy that updates itself may be at it.
+        // Just found: a copy that updates itself may be at it.
         let mut checked = UpdateState {
-            checked: ago(0),
+            found: ago(0),
             ..UpdateState::fresh()
         };
         assert!(!checked.may_offer("2.1.0", "2.0.0", true, now));
@@ -1023,17 +1040,42 @@ mod tests {
     }
 
     #[test]
-    fn notes_give_their_first_sentence_as_plain_text() {
-        assert_eq!(
-            about("\n**Profiles give `dev` its own values.**\n\n### Added").as_deref(),
-            Some("Profiles give dev its own values.")
-        );
-        assert_eq!(
-            about("**A\u{1b}[31m red one.**").as_deref(),
-            Some("A[31m red one.")
-        );
-        assert_eq!(about("### Fixed\n\n**A bold entry.**"), None);
-        assert_eq!(about(""), None);
+    fn an_update_is_news_once_whoever_installed_it() {
+        let state = |seen: Option<&str>, updated_from: Option<&str>| UpdateState {
+            seen: seen.map(Into::into),
+            updated_from: updated_from.map(Into::into),
+            ..UpdateState::fresh()
+        };
+        for (mut state, from) in [
+            (state(None, None), None),
+            (state(Some("2.0.0"), None), Some("2.0.0")),
+            (state(None, Some("2.0.0")), Some("2.0.0")),
+            (state(Some("1.9.0"), Some("2.0.0")), Some("1.9.0")),
+            (state(Some("2.1.0"), None), None),
+            (state(Some("2.2.0"), None), None),
+        ] {
+            assert_eq!(state.take_replaced("2.1.0").as_deref(), from);
+            assert_eq!(state.take_replaced("2.1.0"), None);
+        }
+    }
+
+    #[test]
+    fn checking_again_does_not_put_a_found_version_off() {
+        let now = OffsetDateTime::UNIX_EPOCH + time::Duration::days(20_000);
+        let release = |version: &str| Release {
+            version: version.into(),
+            archive: String::new(),
+            size: None,
+            published: None,
+            notes: ReleaseNotes::default(),
+        };
+        let mut state = UpdateState::fresh();
+        state.record(&release("2.1.0"), now);
+        let later = now + time::Duration::minutes(11);
+        state.record(&release("2.1.0"), later);
+        assert!(state.may_offer("2.1.0", "2.0.0", true, later));
+        state.record(&release("2.2.0"), later);
+        assert!(!state.may_offer("2.2.0", "2.0.0", true, later));
     }
 
     #[test]

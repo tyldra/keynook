@@ -2,8 +2,10 @@
 
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::time::Duration;
 
 use keynook_core::KeynookError;
+use keynook_core::release_notes::ReleaseNotes;
 use keynook_core::remote_config::{self, Context as RemoteContext, Item, Placement, RemoteConfig};
 use keynook_core::updates::{
     Installation, RELEASE_FEED, Release, UpdateState, UpdateStore, archive_name, is_newer,
@@ -18,6 +20,23 @@ use crate::terminal::{self, Stream};
 
 /// Background checks wait this long after the last one, in seconds.
 const INTERVAL: i64 = 60 * 60;
+/// Opening the full-screen view checks at once, this many seconds after the last one at least:
+/// GitHub answers 60 times an hour.
+const BETWEEN_OPENINGS: i64 = 60;
+
+/// This version's changelog, for what's new after an update.
+const CHANGELOG: &str = include_str!("../../../CHANGELOG.md");
+
+/// How far an update is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    /// In percent, once the size is known.
+    Downloading(Option<u8>),
+    Installing,
+}
+
+/// Told each step; false stops a download.
+pub type Watch<'a> = &'a mut dyn FnMut(Step) -> bool;
 
 pub fn is_disabled() -> bool {
     ["KEYNOOK_NO_UPDATE_CHECK", "CI"]
@@ -26,7 +45,7 @@ pub fn is_disabled() -> bool {
 }
 
 /// HTTPS from GitHub only, failing on an HTTP error, and within 20 seconds when nothing arrives.
-fn fetch(url: &str, accept: Option<&str>) -> Result<Vec<u8>, KeynookError> {
+fn curl(url: &str) -> Result<Command, KeynookError> {
     let allowed = [
         "https://github.com/",
         "https://api.github.com/",
@@ -54,22 +73,61 @@ fn fetch(url: &str, accept: Option<&str>) -> Result<Vec<u8>, KeynookError> {
         "--max-time",
         "600",
     ]);
+    command.stdin(Stdio::null()).stderr(Stdio::null());
+    Ok(command)
+}
+
+fn no_curl(error: std::io::Error) -> KeynookError {
+    KeynookError::new(format!("Couldn't run curl to check for updates: {error}"))
+}
+
+fn reached(status: std::process::ExitStatus) -> Result<(), KeynookError> {
+    if status.success() {
+        return Ok(());
+    }
+    Err(KeynookError::new(format!(
+        "Couldn't reach GitHub to check for updates (curl exit {}).",
+        status.code().unwrap_or(-1)
+    )))
+}
+
+fn fetch(url: &str, accept: Option<&str>) -> Result<Vec<u8>, KeynookError> {
+    let mut command = curl(url)?;
     if let Some(accept) = accept {
         command.args(["--header", &format!("Accept: {accept}")]);
     }
-    let output = command
-        .arg(url)
-        .stdin(Stdio::null())
-        .stderr(Stdio::null())
-        .output()
-        .map_err(|e| KeynookError::new(format!("Couldn't run curl to check for updates: {e}")))?;
-    if !output.status.success() {
-        return Err(KeynookError::new(format!(
-            "Couldn't reach GitHub to check for updates (curl exit {}).",
-            output.status.code().unwrap_or(-1)
-        )));
-    }
+    let output = command.arg(url).output().map_err(no_curl)?;
+    reached(output.status)?;
     Ok(output.stdout)
+}
+
+/// Downloads `url` into `path` and tells `watch` how much of its `size` is there.
+fn download(url: &str, path: &Path, size: Option<u64>, watch: Watch) -> Result<(), KeynookError> {
+    let file = std::fs::File::create(path).map_err(|e| KeynookError::new(e.to_string()))?;
+    let into = file
+        .try_clone()
+        .map_err(|e| KeynookError::new(e.to_string()))?;
+    let mut child = curl(url)?.arg(url).stdout(into).spawn().map_err(no_curl)?;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return reached(status),
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                return Err(no_curl(error));
+            }
+        }
+        let here = file.metadata().map_or(0, |data| data.len());
+        let percent = size
+            .filter(|&size| size > 0)
+            .map(|size| (here.saturating_mul(100) / size).min(100) as u8);
+        if !watch(Step::Downloading(percent)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(KeynookError::new("Stopped; nothing was changed."));
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }
 
 /// The newest release on GitHub.
@@ -114,7 +172,9 @@ pub fn check_now() -> Result<(), KeynookError> {
         return Ok(());
     };
     match &installation {
-        Installation::Script(binary) => replace(&context, binary, &release, &sha256)?,
+        Installation::Script(binary) => {
+            replace(&context, binary, &release, &sha256, &mut |_| true)?;
+        }
         Installation::Homebrew { brew }
             if state.manager_has.as_deref() == Some(release.version.as_str())
                 && !installers::is_pinned(brew)
@@ -193,13 +253,22 @@ pub fn remove_replaced_program() {
 /// Starts a background check when the last one is over an hour old, so a command never waits for
 /// the network.
 pub fn check_in_background(context: &Context) {
+    check_after(INTERVAL, context);
+}
+
+/// The same for the full-screen view as it opens, however recent the last check is.
+pub fn check_on_opening(context: &Context) {
+    check_after(BETWEEN_OPENINGS, context);
+}
+
+fn check_after(seconds: i64, context: &Context) {
     if is_disabled() {
         return;
     }
     let state = UpdateStore::new(&context.environment.config_directory).load();
     if state
         .checked
-        .is_some_and(|checked| (OffsetDateTime::now_utc() - checked).whole_seconds() < INTERVAL)
+        .is_some_and(|checked| (OffsetDateTime::now_utc() - checked).whole_seconds() < seconds)
     {
         return;
     }
@@ -259,17 +328,22 @@ pub fn due_messages(placement: Option<Placement>) -> Vec<Item> {
     due
 }
 
-/// What the full-screen view shows at start: that Keynook updated itself, else a remote message.
-/// It offers a newer version in a panel of its own.
+/// The version this one replaced and what this one brings, the first time the full-screen view
+/// opens after an update. It needs no network.
+pub fn news(context: &Context) -> Option<(String, ReleaseNotes)> {
+    let store = UpdateStore::new(&context.environment.config_directory);
+    let before = store.load();
+    let mut state = before.clone();
+    let from = state.take_replaced(VERSION);
+    if state != before {
+        let _ = store.save(&state);
+    }
+    Some((from?, ReleaseNotes::of(CHANGELOG, VERSION)?))
+}
+
+/// The remote message the full-screen view shows at start. What's new and a newer version have
+/// panels of their own.
 pub fn announcement() -> Option<String> {
-    if is_disabled() {
-        return None;
-    }
-    let context = Context::current();
-    if let Some(updated) = updated_itself(&UpdateStore::new(&context.environment.config_directory))
-    {
-        return Some(updated);
-    }
     let item = due_messages(None).into_iter().next()?;
     Some(if item.commands.as_ref().is_some_and(|c| !c.is_empty()) {
         format!("{}. See the steps with keynook news", item.title)
@@ -286,6 +360,8 @@ fn updated_itself(store: &UpdateStore) -> Option<String> {
         .clone()
         .filter(|from| is_newer(VERSION, from))?;
     state.updated_from = None;
+    // The full-screen view still has to say what's new.
+    state.seen.get_or_insert_with(|| from.clone());
     let _ = store.save(&state);
     Some(format!("Keynook updated itself from {from} to {VERSION}."))
 }
@@ -341,17 +417,20 @@ pub fn after_command() {
 pub fn install_release(release: &Release, context: &Context) -> Result<Done, KeynookError> {
     let installation = installation(context);
     if let Installation::Script(binary) | Installation::Manual(binary) = &installation {
-        refresh_remote_config(&context.environment.config_directory);
-        let sha256 = signed_sha256(context, &release.version).ok_or_else(|| {
-            KeynookError::with_hint(
-                format!(
-                    "Keynook {} is out, but its maintainers haven't signed it for updates yet; nothing was changed.",
-                    release.version
-                ),
-                "Try again later.",
-            )
-        })?;
-        replace(context, binary, release, &sha256)?;
+        let mut shown = None;
+        let result = replace_itself(context, binary, release, &mut |step| {
+            if shown != Some(step) {
+                shown = Some(step);
+                terminal::progress(&match step {
+                    Step::Downloading(Some(percent)) => format!("Downloading, {percent}%"),
+                    Step::Downloading(None) => "Downloading".to_owned(),
+                    Step::Installing => "Installing".to_owned(),
+                });
+            }
+            true
+        });
+        terminal::progress("");
+        result?;
         terminal::say(&format!("Updated Keynook to {}.", release.version));
         clean_up_with(binary);
         return Ok(Done::Now);
@@ -383,6 +462,26 @@ pub fn install_release(release: &Release, context: &Context) -> Result<Done, Key
     Ok(done)
 }
 
+/// Replaces this copy with `release`, once its maintainers have signed it.
+pub fn replace_itself(
+    context: &Context,
+    binary: &Path,
+    release: &Release,
+    watch: Watch,
+) -> Result<(), KeynookError> {
+    refresh_remote_config(&context.environment.config_directory);
+    let sha256 = signed_sha256(context, &release.version).ok_or_else(|| {
+        KeynookError::with_hint(
+            format!(
+                "Keynook {} is out, but its maintainers haven't signed it for updates yet; nothing was changed.",
+                release.version
+            ),
+            "Try again later.",
+        )
+    })?;
+    replace(context, binary, release, &sha256, watch)
+}
+
 /// The program to open again after an update; none while the update waits for this one to end.
 pub fn updated_program(context: &Context) -> Option<std::path::PathBuf> {
     match installation(context) {
@@ -393,7 +492,7 @@ pub fn updated_program(context: &Context) -> Option<std::path::PathBuf> {
 
 /// Has the new program remove what older versions left, now rather than at its first
 /// command. It says nothing unless something failed.
-fn clean_up_with(program: &Path) {
+pub fn clean_up_with(program: &Path) {
     let _ = Command::new(program)
         .arg("__upgrade")
         .stdin(Stdio::null())
@@ -436,6 +535,7 @@ fn replace(
     binary: &Path,
     release: &Release,
     sha256: &str,
+    watch: Watch,
 ) -> Result<(), KeynookError> {
     let _lock = lock(context)?;
     let folder = binary
@@ -456,7 +556,9 @@ fn replace(
     })?;
     let result = (|| {
         let archive_path = staging.join(archive_name(&release.version));
-        let archive = fetch(&release.archive, None)?;
+        download(&release.archive, &archive_path, release.size, watch)?;
+        watch(Step::Installing);
+        let archive = std::fs::read(&archive_path).map_err(|e| KeynookError::new(e.to_string()))?;
         let actual: String = Sha256::digest(&archive)
             .iter()
             .map(|b| format!("{b:02x}"))
@@ -466,7 +568,6 @@ fn replace(
                 "The download doesn't match its signed checksum; nothing was changed.",
             ));
         }
-        std::fs::write(&archive_path, &archive).map_err(|e| KeynookError::new(e.to_string()))?;
         let program = if cfg!(windows) {
             "keynook.exe"
         } else {
