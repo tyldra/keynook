@@ -15,6 +15,7 @@ use crate::error::Result;
 use crate::needs::keynook_file_names;
 use crate::paths::KeynookEnvironment;
 use crate::platform::command::CommandRunner;
+use crate::private_files::write_private;
 use crate::project::{Project, ProjectBook};
 use crate::settings::SettingsFile;
 
@@ -270,6 +271,7 @@ pub fn migrate(
         .and_then(|data| serde_json::from_slice(&data).ok())
         .unwrap_or_default();
     let projects = ProjectBook::new(folder);
+    let mut not_moved: BTreeSet<&Path> = BTreeSet::new();
     for (root, chosen) in &leftovers.projects {
         let text = std::fs::read_to_string(root.join(".keynook")).unwrap_or_default();
         let profile = chosen
@@ -288,24 +290,51 @@ pub fn migrate(
             Ok(()) => moved
                 .done
                 .push(format!("Kept the project at {}", environment.display(root))),
-            Err(error) => moved.problems.push(error.message),
+            Err(error) => {
+                not_moved.insert(root);
+                moved.problems.push(error.message);
+            }
         }
     }
+    let mut settings_moved = true;
     if let Some(seconds) = preferences.clipboard_seconds {
         let file = SettingsFile::new(folder);
         let mut settings = file.load();
         settings.clipboard_seconds = seconds.clamp(5, 600);
         if let Err(error) = file.save(&settings) {
+            settings_moved = false;
             moved.problems.push(error.message);
         }
     }
 
-    // What didn't move is read from these again the next time.
-    let still_needed: &[&str] = if moved.problems.is_empty() {
-        &[]
-    } else {
-        &["projects.json", "profiles.json", "preferences.json"]
-    };
+    // What didn't move is read from these again the next time. What did is taken out of them,
+    // so the next time doesn't undo what the person changed since.
+    let mut still_needed: Vec<&str> = Vec::new();
+    if !not_moved.is_empty() {
+        still_needed.extend(["projects.json", "profiles.json", "preferences.json"]);
+        let kept = keep_entries(&folder.join("projects.json"), |file| {
+            Path::new(file)
+                .parent()
+                .is_some_and(|root| not_moved.contains(root))
+        });
+        if let Err(error) = kept {
+            moved
+                .problems
+                .push(format!("Couldn't update projects.json: {error}"));
+        }
+        if settings_moved && preferences.clipboard_seconds.is_some() {
+            let kept = keep_entries(&folder.join("preferences.json"), |name| {
+                name != "clipboardSeconds"
+            });
+            if let Err(error) = kept {
+                moved
+                    .problems
+                    .push(format!("Couldn't update preferences.json: {error}"));
+            }
+        }
+    } else if !settings_moved {
+        still_needed.push("preferences.json");
+    }
 
     for file in &leftovers.startup_files {
         match remove_block(file) {
@@ -335,6 +364,14 @@ pub fn migrate(
         }
     }
     moved
+}
+
+/// Leaves only the entries of the JSON object in `file` whose names `is_kept` takes.
+fn keep_entries(file: &Path, is_kept: impl Fn(&str) -> bool) -> std::io::Result<()> {
+    let mut entries: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_slice(&std::fs::read(file)?)?;
+    entries.retain(|name, _| is_kept(name));
+    write_private(file, &serde_json::to_vec_pretty(&entries)?)
 }
 
 fn first_profile(text: &str) -> Option<String> {
@@ -504,6 +541,8 @@ mod tests {
         std::fs::create_dir_all(folder).unwrap();
         let root = home.path().join("app");
         std::fs::create_dir_all(&root).unwrap();
+        // A choice to save: an entry that holds nothing has no file, on any system.
+        std::fs::write(root.join(".keynook"), "A_KEY\n[prod]\nA_KEY = A_WORK\n").unwrap();
         std::fs::write(
             folder.join("projects.json"),
             serde_json::json!({
@@ -532,6 +571,67 @@ mod tests {
         let moved = migrate();
         assert!(moved.problems.is_empty(), "{:?}", moved.problems);
         assert!(!folder.join("projects.json").exists());
+    }
+
+    #[test]
+    fn trying_again_for_one_project_leaves_what_moved_before_alone() {
+        let home = tempfile::tempdir().unwrap();
+        let environment = environment(home.path());
+        let folder = &environment.config_directory;
+        let projects = ProjectBook::new(folder);
+        let mut old = serde_json::Map::new();
+        let roots = ["moves", "fails"].map(|name| home.path().join(name));
+        for root in &roots {
+            std::fs::create_dir_all(root).unwrap();
+            std::fs::write(root.join(".keynook"), "A_KEY\n[prod]\nA_KEY = A_WORK\n").unwrap();
+            old.insert(
+                root.join(".keynook").display().to_string(),
+                serde_json::json!({"profile": "prod"}),
+            );
+        }
+        let [moves, fails] = roots.map(|root| Project::find(&root));
+        // An entry that can't be read stops its project, and only that one.
+        let mut entry = projects.load(&fails).unwrap();
+        let name = |name: &str| KeyName::new(name).unwrap();
+        entry.bindings.insert(name("A_KEY"), name("B_KEY"));
+        projects.save(&fails, &entry).unwrap();
+        let (damaged, _) = projects.all().remove(0);
+        std::fs::write(damaged, "{").unwrap();
+        std::fs::write(
+            folder.join("projects.json"),
+            serde_json::Value::Object(old).to_string(),
+        )
+        .unwrap();
+        std::fs::write(
+            folder.join("preferences.json"),
+            r#"{"clipboardSeconds": 90, "profile": "prod"}"#,
+        )
+        .unwrap();
+        let migrate = || {
+            migrate(
+                &environment,
+                &find(&environment, None),
+                &BTreeSet::new(),
+                &ScriptedRunner::default(),
+            )
+        };
+        assert_eq!(migrate().problems.len(), 1);
+        let settings = SettingsFile::new(folder);
+        assert_eq!(settings.load().clipboard_seconds, 90);
+
+        let mut entry = projects.load(&moves).unwrap();
+        assert_eq!(entry.bindings[&name("A_KEY")], name("A_WORK"));
+        entry.bindings.insert(name("A_KEY"), name("A_HOME"));
+        projects.save(&moves, &entry).unwrap();
+        let mut chosen = settings.load();
+        chosen.clipboard_seconds = 30;
+        settings.save(&chosen).unwrap();
+
+        assert_eq!(migrate().problems.len(), 1);
+        let entry = projects.load(&moves).unwrap();
+        assert_eq!(entry.bindings[&name("A_KEY")], name("A_HOME"));
+        assert_eq!(settings.load().clipboard_seconds, 30);
+        assert!(folder.join("projects.json").exists());
     }
 
     #[test]
