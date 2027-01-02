@@ -27,6 +27,12 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Changed
+
+- Each download is on the release once, with the version in its name, such as
+  `keynook-2.4.0-macos.tar.gz`. The copies without it, such as `keynook-macos.tar.gz`, are gone from the next release on, and links to
+  them stop working. ([#200](https://github.com/tyldra/keynook/pull/200))
+
 ## [2.3.0] - 2027-01-02
 
 **Updating from the full-screen view now shows what the new version brings and how much is left to download.**
