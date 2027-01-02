@@ -174,13 +174,14 @@ pub fn restore(keynook: &Keynook, contents: &Contents) -> Result<Restored> {
 
 /// Writes an encrypted backup to `file`, readable only by you. Never replaces a file.
 pub fn save(file: &Path, data: &[u8]) -> Result<()> {
-    if file.exists() {
+    // A link counts too, even one that leads nowhere.
+    if std::fs::symlink_metadata(file).is_ok() {
         return Err(KeynookError::new(format!(
             "{} already exists.",
             file.display()
         )));
     }
-    crate::private_files::write_private(file, data)
+    crate::private_files::write_private_to(file, data)
         .map_err(|error| KeynookError::new(format!("Couldn't save {}: {error}", file.display())))
 }
 

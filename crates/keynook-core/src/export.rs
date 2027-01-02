@@ -5,7 +5,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::error::{KeynookError, Result};
-use crate::private_files::write_private;
+use crate::private_files::write_private_to;
 use crate::project::{EnvName, Project};
 use crate::{KeyName, Keynook, SecretValue};
 
@@ -120,7 +120,8 @@ fn folder_name(project: &Project, all: &[&Project]) -> String {
 }
 
 /// Writes `export`, readable only by its owner. Without `replace`, an existing file is an
-/// error; a pipe Keynook serves is never replaced.
+/// error; a pipe Keynook serves is never replaced. Inside a repository, git is told to leave
+/// it out first.
 pub fn write(export: &Export, replace: bool) -> Result<()> {
     let file = &export.file;
     if crate::env_files::is_pipe(file) {
@@ -135,40 +136,16 @@ pub fn write(export: &Export, replace: bool) -> Result<()> {
             "Replace it with --force, or export somewhere else with --to.",
         ));
     }
-    let text = crate::env_files::render(&export.values);
-    write_private(file, text.as_bytes()).map_err(|error| {
-        KeynookError::new(format!("Couldn't write {}: {error}", file.display()))
+    // First, so the file is never there for git to pick up.
+    crate::git_exclude::exclude(file).map_err(|error| {
+        KeynookError::with_hint(
+            format!("Couldn't keep {} out of git: {error}", file.display()),
+            "Nothing was written. Export outside the repository with --to.",
+        )
     })?;
-    keep_out_of_git(file);
-    Ok(())
-}
-
-/// Lists `file` in its repository's own `.git/info/exclude`, so it can't be committed by
-/// accident. The project's .gitignore stays as it is.
-fn keep_out_of_git(file: &Path) {
-    let Some(root) = file
-        .ancestors()
-        .skip(1)
-        .find(|dir| dir.join(".git").is_dir())
-    else {
-        return;
-    };
-    let Ok(relative) = file.strip_prefix(root) else {
-        return;
-    };
-    let line = format!("/{}", relative.to_string_lossy().replace('\\', "/"));
-    let exclude = root.join(".git/info/exclude");
-    let text = std::fs::read_to_string(&exclude).unwrap_or_default();
-    if text.lines().any(|l| l.trim() == line) {
-        return;
-    }
-    let _ = std::fs::create_dir_all(root.join(".git/info"));
-    let separator = if text.is_empty() || text.ends_with('\n') {
-        ""
-    } else {
-        "\n"
-    };
-    let _ = std::fs::write(&exclude, format!("{text}{separator}{line}\n"));
+    let text = crate::env_files::render(&export.values);
+    write_private_to(file, text.as_bytes())
+        .map_err(|error| KeynookError::new(format!("Couldn't write {}: {error}", file.display())))
 }
 
 #[cfg(test)]
@@ -256,6 +233,40 @@ mod tests {
             "never replaced by accident"
         );
         write(&exports[0], true).unwrap();
+    }
+
+    #[test]
+    fn an_export_git_would_pick_up_is_not_written() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("app");
+        // A folder where the list should be: it can't be read or added to.
+        std::fs::create_dir_all(root.join(".git/info/exclude")).unwrap();
+        let export = Export {
+            file: root.join(KEYS_FILE),
+            values: vec![(
+                name("A_KEY"),
+                SecretValue::new("sk-own-1234567890").unwrap(),
+            )],
+        };
+        assert!(write(&export, false).is_err());
+        assert!(!export.file.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn an_export_leaves_the_projects_folder_as_open_as_it_was() {
+        use std::os::unix::fs::PermissionsExt;
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("app");
+        std::fs::create_dir(&root).unwrap();
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let export = Export {
+            file: root.join(KEYS_FILE),
+            values: Vec::new(),
+        };
+        write(&export, false).unwrap();
+        let mode = |path: &Path| std::fs::metadata(path).unwrap().permissions().mode() & 0o777;
+        assert_eq!((mode(&root), mode(&export.file)), (0o755, 0o600));
     }
 
     #[test]

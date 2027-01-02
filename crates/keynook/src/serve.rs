@@ -163,7 +163,7 @@ mod unix {
                 ));
             }
         }
-        crate::envfile::exclude_from_git(&source.project.root, path);
+        crate::envfile::exclude_from_git(path);
         let stopped = Arc::new(AtomicBool::new(false));
         let path = path.to_owned();
         let flag = Arc::clone(&stopped);

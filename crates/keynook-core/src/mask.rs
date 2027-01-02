@@ -61,20 +61,16 @@ impl Masker {
         let mut out = Vec::with_capacity(data.len());
         let mut index = 0;
         'outer: while index < data.len() {
+            let rest = &data[index..];
             for (value, replacement) in &self.secrets {
-                if data[index..].starts_with(value) {
+                if rest.starts_with(value) {
                     out.extend_from_slice(replacement);
                     index += value.len();
                     continue 'outer;
                 }
-            }
-            if !last {
-                let rest = &data[index..];
-                let could_start = self
-                    .secrets
-                    .iter()
-                    .any(|(value, _)| rest.len() < value.len() && value.starts_with(rest));
-                if could_start {
+                // It may still turn out to be this value, which goes before any shorter one
+                // it starts with.
+                if !last && value.starts_with(rest) {
                     return (out, rest.len());
                 }
             }
@@ -127,6 +123,18 @@ mod tests {
             run(&mut masker, &["abc secretvalue-longer secretvalue"]),
             "abc <B> <A>"
         );
+    }
+
+    #[test]
+    fn the_longest_value_wins_when_it_arrives_in_pieces() {
+        let values = [("A", "secretvalue"), ("B", "secretvalue-longer")];
+        let mut masker = Masker::new(values);
+        assert_eq!(run(&mut masker, &["secretvalue", "-longer\n"]), "<B>\n");
+        assert_eq!(
+            run(&mut masker, &["secretvalue", "-short\n"]),
+            "<A>-short\n"
+        );
+        assert_eq!(run(&mut masker, &["secretvalue"]), "<A>");
     }
 
     #[test]
