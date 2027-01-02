@@ -55,6 +55,7 @@ if notices aarch64-apple-darwin 'two v1.0.0|MIT' 'one v1.0.0|MIT/Apache-2.0' 'on
   [[ $said == *'another text'* ]] || fail "a crate's text is missing"
   [[ $said == *'Mads Marquart'* ]] || fail "a text from packaging/licenses is missing"
   [[ $said == *'The Rust Project Contributors'* ]] || fail "the Rust standard library is missing"
+  [[ $said == *'The Rust standard library is itself built with other crates'* ]] || fail "the crates inside the standard library aren't named"
   [[ $said != *'musl libc'* ]] || fail "musl is listed for macOS"
   [[ $said != *'keynook 1.0.0'* ]] || fail "Keynook is listed as someone else's"
 else

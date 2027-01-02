@@ -9,6 +9,10 @@
 # and, on Linux, musl. Crates with the same text share one copy of it. It fails
 # when a crate's license isn't in ACCEPTED, or its text can't be found.
 #
+# The crates compiled into the standard library itself are named without their
+# texts. The COPYRIGHT-library.html that comes with Rust 1.100.1 should have
+# them, but lacks addr2line, adler2, miniz_oxide and object.
+#
 # packaging/licenses/ holds the texts no crate ships:
 #   rust.txt           LICENSE-MIT in rust-lang/rust, 1.100.1
 #   musl.txt           COPYRIGHT in musl 1.2.5, which Rust's musl targets link
@@ -104,7 +108,13 @@ add "The Rust standard library (MIT OR Apache-2.0)" "$licenses/rust.txt"
 case " $* " in *-musl\ *) add "musl libc (MIT)" "$licenses/musl.txt" ;; esac
 
 echo "keynook contains the software below. Each list of names is followed by the license
-text that came with it. Keynook's own license is in LICENSE."
+text that came with it. Keynook's own license is in LICENSE.
+
+The Rust standard library is itself built with other crates, which depend on the
+system: addr2line, adler2, cfg-if, gimli, hashbrown, libc, memchr, miniz_oxide,
+object, rustc-demangle and windows-link. Each can be used under the MIT license.
+The list below doesn't include those copies; their license texts are with their
+sources, at https://crates.io/crates/<name>."
 while IFS= read -r sum; do
   printf '\n%s\n\n' '================================================================================'
   cat "$work/users/$sum"

@@ -74,11 +74,14 @@ you continue someone else's pull request, say `Based on #<number>`. The release
 credits people from these links.
 
 The required checks must pass before a merge. Answer review comments with new
-commits. If you hear nothing for a week, ask on the pull request.
+commits. If you hear nothing for a week, ask on the pull request. Dependabot's
+minor and patch updates merge by themselves once the checks pass; a maintainer
+handles its major ones.
 
 You are responsible for every line you submit, whatever tools wrote it: read it,
 test it and be able to explain it. Coding agents follow [AGENTS.md](AGENTS.md).
-Contributions are licensed under [Apache-2.0](LICENSE), like the project.
+Contributions are licensed under [Apache-2.0](LICENSE), like the project: submit
+only work you have the right to license that way.
 
 ## Files only maintainers change
 
