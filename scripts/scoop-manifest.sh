@@ -53,13 +53,13 @@ cat <<MANIFEST
             "64bit": {
                 "url": "$releases/v\$version/keynook-\$version-windows-x86_64.zip",
                 "hash": {
-                    "url": "\$url.sha256"
+                    "url": "\$baseurl/SHA256SUMS"
                 }
             },
             "arm64": {
                 "url": "$releases/v\$version/keynook-\$version-windows-aarch64.zip",
                 "hash": {
-                    "url": "\$url.sha256"
+                    "url": "\$baseurl/SHA256SUMS"
                 }
             }
         }

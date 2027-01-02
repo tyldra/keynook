@@ -125,16 +125,16 @@ Windows, in Credential Manager.
 
 <br>
 
-Each archive has a SHA-256 checksum and a build provenance attestation from
+Every file's SHA-256 checksum is in \`SHA256SUMS\`, and each archive has a build provenance attestation from
 GitHub Actions, which proves it was built by this repository's release workflow
 from the tagged commit:
 
 \`\`\`sh
-shasum -a 256 -c keynook-$version-macos.tar.gz.sha256      # sha256sum -c on Linux
+shasum -a 256 --check --ignore-missing SHA256SUMS      # sha256sum on Linux
 gh attestation verify keynook-$version-macos.tar.gz --repo tyldra/keynook
 \`\`\`
 
-On Windows, compare \`(Get-FileHash <archive>).Hash\` with the \`.sha256\` file.
+On Windows, compare \`(Get-FileHash <archive>).Hash\` with its line in \`SHA256SUMS\`.
 
 The macOS binary is signed ad hoc, not with an Apple developer certificate, and is
 not notarized. Homebrew checks the archive's checksum and doesn't quarantine what it
