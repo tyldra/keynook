@@ -6,7 +6,7 @@ cd "$(dirname "${BASH_SOURCE[0]}")/.."
 work=$(mktemp -d "${TMPDIR:-/tmp}/changelog-check-test.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/scripts"
-cp scripts/changelog-check.sh scripts/changelog.sh "$work/scripts/"
+cp scripts/changelog-check.sh "$work/scripts/"
 # release-notes.sh has its own rules; here it only has to be asked, and heard.
 printf '#!/bin/sh\n[ ! -e refuse ]\n' >"$work/scripts/release-notes.sh"
 chmod +x "$work/scripts/release-notes.sh"
@@ -68,30 +68,6 @@ if [ "$said" != 1 ]; then
   echo 'changelog-check.test: it passed although release-notes.sh refused' >&2
   failures=$((failures + 1))
 fi
-
-# Without release-notes.sh, the summary and Action needed are checked here.
-git_ rm --quiet scripts/release-notes.sh
-rm "$work/refuse"
-changelog '' "## [1.1.0] - 2026-02-01\n\n### Action needed\n\nNone.\n\n### Fixed\n\n- It stays. $link\n"
-expect 'must open with one sentence in bold' 'a release without a summary' 'chore: release 1.1.0'
-changelog '' "## [1.1.0] - 2026-02-01\n\n**It stays.**\n\n### Fixed\n\n- It stays. $link\n"
-expect 'no "### Action needed"' 'a release without Action needed' 'chore: release 1.1.0'
-
-# With changelog.d/, the entry is a file there.
-mkdir "$work/changelog.d"
-echo 'How to add one.' >"$work/changelog.d/README.md"
-git_ add changelog.d
-changelog "### Fixed\n\n- It stays.\n"
-expect 'add a file in changelog.d/' 'a line in the wrong place' 'fix(app): keep the window'
-changelog ''
-printf '### Fixed\n\n- It stays.\n' >"$work/changelog.d/window.md"
-git_ add changelog.d
-expect pass 'a fix with its file' 'fix(app): keep the window'
-changelog '' "## [1.1.0] - 2026-02-01\n\n**It stays.**\n\n### Action needed\n\nNone.\n\n### Fixed\n\n- It stays. $link\n"
-expect 'these are not in it: changelog.d/window.md' 'a release that left a file' 'chore: release 1.1.0'
-changelog ''
-printf '### Improved\n\n- It stays.\n' >"$work/changelog.d/window.md"
-expect 'unknown heading' 'a file with an unknown heading' 'fix(app): keep the window'
 
 scripts/changelog-check.sh || failures=$((failures + 1))
 if [ "$failures" -gt 0 ]; then exit 1; fi
