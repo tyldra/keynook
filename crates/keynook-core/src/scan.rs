@@ -238,17 +238,20 @@ fn changed(finding: &Finding) -> KeynookError {
     ))
 }
 
-/// Deletes the lines of `moved`, whose values are stored now, from their files. A line that
-/// also holds a key in `kept` stays, as does a whole file that changed since it was scanned.
-/// Returns what went wrong, file by file.
-pub fn remove_moved(moved: &[&Finding], kept: &[&Finding]) -> Vec<KeynookError> {
-    let mut files: BTreeMap<&Path, Vec<&Finding>> = BTreeMap::new();
-    for finding in moved {
+/// Deletes the lines of `moved`, each with the value now stored for it, from their files. A line
+/// that also holds a key in `kept` stays, as does a whole file that changed since it was
+/// scanned. Returns what went wrong, file by file.
+pub fn remove_moved(moved: &[(&Finding, SecretValue)], kept: &[&Finding]) -> Vec<KeynookError> {
+    let mut files: BTreeMap<&Path, Vec<(&Finding, &SecretValue)>> = BTreeMap::new();
+    for (finding, value) in moved {
         let is_shared_line = kept
             .iter()
             .any(|other| other.file == finding.file && other.line == finding.line);
         if !is_shared_line {
-            files.entry(&finding.file).or_default().push(finding);
+            files
+                .entry(&finding.file)
+                .or_default()
+                .push((finding, value));
         }
     }
     files
@@ -258,15 +261,18 @@ pub fn remove_moved(moved: &[&Finding], kept: &[&Finding]) -> Vec<KeynookError> 
 }
 
 /// Deletes the lines of `findings` from `file`, keeping everything else byte for byte.
-fn remove_lines(file: &Path, findings: &[&Finding]) -> Result<()> {
+fn remove_lines(file: &Path, findings: &[(&Finding, &SecretValue)]) -> Result<()> {
     let data = std::fs::read(file)
         .map_err(|error| KeynookError::new(format!("Couldn't read {}: {error}", file.display())))?;
-    // A shell may have rewritten its history while the person answered, which moves lines.
+    // A shell may have rewritten its history while the person answered, which moves lines. The
+    // line there now can set the same key to another value, which isn't stored.
     let text = String::from_utf8_lossy(&data);
-    for finding in findings {
+    for (finding, stored) in findings {
         if !assignments(&text, finding.place)
             .iter()
-            .any(|(line, name, _)| *line == finding.line && name == &finding.name)
+            .any(|(line, name, value)| {
+                *line == finding.line && name == &finding.name && value == stored.exposed()
+            })
         {
             return Err(changed(finding));
         }
@@ -274,7 +280,11 @@ fn remove_lines(file: &Path, findings: &[&Finding]) -> Result<()> {
     let kept: Vec<&[u8]> = data
         .split(|b| *b == b'\n')
         .enumerate()
-        .filter(|(index, _)| !findings.iter().any(|finding| finding.line == index + 1))
+        .filter(|(index, _)| {
+            !findings
+                .iter()
+                .any(|(finding, _)| finding.line == index + 1)
+        })
         .map(|(_, line)| line)
         .collect();
     let joined = kept.join(&b'\n');
@@ -387,6 +397,10 @@ mod tests {
         }
     }
 
+    fn value(text: &str) -> SecretValue {
+        SecretValue::new(text).unwrap()
+    }
+
     fn finding(file: &Path, line: usize, name: &str, place: Place) -> Finding {
         Finding {
             file: file.to_owned(),
@@ -403,7 +417,7 @@ mod tests {
         let file = folder.path().join(".env");
         std::fs::write(&file, "A=1\r\nB_KEY=secret\r\nC=3\n").unwrap();
         let moved = finding(&file, 2, "B_KEY", Place::Project);
-        assert!(remove_moved(&[&moved], &[]).is_empty());
+        assert!(remove_moved(&[(&moved, value("secret"))], &[]).is_empty());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "A=1\r\nC=3\n");
     }
 
@@ -415,7 +429,7 @@ mod tests {
         std::fs::write(&file, text).unwrap();
         let a = finding(&file, 1, "A_KEY", Place::History);
         let b = finding(&file, 1, "B_KEY", Place::History);
-        assert!(remove_moved(&[&a], &[&b]).is_empty());
+        assert!(remove_moved(&[(&a, value("one"))], &[&b]).is_empty());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
     }
 
@@ -423,10 +437,12 @@ mod tests {
     fn a_file_whose_lines_moved_since_is_left_alone() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join(".zsh_history");
-        let text = "git push\nA_KEY=one x\n";
-        std::fs::write(&file, text).unwrap();
-        let moved = finding(&file, 1, "A_KEY", Place::History);
-        assert_eq!(remove_moved(&[&moved], &[]).len(), 1);
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        // The second has the key on that line again, with a value that isn't stored.
+        for text in ["git push\nA_KEY=one x\n", "A_KEY=two x\n"] {
+            std::fs::write(&file, text).unwrap();
+            let moved = finding(&file, 1, "A_KEY", Place::History);
+            assert_eq!(remove_moved(&[(&moved, value("one"))], &[]).len(), 1);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        }
     }
 }
