@@ -5,8 +5,8 @@ secret store (the login Keychain on macOS, the Secret Service on Linux,
 Credential Manager on Windows) and shares them by name, as ordinary environment
 variables, with terminals, apps, MCP servers and coding agents, instead of .env
 files. A private key goes to one command at a time through `keynook run`.
-Humans read [CONTRIBUTING.md](CONTRIBUTING.md). The user's
-instructions in the conversation override this file.
+This file is for coding agents changing it; to use it, read
+[README.md](README.md). Your user's instructions override this file.
 
 Profile: public, collaboration on, a CLI for macOS, Linux and Windows. Release
 channels: install.sh and install.ps1 on each release, Homebrew, Scoop, Tyldra's
@@ -148,4 +148,6 @@ The global skill router applies. Also here:
 - Before editing the agent skill text in `crates/keynook-core/src/skill/`:
   load `skills-and-plugins`.
 
-Git, GitHub, releases and attribution: the user's global policy.
+Follow [CONTRIBUTING.md](CONTRIBUTING.md). Open a pull request or an issue only
+when your user asks. Releases and publishing are the maintainer's; the
+maintainer's agents follow their own global policy for the rest.

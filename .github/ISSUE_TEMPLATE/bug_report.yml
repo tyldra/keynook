@@ -8,9 +8,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        Never paste a key's value here: describe it by name and length instead.
-        Anything that could expose a key is a security problem; report it
-        privately as SECURITY.md describes.
+        One problem per report. [Already reported](https://github.com/tyldra/keynook/issues)? Add what you saw to that issue instead.
+        Security problem? Report it [privately](https://github.com/tyldra/keynook/security/advisories/new), not here.
+        Anything that could expose a key is a security problem. Never paste a key's value: give its name and length.
   - type: dropdown
     id: area
     attributes:
@@ -28,8 +28,15 @@ body:
   - type: textarea
     id: description
     attributes:
-      label: What happened, and what you expected
-      description: Include the commands you ran, in order, with made-up key names and values.
+      label: What happened, and what did you expect?
+      placeholder: "After a rename, keynook run no longer passed EXAMPLE_KEY. It should pass it under the new name."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to make it happen again
+      description: The commands you ran, in order, with made-up key names and values. If you can't repeat it, say what you were doing.
     validations:
       required: true
   - type: input

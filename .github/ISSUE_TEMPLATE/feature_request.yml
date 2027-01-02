@@ -5,6 +5,9 @@ labels:
   - enhancement
   - needs-triage
 body:
+  - type: markdown
+    attributes:
+      value: Want to build it yourself? Say so, and wait for a yes before you write it.
   - type: dropdown
     id: area
     attributes:
@@ -22,12 +25,12 @@ body:
   - type: textarea
     id: problem
     attributes:
-      label: Problem
-      description: What are you trying to do, and what gets in the way?
+      label: What are you trying to do, and what gets in the way?
+      description: What do you do today instead?
     validations:
       required: true
   - type: textarea
     id: solution
     attributes:
-      label: What you would like
-      description: How Keynook should behave, and anything you tried instead.
+      label: How should it work?
+      description: Leave empty if you only know the problem.
