@@ -41,6 +41,7 @@ mod unix {
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::time::{Duration, Instant};
 
+    use keynook_core::KeynookError;
     use keynook_core::env_files;
     use keynook_core::project::{EnvName, Project};
 
@@ -194,6 +195,8 @@ mod unix {
     /// Answers each program that reads the pipe, until stopped.
     fn answer(path: &Path, source: &Source, stopped: &AtomicBool) {
         let context = Context::current();
+        // What the last lookup failed with, so a tool that reads again and again is logged once.
+        let mut told = None;
         while !stopped.load(Ordering::SeqCst) {
             // Blocks until a program opens the file to read it.
             let pipe = match std::fs::OpenOptions::new().write(true).open(path) {
@@ -204,7 +207,19 @@ mod unix {
             if stopped.load(Ordering::SeqCst) {
                 return;
             }
-            let text = values(&context, source);
+            let text = match values(&context, source) {
+                Ok(text) => {
+                    told = None;
+                    text
+                }
+                Err(error) => {
+                    if told.as_ref() != Some(&error.message) {
+                        terminal::warn(&format!("keynook: {}: {}", path.display(), error.message));
+                        told = Some(error.message);
+                    }
+                    String::new()
+                }
+            };
             let served = Instant::now();
             write(pipe, &text);
             // Within the burst a reader gets the same answer without another lookup. The pause
@@ -228,18 +243,11 @@ mod unix {
     }
 
     /// The file's text.
-    fn values(context: &Context, source: &Source) -> String {
-        let Ok(plan) = context
+    fn values(context: &Context, source: &Source) -> Result<String, KeynookError> {
+        let plan = context
             .keynook
-            .env_file_plan(&source.project, source.profile.as_ref())
-        else {
-            return String::new();
-        };
-        context
-            .keynook
-            .values(&plan)
-            .map(|values| env_files::render(&values))
-            .unwrap_or_default()
+            .env_file_plan(&source.project, source.profile.as_ref())?;
+        Ok(env_files::render(&context.keynook.values(&plan)?))
     }
 
     fn write(mut pipe: std::fs::File, text: &str) {

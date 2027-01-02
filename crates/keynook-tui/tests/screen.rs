@@ -25,6 +25,16 @@ struct TestHost {
     /// What the view asked of a newer version.
     asked: std::cell::RefCell<Vec<String>>,
     automatic: std::cell::RefCell<Automatic>,
+    /// What updating terminals and apps after a change fails with.
+    sync_fails: Cell<Option<&'static str>>,
+}
+
+impl TestHost {
+    fn synced(&self) -> Result<(), KeynookError> {
+        self.sync_fails
+            .get()
+            .map_or(Ok(()), |why| Err(KeynookError::new(why)))
+    }
 }
 
 impl Host for TestHost {
@@ -37,6 +47,12 @@ impl Host for TestHost {
     fn copy(&self, _: &SecretValue, _: u64) -> Result<(), KeynookError> {
         self.copied.set(self.copied.get() + 1);
         Ok(())
+    }
+    fn shared_changed(&self, _: Option<&KeyName>) -> Result<(), KeynookError> {
+        self.synced()
+    }
+    fn shells_changed(&self) -> Result<(), KeynookError> {
+        self.synced()
     }
     fn set_up_agents(&self) -> Result<String, KeynookError> {
         Ok("done for Claude Code".into())
@@ -129,6 +145,7 @@ fn new_host(home: &Path) -> TestHost {
         offer: Default::default(),
         asked: Default::default(),
         automatic: Automatic::Switch(true).into(),
+        sync_fails: Cell::new(None),
     }
 }
 
@@ -381,6 +398,63 @@ fn search_narrows_the_list() {
 }
 
 #[test]
+fn a_paste_goes_in_the_prompt_whole_and_runs_nothing_on_the_list() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path());
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "STRIPE_KEY");
+    screen.paste("dy", &host);
+    assert_eq!(screen.mode, Mode::Browse);
+
+    press(&mut screen, &host, KeyCode::Char('e'));
+    screen.paste("first-line\ndy", &host);
+    assert!(drawn(&mut screen).contains("more than one line"));
+    screen.paste("rk_test_pasted\n", &host);
+    press(&mut screen, &host, KeyCode::Enter);
+    let value = |name: &str| {
+        let name = KeyName::new(name).unwrap();
+        host.keynook.value(&name).unwrap().unwrap()
+    };
+    assert_eq!(value("STRIPE_KEY").exposed(), "rk_test_pasted");
+
+    press(&mut screen, &host, KeyCode::Char('/'));
+    screen.paste("str-ipe", &host);
+    assert_eq!(screen.search, "stripe");
+}
+
+#[test]
+fn ctrl_with_a_letter_types_nothing() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path());
+    let mut screen = Screen::new(&host);
+    press(&mut screen, &host, KeyCode::Char('a'));
+    let typed = |screen: &Screen| match &screen.mode {
+        Mode::Prompt { text, .. } => text.clone(),
+        other => panic!("no prompt: {other:?}"),
+    };
+    let key = |modifiers| KeyEvent::new(KeyCode::Char('v'), modifiers);
+    screen.handle(key(KeyModifiers::CONTROL), &host);
+    assert_eq!(typed(&screen), "");
+    // AltGr arrives as ctrl and alt, and types.
+    screen.handle(key(KeyModifiers::CONTROL | KeyModifiers::ALT), &host);
+    assert_eq!(typed(&screen), "V");
+}
+
+#[test]
+fn a_change_that_didnt_reach_terminals_and_apps_says_so() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path());
+    let name = KeyName::new("STRIPE_KEY").unwrap();
+    host.share(&name, true).unwrap();
+    host.sync_fails.set(Some("couldn't write .zshrc"));
+    let mut screen = Screen::new(&host);
+    select(&mut screen, &host, "STRIPE_KEY");
+    press(&mut screen, &host, KeyCode::Char('d'));
+    press(&mut screen, &host, KeyCode::Char('y'));
+    assert!(drawn(&mut screen).contains("couldn't write .zshrc"));
+}
+
+#[test]
 fn delete_asks_first() {
     let home = tempfile::tempdir().unwrap();
     let host = host(home.path());
@@ -432,6 +506,7 @@ fn empty_host(home: &Path, project: bool) -> TestHost {
         offer: Default::default(),
         asked: Default::default(),
         automatic: Automatic::Switch(true).into(),
+        sync_fails: Cell::new(None),
     };
     host.keynook.mark_welcomed().unwrap();
     host

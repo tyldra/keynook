@@ -167,7 +167,8 @@ impl Rename {
         context.keynook.rename(&old, &new)?;
         terminal::say(&format!("Renamed {old} to {new}."));
         if was_shared {
-            crate::share::sync(&context, std::slice::from_ref(&old));
+            let applied = crate::share::sync(&context, std::slice::from_ref(&old));
+            return crate::share::report(&applied);
         }
         Ok(())
     }
@@ -221,7 +222,8 @@ impl Remove {
         if context.keynook.remove(&name)? {
             terminal::say(&format!("Deleted {name}."));
             if was_shared {
-                crate::share::sync(&context, std::slice::from_ref(&name));
+                let applied = crate::share::sync(&context, std::slice::from_ref(&name));
+                return crate::share::report(&applied);
             }
             Ok(())
         } else {
@@ -267,7 +269,7 @@ impl List {
                     name: k.to_string(),
                 })
                 .collect();
-            println!(
+            outln!(
                 "{}",
                 serde_json::to_string_pretty(&listed).unwrap_or_default()
             );
@@ -286,9 +288,9 @@ impl List {
                     Ok(None) => "gone".into(),
                     Err(_) => "can't read".into(),
                 };
-                println!("{key:<width$}  {}", terminal::out(&hint, Style::Dim));
+                outln!("{key:<width$}  {}", terminal::out(&hint, Style::Dim));
             } else {
-                println!("{key}");
+                outln!("{key}");
             }
         }
         Ok(())
@@ -298,7 +300,7 @@ impl List {
 /// Names only, one per line.
 pub fn list_names(context: &Context) -> Outcome {
     for key in context.keynook.keys()? {
-        println!("{key}");
+        outln!("{key}");
     }
     Ok(())
 }
@@ -318,7 +320,7 @@ impl Get {
         let name = key_name(&self.name)?;
         require_person("print a value")?;
         let value = person_reads(&context, &name, self.profile.as_ref())?;
-        println!("{}", value.exposed());
+        outln!("{}", value.exposed());
         Ok(())
     }
 }

@@ -42,7 +42,8 @@ pub fn stdin_is_terminal() -> bool {
 }
 
 fn colours_allowed() -> bool {
-    std::env::var_os("NO_COLOR").is_none() && std::env::var("TERM").as_deref() != Ok("dumb")
+    std::env::var_os("NO_COLOR").is_none_or(|value| value.is_empty())
+        && std::env::var("TERM").as_deref() != Ok("dumb")
 }
 
 /// `text` in `style` when `stream` is a terminal that takes colour.
@@ -56,6 +57,27 @@ pub fn styled(text: &str, style: Style, stream: Stream) -> String {
 /// Styled for stdout, where most data goes.
 pub fn out(text: &str, style: Style) -> String {
     styled(text, style, Stream::Out)
+}
+
+/// Data on stdout. A reader that stopped early, as `head` does, is its own business; a full
+/// disk or another failed write ends the program.
+pub fn print(text: &str) {
+    let mut stdout = std::io::stdout().lock();
+    let written = stdout
+        .write_all(text.as_bytes())
+        .and_then(|()| stdout.flush());
+    match written {
+        Err(error) if error.kind() != std::io::ErrorKind::BrokenPipe => {
+            let _ = writeln!(std::io::stderr(), "keynook: couldn't write: {error}");
+            std::process::exit(1);
+        }
+        _ => {}
+    }
+}
+
+/// "1 key", "3 keys".
+pub fn count(number: usize, one: &str) -> String {
+    format!("{number} {one}{}", if number == 1 { "" } else { "s" })
 }
 
 /// A line for the person running keynook, on stderr.

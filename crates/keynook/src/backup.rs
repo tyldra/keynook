@@ -60,9 +60,9 @@ fn write(context: &Context, file: &Path, passphrase: &str) -> Result<String, Key
     let data = backup::encrypt(&contents, passphrase, backup::WORK_FACTOR)?;
     backup::save(file, &data)?;
     Ok(format!(
-        "Saved {} keys and {} profile values to {}",
-        contents.keys.len(),
-        contents.environment_values.len(),
+        "Saved {} and {} to {}",
+        terminal::count(contents.keys.len(), "key"),
+        terminal::count(contents.environment_values.len(), "profile value"),
         context.display(file)
     ))
 }
@@ -187,8 +187,10 @@ impl Restore {
         };
         let restored = backup::restore(&context.keynook, &contents)?;
         terminal::say(&format!(
-            "Restored {} keys and values; {} were there already; {} projects.",
-            restored.added, restored.same, restored.projects
+            "Restored {} and {}; already there: {}.",
+            terminal::count(restored.added, "value"),
+            terminal::count(restored.projects, "project"),
+            restored.same
         ));
         if !restored.kept.is_empty() {
             terminal::warn(&format!(

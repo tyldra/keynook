@@ -93,13 +93,13 @@ impl Status {
                     })
                     .collect(),
             };
-            println!(
+            outln!(
                 "{}",
                 serde_json::to_string_pretty(&json).unwrap_or_default()
             );
             return Ok(());
         }
-        println!(
+        outln!(
             "{}  {}",
             terminal::out(&project.name(), Style::Bold),
             terminal::out(&context.display(&project.root), Style::Dim)
@@ -118,32 +118,32 @@ impl Status {
                 _ if others.is_empty() => String::new(),
                 _ => format!("  (also {})", others.join(", ")),
             };
-            println!(
+            outln!(
                 "{}",
                 terminal::out(&format!("profile {environment}{rest}"), Style::Dim)
             );
         }
         if plan.entry.shell {
-            println!(
+            outln!(
                 "{}",
                 terminal::out("shells here load these keys", Style::Dim)
             );
         }
         if plan.entry.files {
             let files = served_files(&project.root, &plan.entry);
-            println!(
+            outln!(
                 "{}",
                 terminal::out(&format!("served as {}", files.join(" ")), Style::Dim)
             );
         }
-        println!();
+        outln!();
         let shown: Vec<_> = plan
             .needs
             .iter()
             .filter(|n| n.present || n.is_key())
             .collect();
         if shown.is_empty() {
-            println!("No keys needed here. Add a name with: keynook need NAME");
+            outln!("No keys needed here. Add a name with: keynook need NAME");
             return Ok(());
         }
         let width = shown
@@ -178,7 +178,7 @@ impl Status {
                     if state.present { "" } else { ", missing" }
                 );
             }
-            println!(
+            outln!(
                 "{mark} {:<width$}  {}",
                 need.name.as_str(),
                 terminal::out(&detail, Style::Dim)
@@ -186,7 +186,7 @@ impl Status {
         }
         let settings_like = plan.needs.len() - shown.len();
         if settings_like > 0 {
-            println!();
+            outln!();
             terminal::dim(&if settings_like == 1 {
                 "1 other name looks like a setting, not a key; Keynook leaves it alone.".to_owned()
             } else {

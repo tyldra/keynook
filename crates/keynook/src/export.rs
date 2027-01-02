@@ -22,9 +22,9 @@ use crate::{Failure, Outcome};
 ///                                               dev of two projects, a folder each
 ///
 /// The files go to a new folder in Downloads unless --to names a folder, or, for one file,
-/// the file itself: a name with a dot, such as --to .env.dev. Each is readable only by you, never replaces a file
-/// Keynook serves or one already there (unless --force), and is kept out of git. Values
-/// are never printed.
+/// the file itself: a name with a dot, such as --to .env.dev. Each is readable only by you,
+/// never replaces a file Keynook serves or one already there (unless --force), and is kept
+/// out of git. Values are never printed.
 #[derive(clap::Args, Debug)]
 #[command(verbatim_doc_comment)]
 pub struct Export {
@@ -111,17 +111,14 @@ impl Export {
             });
         }
         if self.json {
-            println!(
+            outln!(
                 "{}",
                 serde_json::to_string_pretty(&written).unwrap_or_default()
             );
             return Ok(());
         }
         for file in &written {
-            let count = match file.names.len() {
-                1 => "1 key".to_owned(),
-                n => format!("{n} keys"),
-            };
+            let count = terminal::count(file.names.len(), "key");
             terminal::say(&format!("Wrote {count} to {}", file.file));
             if !file.names.is_empty() {
                 terminal::dim(&format!("  {}", file.names.join(" ")));

@@ -22,8 +22,7 @@ pub fn sync(context: &Context, unshared: &[KeyName]) -> Applied {
         zdotdir: zdotdir.as_deref(),
         login_shell: login_shell.as_deref(),
     };
-    let values = context.keynook.shared_values().unwrap_or_default();
-    shared::apply(&place, &values, unshared, &SystemCommandRunner)
+    shared::sync(&context.keynook, &place, unshared, &SystemCommandRunner)
 }
 
 /// Puts the shell block in or takes it out after a project starts or stops loading its
@@ -142,7 +141,7 @@ impl Share {
                 .map(ToString::to_string)
                 .collect();
             if self.json {
-                println!(
+                outln!(
                     "{}",
                     serde_json::to_string_pretty(&Listed { shared }).unwrap_or_default()
                 );
@@ -150,7 +149,7 @@ impl Share {
                 terminal::say("No keys are shared. Share one with: keynook share NAME");
             } else {
                 for name in shared {
-                    println!("{name}");
+                    outln!("{name}");
                 }
             }
             return Ok(());
@@ -232,11 +231,11 @@ impl SharedHelper {
             let Some(shell) = self.shell.as_deref().and_then(Shell::parse) else {
                 return Err(Failure::usage("Name the shell: keynook __shared here zsh"));
             };
-            print!("{}", here(&context, shell));
+            terminal::print(&here(&context, shell));
             return Ok(());
         }
-        let values = context.keynook.shared_values().unwrap_or_default();
         if self.target == "session" {
+            let values = context.keynook.shared_values()?;
             if !context.environment.is_preview() {
                 shared::publish(&context.environment, &values, &[], &SystemCommandRunner);
             }
@@ -246,8 +245,16 @@ impl SharedHelper {
             return Err(Failure::usage(format!("Unknown shell: {}", self.target)));
         };
         shared::refresh_login_item(&context.environment, &context.executable);
+        // Without them the shell gets no session token either, so the next one asks again.
+        let values = match context.keynook.shared_values() {
+            Ok(values) => values,
+            Err(error) => {
+                terminal::warn(&format!("keynook: {}", error.message));
+                return Ok(());
+            }
+        };
         let token = shared::session_token(&context.environment);
-        print!("{}", shared::exports(shell, &values, token.as_deref()));
+        terminal::print(&shared::exports(shell, &values, token.as_deref()));
         Ok(())
     }
 }

@@ -44,7 +44,7 @@ impl SettingsCommand {
                 "mask": settings.mask,
                 "clipboard_seconds": settings.clipboard_seconds,
             });
-            println!(
+            outln!(
                 "{}",
                 serde_json::to_string_pretty(&json).unwrap_or_default()
             );
@@ -52,7 +52,7 @@ impl SettingsCommand {
         }
         let Some(name) = &self.name else {
             let row = |name: &str, value: String| {
-                println!("{name:<14} {value}");
+                outln!("{name:<14} {value}");
             };
             row("mask", on_off(settings.mask));
             row(

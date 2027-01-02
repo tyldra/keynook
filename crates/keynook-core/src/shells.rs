@@ -199,10 +199,9 @@ mod tests {
     }
 
     /// Runs the hook in a real shell through a few folder changes, with a stand-in for
-    /// Keynook that counts its runs. Says how many times it ran after each step.
+    /// Keynook that counts its runs. Returns how many times it ran after each step, and the
+    /// stamp the shell had recorded before each run.
     #[cfg(unix)]
-    /// How many times the hook ran Keynook after each step, and the stamp the shell had
-    /// recorded before each run.
     fn hook_runs(shell: Shell, program: &str) -> Option<(Vec<usize>, Vec<String>)> {
         use std::os::unix::fs::PermissionsExt;
         if std::process::Command::new(program)

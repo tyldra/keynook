@@ -130,17 +130,17 @@ impl Doctor {
     pub fn run(&self) -> Outcome {
         let context = Context::current();
         let mut problems = 0;
-        let good = |text: &str| println!("{} {text}", terminal::out("●", Style::Green));
+        let good = |text: &str| outln!("{} {text}", terminal::out("●", Style::Green));
         let mut bad = |text: &str, fix: &str| {
             problems += 1;
-            println!("{} {text}", terminal::out("○", Style::Yellow));
-            println!("  {}", terminal::out(fix, Style::Dim));
+            outln!("{} {text}", terminal::out("○", Style::Yellow));
+            outln!("  {}", terminal::out(fix, Style::Dim));
         };
         match context.keynook.keys() {
             Ok(keys) => good(&format!(
-                "The {} answers: {} keys.",
+                "The {} answers: {}.",
                 context.keynook.store_name,
-                keys.len()
+                terminal::count(keys.len(), "key")
             )),
             Err(error) => bad(&error.message, error.hint.as_deref().unwrap_or("")),
         }
@@ -154,7 +154,11 @@ impl Doctor {
             good("No keys in plain text in this project or your shell files.");
         } else {
             bad(
-                &format!("{} keys sit in plain text.", findings.len()),
+                &format!(
+                    "{} {} in plain text.",
+                    terminal::count(findings.len(), "key"),
+                    if findings.len() == 1 { "sits" } else { "sit" }
+                ),
                 "See and move them: keynook scan",
             );
         }
@@ -328,15 +332,15 @@ impl News {
         let (config, remote) = updates::remote();
         let items = config.items_for(&remote, None);
         if items.is_empty() {
-            println!("No news.");
+            outln!("No news.");
             return Ok(());
         }
         for (index, item) in items.iter().enumerate() {
             if index > 0 {
-                println!();
+                outln!();
             }
             for line in item.lines() {
-                println!("{line}");
+                outln!("{line}");
             }
         }
         Ok(())
@@ -370,10 +374,10 @@ impl Uninstall {
                 .keynook
                 .store
                 .stored_names()
-                .map(|k| k.len())
-                .unwrap_or(0);
+                .map(|names| format!(" ({} in all)", names.len()))
+                .unwrap_or_default();
             terminal::say(&format!(
-                "This deletes your {keys} keys and profile values from the {}, the agent skill, Keynook's settings and Keynook itself.",
+                "This deletes your keys and profile values{keys} from the {}, the agent skill, Keynook's settings and Keynook itself.",
                 context.keynook.store_name
             ));
             if !terminal::confirm("Uninstall Keynook?") {
@@ -383,13 +387,13 @@ impl Uninstall {
         backup_first(&context, self.no_backup)?;
         let (done, problems) = uninstall(&context);
         for line in &done {
-            println!("{line}");
+            outln!("{line}");
         }
         for problem in &problems {
             terminal::warn(problem);
         }
         if problems.is_empty() {
-            println!("Keynook is uninstalled.");
+            outln!("Keynook is uninstalled.");
             return Ok(());
         }
         Err(Failure::Exit(1))
@@ -455,10 +459,15 @@ pub fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
     }
     let shared: Vec<KeyName> = context.keynook.shared_keys().load().into_iter().collect();
     let file = context.keynook.shared_keys();
-    if (shells || !shared.is_empty()) && file.save(&Default::default()).is_ok() {
-        let taken_down = crate::share::sync(context, &shared);
-        done.extend(taken_down.done);
-        problems.extend(taken_down.problems);
+    if shells || !shared.is_empty() {
+        match file.save(&Default::default()) {
+            Ok(()) => {
+                let taken_down = crate::share::sync(context, &shared);
+                done.extend(taken_down.done);
+                problems.extend(taken_down.problems);
+            }
+            Err(error) => problems.push(error.message),
+        }
     }
     // Profiles served as .env files: the server removes its pipes as it stops; any left go too.
     let served: Vec<_> = context
@@ -506,14 +515,16 @@ pub fn uninstall(context: &Context) -> (Vec<String>, Vec<String>) {
             }
             if removed > 0 {
                 done.push(format!(
-                    "Deleted {removed} keys from the {}.",
+                    "Deleted {} from the {}.",
+                    terminal::count(removed, "key"),
                     context.keynook.store_name
                 ));
             }
             match context.keynook.remove_environment_values() {
                 Ok(0) => {}
                 Ok(gone) => done.push(format!(
-                    "Deleted {gone} project profile values from the {}.",
+                    "Deleted {} from the {}.",
+                    terminal::count(gone, "project profile value"),
                     context.keynook.store_name
                 )),
                 Err(error) => problems.push(error.message),

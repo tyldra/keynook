@@ -11,8 +11,8 @@ use crate::{Failure, Outcome};
 /// Without a name, lists them with the default one marked. With one, makes it the default:
 /// what keynook run, env-file and shells inside the project use when no profile is named.
 /// Every profile stays usable by name: keynook run --profile NAME, or .env.NAME with
-/// keynook env-file on. A name a profile doesn't hold
-/// comes from your own key of that name, so keys that are the same everywhere live once.
+/// keynook env-file on. A name a profile doesn't hold comes from your own key of that name,
+/// so keys that are the same everywhere live once.
 ///
 /// Add values with: keynook add KEY --profile qa, or start an empty one with --new.
 /// keynook profile qa --rename staging renames one, its values with it; --all lists every
@@ -101,8 +101,8 @@ impl Profile {
                     )));
                 }
                 if !terminal::confirm(&format!(
-                    "Delete {environment} and its {} values from {}? They can't be recovered.",
-                    keys.len(),
+                    "Delete {environment} and its {} from {}? They can't be recovered.",
+                    terminal::count(keys.len(), "value"),
                     project.name()
                 )) {
                     return Err(Failure::Exit(1));
@@ -110,7 +110,8 @@ impl Profile {
             }
             let gone = context.keynook.remove_environment(&project, &environment)?;
             terminal::say(&format!(
-                "Deleted {environment} and its {gone} values from {}.",
+                "Deleted {environment} and its {} from {}.",
+                terminal::count(gone, "value"),
                 project.name()
             ));
             return Ok(());
@@ -133,7 +134,7 @@ impl Profile {
             }
         }
         if self.json {
-            println!("{}", serde_json::to_string_pretty(&all).unwrap_or_default());
+            outln!("{}", serde_json::to_string_pretty(&all).unwrap_or_default());
             return Ok(());
         }
         if all.is_empty() {
@@ -144,9 +145,9 @@ impl Profile {
         }
         for (index, project) in all.iter().enumerate() {
             if index > 0 {
-                println!();
+                outln!();
             }
-            println!(
+            outln!(
                 "{}  {}",
                 terminal::out(&project.project, Style::Bold),
                 terminal::out(&project.folder, Style::Dim)
@@ -160,7 +161,7 @@ impl Profile {
         let entry = context.keynook.projects().load(project)?;
         let json = listed(context, project, &entry)?;
         if self.json {
-            println!(
+            outln!(
                 "{}",
                 serde_json::to_string_pretty(&json).unwrap_or_default()
             );
@@ -176,7 +177,7 @@ impl Profile {
         print_profiles(&json.environments, "");
         if json.current.is_none() {
             terminal::dim(
-                "None is current, so commands use your own keys. Choose one with: keynook profile NAME",
+                "None is the default, so commands use your own keys. Choose one with: keynook profile NAME",
             );
         }
         Ok(())
@@ -211,7 +212,7 @@ fn listed(
     })
 }
 
-/// One line a profile: ● on the default one, how many keys, and whether it asks each time.
+/// One line a profile: ● on the default one and how many keys each holds.
 fn print_profiles(listed: &[ListedEnvironment], indent: &str) {
     let width = listed.iter().map(|e| e.name.len()).max().unwrap_or(0);
     for environment in listed {
@@ -220,14 +221,11 @@ fn print_profiles(listed: &[ListedEnvironment], indent: &str) {
         } else {
             "○".to_owned()
         };
-        let mut detail = match environment.keys.len() {
-            1 => "1 key".to_owned(),
-            n => format!("{n} keys"),
-        };
+        let mut detail = terminal::count(environment.keys.len(), "key");
         if environment.current {
             detail.push_str(", default");
         }
-        println!(
+        outln!(
             "{indent}{mark} {:<width$}  {}",
             environment.name,
             terminal::out(&detail, Style::Dim)

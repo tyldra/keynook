@@ -46,7 +46,7 @@ impl Scan {
                     .as_ref()
                     .map(|environment| format!(" → {environment}"))
                     .unwrap_or_default();
-                println!(
+                outln!(
                     "{}  {}",
                     finding.name,
                     terminal::out(
