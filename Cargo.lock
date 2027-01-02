@@ -1145,7 +1145,7 @@ dependencies = [
 
 [[package]]
 name = "keynook"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "arboard",
  "base64",
@@ -1165,7 +1165,7 @@ dependencies = [
 
 [[package]]
 name = "keynook-core"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "age",
  "base64",
@@ -1188,7 +1188,7 @@ dependencies = [
 
 [[package]]
 name = "keynook-tui"
-version = "2.3.0"
+version = "2.3.1"
 dependencies = [
  "crossterm",
  "keynook-core",

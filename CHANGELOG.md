@@ -27,11 +27,24 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+## [2.3.1] - 2027-01-02
+
+**The release page lists each download once, with all checksums in one file.**
+
+### Action needed
+
+- Keynook 0.9.1 and older, installed with the script or by hand, can no longer
+  update itself: run the [install command](https://github.com/tyldra/keynook#install)
+  once. Newer versions, and copies from a package manager, need nothing.
+
 ### Changed
 
 - Each download is on the release once, with the version in its name, such as
-  `keynook-2.4.0-macos.tar.gz`. The copies without it, such as `keynook-macos.tar.gz`, are gone from the next release on, and links to
-  them stop working. ([#200](https://github.com/tyldra/keynook/pull/200))
+  `keynook-2.3.1-macos.tar.gz`. The copies without it, such as
+  `keynook-macos.tar.gz`, are gone, and links to them no longer work.
+  ([#200](https://github.com/tyldra/keynook/pull/200))
+- `SHA256SUMS` holds the checksum of every download, in place of a `.sha256`
+  file beside each. ([#201](https://github.com/tyldra/keynook/pull/201))
 
 ## [2.3.0] - 2027-01-02
 
@@ -484,7 +497,8 @@ None. This release needs no changes from you.
 - `keynook log` shows when Keynook gave out each key and which programs asked for it, such as `zsh ← login ← Terminal`, without ever recording a value ([#7](https://github.com/tyldra/keynook/pull/7), [#8](https://github.com/tyldra/keynook/pull/8), [#9](https://github.com/tyldra/keynook/pull/9)).
 - Install with Homebrew: `brew install --cask tyldra/tools/keynook`. Each release is built by GitHub Actions from its tag, for Apple silicon and Intel, with a SHA-256 checksum and a build provenance attestation.
 
-[Unreleased]: https://github.com/tyldra/keynook/compare/v2.3.0...HEAD
+[Unreleased]: https://github.com/tyldra/keynook/compare/v2.3.1...HEAD
+[2.3.1]: https://github.com/tyldra/keynook/compare/v2.3.0...v2.3.1
 [2.3.0]: https://github.com/tyldra/keynook/compare/v2.2.0...v2.3.0
 [2.2.0]: https://github.com/tyldra/keynook/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/tyldra/keynook/compare/v2.0.2...v2.1.0
