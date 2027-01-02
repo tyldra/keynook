@@ -28,8 +28,8 @@
 #   sbom      an SPDX list of every dependency Cargo.lock pins
 #   attest    build provenance and the SBOM for every archive and package,
 #             signed in a job that runs no project code
-#   publish   the GitHub release with the archives, packages, their checksums,
-#             the install scripts and the formula
+#   publish   the GitHub release with the archives, packages, the install
+#             scripts and SHA256SUMS
 #   homebrew  a pull request with the new formula in tyldra/homebrew-tools, which
 #             merges itself once the tap's CI passes
 #   scoop     the same for the manifest in tyldra/scoop-bucket
@@ -493,7 +493,7 @@ jobs:
           files=()
           for archive in "${archives[@]}"; do
             (cd "$dist" && sha256sum --check "$archive.sha256")
-            files+=("$dist/$archive" "$dist/$archive.sha256")
+            files+=("$dist/$archive")
           done
           sha() { awk '{ print $1 }' "$dist/keynook-$version-$1.sha256"; }
           macos=$(sha macos.tar.gz)
@@ -501,12 +501,12 @@ jobs:
           linux_aarch64=$(sha linux-aarch64.tar.gz)
           windows_x86_64=$(sha windows-x86_64.zip)
           windows_aarch64=$(sha windows-aarch64.zip)
-          ./scripts/formula.sh "$version" "$macos" "$linux_x86_64" "$linux_aarch64" > "$dist/keynook.rb"
           ./scripts/install-scripts.sh "$version" "$macos" "$linux_x86_64" "$linux_aarch64" \
             "$windows_x86_64" "$windows_aarch64" "$dist"
+          (cd "$dist" && sha256sum "${archives[@]}" install.sh install.ps1 > SHA256SUMS)
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "Keynook $version" --notes-file "$RUNNER_TEMP/notes.md" \
-            "${files[@]}" "$dist/keynook.rb" "$dist/install.sh" "$dist/install.ps1"
+            "${files[@]}" "$dist/install.sh" "$dist/install.ps1" "$dist/SHA256SUMS"
           {
             echo "version=$version"
             echo "macos=$macos"
@@ -525,11 +525,11 @@ jobs:
           dist="$RUNNER_TEMP/dist"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$RUNNER_TEMP/published"
           cd "$RUNNER_TEMP/published"
+          sha256sum --check --strict SHA256SUMS
           for file in *; do
             cmp "$file" "$dist/$file"
             case $file in
-              keynook.rb | install.sh | install.ps1) ;;
-              *.sha256) sha256sum --check --strict "$file" ;;
+              SHA256SUMS | install.sh | install.ps1) ;;
               *) gh attestation verify "$file" --repo "$GITHUB_REPOSITORY" \
                    --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml" \
                    --source-ref "refs/tags/$TAG" >/dev/null ;;

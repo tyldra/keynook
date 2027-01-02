@@ -79,8 +79,12 @@ for platform in macos.tar.gz linux-x86_64.tar.gz linux-aarch64.tar.gz windows-x8
   archives+=("keynook-$version-$platform")
 done
 for archive in "${archives[@]}"; do
-  gh release download "v$version" --repo "$repository" --dir "$work" --pattern "$archive" --pattern "$archive.sha256"
-  (cd "$work" && shasum -a 256 --check --quiet "$archive.sha256")
+  # One SHA256SUMS for the whole release; up to 2.3.0 each archive has a .sha256 beside it.
+  gh release download "v$version" --repo "$repository" --dir "$work" --skip-existing \
+    --pattern "$archive" --pattern "$archive.sha256" --pattern SHA256SUMS
+  sums=SHA256SUMS
+  [[ -f $work/$sums ]] || sums="$archive.sha256"
+  (cd "$work" && awk -v name="$archive" '$2 == name' "$sums" | shasum -a 256 --check --quiet -)
   gh attestation verify "$work/$archive" --repo "$repository" --source-ref "refs/tags/v$version" \
     --signer-workflow "$repository/.github/workflows/release.yml" >/dev/null
   echo "sign-release: $archive was built by the release workflow from v$version"

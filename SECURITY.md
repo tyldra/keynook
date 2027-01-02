@@ -89,10 +89,11 @@ disclosure. Maintainers will agree a disclosure date with you.
 
 ## Verifying releases
 
-Each archive and package ships with a `.sha256` file beside it and a build
-provenance attestation. Verify a download in the folder that holds both:
+Each release lists the SHA-256 checksum of every file in `SHA256SUMS`, and each
+archive and package has a build provenance attestation. Verify a download in the
+folder that holds both (up to 2.3.0, each file has its own `.sha256` instead):
 
 ```sh
-sha256sum --check keynook-<version>-<system>.tar.gz.sha256   # macOS: shasum -a 256 --check
+sha256sum --check --ignore-missing SHA256SUMS   # macOS: shasum -a 256, same options
 gh attestation verify keynook-<version>-<system>.tar.gz --repo tyldra/keynook
 ```
