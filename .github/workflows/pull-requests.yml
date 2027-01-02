@@ -87,7 +87,7 @@ jobs:
               AGENTS.md | */AGENTS.md | CLAUDE.md | */CLAUDE.md | GEMINI.md | */GEMINI.md) return 0 ;;
               .claude/* | .agents/* | .cursor/* | .mcp.json) return 0 ;;
               */.claude/* | */.agents/* | */.cursor/* | */.mcp.json) return 0 ;;
-              scripts/check.sh | scripts/ci-scope.*) return 0 ;;
+              scripts/check.sh | scripts/ci-scope.* | scripts/lint-platforms.sh) return 0 ;;
               # The scripts people run to install Keynook, and the scripts that
               # build, sign and describe a release, its packages and manifests.
               packaging/* | scripts/install.sh | scripts/install-scripts.sh) return 0 ;;
@@ -250,7 +250,7 @@ jobs:
           case $answer in
             'Commands in the terminal') area='area: commands' ;;
             'The full-screen view') area='area: full-screen view' ;;
-            'Storing, sharing or approving keys') area='area: key storage' ;;
+            'Storing or sharing keys') area='area: key storage' ;;
             'Projects and profiles') area='area: projects' ;;
             'Shell startup') area='area: shell' ;;
             'Installing, updating or uninstalling') area='area: install and update' ;;

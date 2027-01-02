@@ -39,6 +39,16 @@ updates:
     labels:
       - dependencies
     groups:
+      # These share traits such as digest's, so a new major version of one
+      # builds only with the others': they move together, majors included.
+      rustcrypto:
+        patterns:
+          - chacha20poly1305
+          - ed25519-dalek
+          - hkdf
+          - hmac
+          - scrypt
+          - sha2
       minor-and-patch:
         update-types:
           - minor
