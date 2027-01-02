@@ -5,7 +5,7 @@
 <h1 align="center">Keynook</h1>
 
 <p align="center">
-  <strong>API key manager that shares keychain keys by name and serves .env files</strong>
+  <strong>API key manager that keeps keys in your keychain and out of .env files</strong>
 </p>
 
 <p align="center">
