@@ -71,23 +71,30 @@ Or with Homebrew:
 brew install tyldra/tools/keynook
 ```
 
-The script's copy updates itself. Homebrew updates its own.
-
 ### Windows
 
-For x86_64 and Arm. In PowerShell or the command prompt:
+For x86_64 and Arm. In PowerShell:
 
 ```powershell
+irm https://github.com/tyldra/keynook/releases/latest/download/install.ps1 | iex
+```
+
+It checks the download against its checksum and installs for you alone, without an administrator, in `%LOCALAPPDATA%\Programs\keynook`, which it adds to your `Path`. Set `KEYNOOK_INSTALL_DIR` for another folder, and `KEYNOOK_NO_MODIFY_PATH` to leave `Path` alone.
+
+<details>
+<summary>From the command prompt</summary>
+
+```bat
 powershell -ExecutionPolicy Bypass -c "irm https://github.com/tyldra/keynook/releases/latest/download/install.ps1 | iex"
 ```
 
-Or with curl, in the command prompt:
+Or with curl:
 
 ```bat
 curl -fsSLo "%TEMP%\keynook-install.ps1" https://github.com/tyldra/keynook/releases/latest/download/install.ps1 && powershell -ExecutionPolicy Bypass -File "%TEMP%\keynook-install.ps1"
 ```
 
-Both check the download against its checksum and install for you alone, without an administrator, in `%LOCALAPPDATA%\Programs\keynook`, which they add to your `Path`. Set `KEYNOOK_INSTALL_DIR` for another folder, and `KEYNOOK_NO_MODIFY_PATH` to leave `Path` alone.
+</details>
 
 Or with Scoop:
 
@@ -95,8 +102,6 @@ Or with Scoop:
 scoop bucket add tyldra https://github.com/tyldra/scoop-bucket
 scoop install keynook
 ```
-
-The script's copy updates itself. Scoop updates its own.
 
 ### Linux
 
@@ -106,7 +111,7 @@ For any distribution, on x86_64 and aarch64. Keynook needs a Secret Service, whi
 curl -fsSL https://github.com/tyldra/keynook/releases/latest/download/install.sh | sh
 ```
 
-It installs as on macOS and updates itself. Homebrew works here too, with the command under macOS. Or use Tyldra's signed package repositories, and your system's updates keep Keynook current:
+It installs as on macOS. Homebrew works here too, with the command under macOS. Or use Tyldra's signed package repositories, and your system's updates keep Keynook current:
 
 **Debian and Ubuntu**
 
@@ -312,10 +317,6 @@ Every key the view takes is listed in [Commands and keys](docs/commands.md#full-
 
 ## FAQ
 
-### How do I keep API keys out of .env files?
-
-Add each key once with `keynook add NAME`, then start programs with `keynook run -- <command>`. For tools that read a `.env` file themselves, `keynook env-file on` serves `.env`, `.env.dev`, `.env.qa` and the rest from the secret store, so nothing with a value is written to disk or committed. See [Profiles as .env files](docs/profiles.md#profiles-as-env-files).
-
 ### How is it different from dotenv, direnv or a password manager's CLI?
 
 dotenv and direnv read values from files in the project, where they sit on disk in plain text. Keynook keeps them in the secret store your system already has and reads only the names from the project. A password manager's CLI keeps values in its own vault and needs an account; Keynook needs no account, server or sign-in.
@@ -324,17 +325,13 @@ dotenv and direnv read values from files in the project, where they sit on disk 
 
 It can run programs with them, but Keynook won't show it a value: `get`, `copy` and `--no-mask` work only for a person at a terminal, and `run` masks values in a command's output. A shared key, a project's key in its own shell, or a `.env` file Keynook serves is readable by any program there, agents included. Keep a key private and use `keynook run` when that matters.
 
-### Does it work on Linux and Windows?
-
-Yes. Linux uses the Secret Service (GNOME Keyring or KWallet), and Windows uses Credential Manager. Serving `.env` files works on macOS and Linux, not Windows.
-
 ## Update and uninstall
 
-`keynook update` installs the newest version the way this copy was installed. A copy from an install script also updates itself unless you run `keynook update --auto off`; one from a package manager updates with your other packages. When a newer version is out, the full-screen view offers it in a panel: `u` updates Keynook and opens it again, `l` waits a day and `s` skips that version. **Update automatically** on its Settings page is the same switch as `--auto`.
+`keynook update` installs the newest version the way this copy was installed. A copy from an install script or from Homebrew also updates itself unless you run `keynook update --auto off`; one from Scoop or a Linux package manager updates with your other packages. When a newer version is out, the full-screen view offers it in a panel: `u` updates Keynook and opens it again, `l` waits a day and `s` skips that version. **Update automatically** on its Settings page is the same switch as `--auto`.
 
 To remove Keynook and everything it added, your keys included, run `keynook uninstall` rather than your package manager's uninstall: it removes the program with the package manager that installed it. Before it deletes anything, it saves an encrypted backup of every key to your Downloads folder, named `Keynook KEYS (DO NOT TOUCH BACKUP) <date>.age`, after you choose its passphrase; `--no-backup` skips that. Your package manager's own uninstall removes only the program and leaves your keys in the store.
 
-**Coming from 0.x:** the first command after the update removes what 0.x set up: the block in your shell's startup file, the login item, the keys it put in the login session and its old files. Your keys stay where they are. A project's 0.x `.keynook` file still lists its names, and the profile it had becomes `keynook use` choices. Terminals and apps no longer get keys by themselves: start programs with `keynook run`. The [changelog](CHANGELOG.md) lists what changed.
+**Coming from 0.x:** the first command after the update removes what 0.x set up, and your keys stay where they are. The [changelog](CHANGELOG.md) lists what changed.
 
 ## Development
 
@@ -355,7 +352,7 @@ KEYNOOK_STORE_TESTS=1 ./scripts/check.sh       # also the test that uses your sy
 
 ## Contributing
 
-Contributions are welcome: open an issue first, then a pull request that names it. Read [CONTRIBUTING.md](CONTRIBUTING.md) and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+Contributions are welcome. For anything larger than a small fix, open an issue first. Read [CONTRIBUTING.md](CONTRIBUTING.md) and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Security
 

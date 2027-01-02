@@ -1,8 +1,8 @@
 # Remote config
 
 Keynook reads `app.json` from the `feed` branch with every update check: in the
-background at most once an hour after a command, and at login through the
-login agent. It keeps the last copy whose signature checked out, so its
+background, at most once an hour, after a command typed in a terminal or while
+the full-screen view is open. It keeps the last copy whose signature checked out, so its
 messages show right after an update, even offline.
 
 What it can change without a release:
@@ -48,9 +48,8 @@ git -C ../keynook-feed commit -m "feed: <what changed>"
 git -C ../keynook-feed push origin feed
 ```
 
-This folder on `main` is the copy versions up to 1.0.0 read. The release that
-moves them to the `feed` branch is signed into it once by hand
-(`./scripts/sign-release.sh <version>`); after that it stays as it is.
+This folder on `main` is the copy versions up to 1.0.0 read. It names 1.1.0,
+the release that moves them to the `feed` branch, and stays as it is.
 
 The test `the_repositorys_own_feed_verifies_and_a_changed_byte_does_not` fails
 when this folder's two files don't match. The

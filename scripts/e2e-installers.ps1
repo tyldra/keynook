@@ -16,15 +16,15 @@ shim, cached download and bucket, the program's folder and its Path entry.
 
   pwsh -File scripts/e2e-installers.ps1 -Archive <keynook-<version>-windows-<arch>.zip>
 
-It runs only with CI=true and KEYNOOK_E2E_REAL=1, like the real part of
+It runs only on GitHub Actions with KEYNOOK_E2E_REAL=1, like the real part of
 scripts/e2e-test.sh: keynook uninstall deletes the keys of whoever runs it.
 #>
 param([Parameter(Mandatory)] [string] $Archive)
 $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 
-if ($env:CI -ne 'true' -or $env:KEYNOOK_E2E_REAL -ne '1') {
-  Write-Host 'e2e-installers: skipped: runs only on a CI runner with KEYNOOK_E2E_REAL=1'
+if ($env:CI -ne 'true' -or $env:GITHUB_ACTIONS -ne 'true' -or $env:KEYNOOK_E2E_REAL -ne '1') {
+  Write-Host 'e2e-installers: skipped: runs only on a GitHub Actions runner with KEYNOOK_E2E_REAL=1'
   exit 0
 }
 function Ok([string] $what) { Write-Host "e2e-installers: ok: $what" }
@@ -173,7 +173,9 @@ try {
       Set-Content -LiteralPath $batch -Value "@powershell -ExecutionPolicy Bypass -c `"irm $base/$which/install.ps1 | iex`""
       cmd.exe /d /c $batch 2>&1 | Out-Host
     } else {
-      powershell.exe -ExecutionPolicy Bypass -c "irm $base/$which/install.ps1 | iex" 2>&1 | Out-Host
+      # The README's first command, typed in a PowerShell that runs no script files, as
+      # Windows starts it unless someone changed that.
+      powershell.exe -ExecutionPolicy Restricted -c "irm $base/$which/install.ps1 | iex" 2>&1 | Out-Host
     }
     $script:scriptExit = $LASTEXITCODE
   }

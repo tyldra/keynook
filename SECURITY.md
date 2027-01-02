@@ -26,9 +26,9 @@ A file `keynook export` writes holds values in plain text, readable only by
 you, because that is its purpose.
 
 In scope as well: `keynook` showing a message, flag or value from
-`feed/app.json` that isn't signed with the key it carries, a copy from the
-install script or by hand installing an archive that file doesn't list, an
-automatic Homebrew update from a formula that doesn't match it, and any change
+`app.json` on the `feed` branch that isn't signed with the key it carries, a
+copy from the install script or by hand installing an archive that file doesn't
+list, an automatic Homebrew update from a formula that doesn't match it, and any change
 Keynook makes outside its own folder (`~/.config/keynook`, or
 `%APPDATA%\keynook` on Windows) other than what
 [Everything Keynook adds](docs/how-it-works.md#everything-keynook-adds) lists,
