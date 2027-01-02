@@ -225,7 +225,7 @@ mod unix {
                 );
             }
         }
-        exclude_from_git(&project.root, &path);
+        exclude_from_git(&path);
         if command.is_empty() {
             terminal::say(&format!(
                 "Serving {} for {}. Press Ctrl-C to stop; the pipe goes with it.",
@@ -299,26 +299,14 @@ mod unix {
         }
     }
 
-    /// Keeps the pipe out of `git status` without touching the project's .gitignore.
-    pub fn exclude_from_git(root: &Path, path: &Path) {
-        let Ok(relative) = path.strip_prefix(root) else {
-            return;
-        };
-        let exclude = root.join(".git/info/exclude");
-        if !root.join(".git").is_dir() {
-            return;
+    /// Keeps the pipe out of `git status`. It holds no value on disk, so one git can see only
+    /// gets a warning.
+    pub fn exclude_from_git(path: &Path) {
+        if let Err(error) = keynook_core::git_exclude::exclude(path) {
+            terminal::warn(&format!(
+                "keynook: couldn't keep {} out of git: {error}",
+                path.display()
+            ));
         }
-        let line = format!("/{}", relative.display());
-        let text = std::fs::read_to_string(&exclude).unwrap_or_default();
-        if text.lines().any(|l| l.trim() == line) {
-            return;
-        }
-        let _ = std::fs::create_dir_all(root.join(".git/info"));
-        let separator = if text.is_empty() || text.ends_with('\n') {
-            ""
-        } else {
-            "\n"
-        };
-        let _ = std::fs::write(&exclude, format!("{text}{separator}{line}\n"));
     }
 }

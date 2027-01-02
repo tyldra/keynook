@@ -7,6 +7,7 @@ pub mod dotenv;
 pub mod env_files;
 pub mod error;
 pub mod export;
+pub mod git_exclude;
 pub mod key_name;
 pub mod keynook;
 pub mod legacy;

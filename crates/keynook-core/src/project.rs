@@ -91,21 +91,24 @@ impl Project {
     }
 }
 
-/// The text of a repository's config. `.git` is a folder, or in a worktree or submodule a
-/// file that points at one, whose `commondir` holds the shared config.
+/// The folder that holds a repository's config and `info`. `.git` is that folder, or in a
+/// worktree or submodule a file that points at one, whose `commondir` names the shared one.
+pub(crate) fn git_folder(git: &Path) -> Option<PathBuf> {
+    if git.is_dir() {
+        return Some(git.to_owned());
+    }
+    let text = std::fs::read_to_string(git).ok()?;
+    let target = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
+    let target = git.parent()?.join(target);
+    Some(match std::fs::read_to_string(target.join("commondir")) {
+        Ok(common) => target.join(common.trim()),
+        Err(_) => target,
+    })
+}
+
+/// The text of a repository's config.
 fn git_config(git: &Path) -> Option<String> {
-    let folder = if git.is_dir() {
-        git.to_owned()
-    } else {
-        let text = std::fs::read_to_string(git).ok()?;
-        let target = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
-        let target = git.parent()?.join(target);
-        match std::fs::read_to_string(target.join("commondir")) {
-            Ok(common) => target.join(common.trim()),
-            Err(_) => target,
-        }
-    };
-    std::fs::read_to_string(folder.join("config")).ok()
+    std::fs::read_to_string(git_folder(git)?.join("config")).ok()
 }
 
 /// The `url` under `[remote "origin"]`.
