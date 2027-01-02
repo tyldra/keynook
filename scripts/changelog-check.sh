@@ -1,17 +1,25 @@
 #!/usr/bin/env bash
-# Checks CHANGELOG.md on every pull request, before a mistake can reach a release:
+# Checks the changelog on every pull request, before a mistake can reach a release:
 #
-# - Unreleased and the newest version use the known headings, in order, none of them empty.
-# - The newest version passes scripts/release-notes.sh, which builds its release page.
-# - In the pull request that adds a version, every entry links its pull request.
-# - A pull request titled feat, fix, perf or with a "!" changes CHANGELOG.md, or has a line
-#   in its description that says why not: "No changelog: <reason>". The scopes ci, release,
-#   scripts and test are left out: users don't see those.
+# - Unreleased and the newest version use the known headings, in order, none of them empty,
+#   and scripts/changelog.sh can fold the files in changelog.d/.
+# - The newest version passes scripts/release-notes.sh, which builds its release page. In a
+#   project without that script, a new version needs a one-sentence summary in bold and
+#   Action needed.
+# - In the pull request that adds a version, every entry links its pull request and no file is
+#   left in changelog.d/.
+# - A pull request titled feat, fix, perf or with a "!" adds its entry: a file in changelog.d/,
+#   or a line in CHANGELOG.md where there is no such folder. Or a line in its description says
+#   why not: "No changelog: <reason>". The scopes ci, release, scripts and test are left out:
+#   users don't see those.
 #
 #   ./scripts/changelog-check.sh [base]
 #
 # base is the commit to compare with; without it only the first two are checked.
 # PR_TITLE and PR_BODY hold the pull request's title and description.
+#
+# In CI it is a job of its own that the required check needs: check out with fetch-depth 2, read
+# the title and description with `gh api` so a rerun sees an edit, and pass HEAD^1 as base.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 base=${1:-}
@@ -71,24 +79,43 @@ for version in Unreleased $newest; do
     if [ -n "$line" ]; then problem "$version: $line"; fi
   done <<<"$(section "## [$version]" | headings)"
 done
-if [ -n "$newest" ]; then ./scripts/release-notes.sh "$newest" >/dev/null || failed=1; fi
+if [ -n "$newest" ] && [ -x scripts/release-notes.sh ]; then
+  ./scripts/release-notes.sh "$newest" >/dev/null || failed=1
+fi
+fragments=$(find changelog.d -name '*.md' ! -name README.md 2>/dev/null || true)
+if [ -n "$fragments" ]; then ./scripts/changelog.sh print >/dev/null || failed=1; fi
 
 if [ -n "$base" ]; then
   before=$(git show "$base:CHANGELOG.md")
   if [ -n "$newest" ] && ! grep -qF "## [$newest]" <<<"$before"; then
+    if [ -n "$fragments" ]; then
+      problem "$newest: run scripts/changelog.sh release, these are not in it: $(paste -sd ' ' - <<<"$fragments")"
+    fi
+    if [ ! -x scripts/release-notes.sh ]; then
+      first=$(section "## [$newest]" | sed -n '/[^[:space:]]/{p;q;}')
+      [[ $first =~ ^\*\*.+\*\*$ ]] || problem "$newest: it must open with one sentence in bold, on one line, that sums it up"
+      section "## [$newest]" | grep '^### Action needed$' >/dev/null ||
+        problem "$newest: no \"### Action needed\" (\"None. This release needs no changes from you.\" when empty)"
+    fi
     while IFS= read -r line; do
       if [ -n "$line" ]; then problem "$newest: no pull request link in: $line"; fi
     done <<<"$(section "## [$newest]" | unlinked)"
   fi
 
+  if [ -d changelog.d ]; then
+    entry=$(git diff --name-only --diff-filter=AM "$base" HEAD -- 'changelog.d/*.md' ':!changelog.d/README.md')
+    where='a file in changelog.d/ (its README.md has an example)'
+  else
+    entry=$(git diff --name-only "$base" HEAD -- CHANGELOG.md)
+    where='a line under Unreleased in CHANGELOG.md'
+  fi
   title=${PR_TITLE:-}
   visible='^(feat|fix|perf)(\([^)]*\))?:|^[a-z]+(\([^)]*\))?!:'
   internal='^[a-z]+\((ci|release|scripts|test)\):'
   reason='^No changelog: *[^[:space:]]'
-  if [[ $title =~ $visible && ! $title =~ $internal ]] &&
-    git diff --quiet "$base" HEAD -- CHANGELOG.md &&
+  if [[ $title =~ $visible && ! $title =~ $internal && -z $entry ]] &&
     ! grep -qE "$reason" <<<"${PR_BODY:-}"; then
-    problem 'users will notice this change, so add a line under Unreleased in CHANGELOG.md.'
+    problem "users will notice this change, so add $where."
     echo 'If they will not, put "No changelog: <reason>" on a line of the description and run this check again.' >&2
   fi
 fi
