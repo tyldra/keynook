@@ -1,7 +1,7 @@
 //! `keynook env-file`: a `.env` that is never written to disk.
 
 use crate::Outcome;
-use crate::context::Context;
+use crate::context::{Context, VERSION};
 use crate::terminal;
 
 /// Serve the project's .env files without writing them to disk.
@@ -78,7 +78,7 @@ fn turn(on: bool) -> Outcome {
             );
             terminal::say(&format!("  {launcher} __serve"));
         } else {
-            env_files::start_service(environment, &launcher, &SystemCommandRunner, false)?;
+            env_files::start_service(environment, &launcher, VERSION, &SystemCommandRunner)?;
         }
         terminal::say(&format!(
             "{} now has {}, served by Keynook with nothing on disk. Tools that read them get their values; a new profile adds its own.",

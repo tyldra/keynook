@@ -69,14 +69,17 @@ impl Upgrade<'_> {
             self.zdotdir,
             self.executable,
         ));
-        // The .env file server, started again so it runs this version.
+        // The .env file server, started again once so it runs this version.
         let may_change_home = !self.environment.is_preview() || self.environment.home_is_stand_in();
         let service = crate::env_files::service_file(self.environment).filter(|f| f.exists());
         if may_change_home && service.is_some() {
             let launcher = crate::shared::login_launcher(self.environment, self.executable);
-            if let Err(error) =
-                crate::env_files::start_service(self.environment, &launcher, self.runner, true)
-            {
+            if let Err(error) = crate::env_files::start_service(
+                self.environment,
+                &launcher,
+                self.version,
+                self.runner,
+            ) {
                 moved.problems.push(error.message);
             }
         }
@@ -177,6 +180,45 @@ old line
             "alias ll=ls\n",
             "a file without the block is left alone"
         );
+    }
+
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    #[test]
+    fn a_step_that_keeps_failing_restarts_the_env_file_server_only_once() {
+        let home = tempfile::tempdir().unwrap();
+        let environment = KeynookEnvironment::new(|_| None, home.path().to_owned());
+        // A 0.x block without its last line: the clean-up fails until the person mends it.
+        let broken = format!("{}\nold line\n", legacy::BEGIN);
+        std::fs::write(home.path().join(".zshrc"), broken).unwrap();
+        let runner = ScriptedRunner::default();
+        let restarts = || {
+            let restart = if cfg!(target_os = "macos") {
+                "bootstrap"
+            } else {
+                "restart"
+            };
+            let calls = runner.calls.lock().unwrap();
+            calls
+                .iter()
+                .filter(|(_, arguments, _)| arguments.iter().any(|a| a == restart))
+                .count()
+        };
+        let launcher = crate::shared::login_launcher(&environment, "keynook");
+        crate::env_files::start_service(&environment, &launcher, "1.0.0", &runner).unwrap();
+        assert_eq!(restarts(), 1);
+
+        for (version, expected) in [("1.0.1", 2), ("1.0.1", 2), ("1.0.2", 3), ("1.0.2", 3)] {
+            let upgrade = Upgrade {
+                environment: &environment,
+                version,
+                zdotdir: None,
+                executable: "keynook",
+                runner: &runner,
+            };
+            assert!(upgrade.due());
+            assert_eq!(upgrade.run(BTreeSet::new).problems.len(), 1);
+            assert_eq!(restarts(), expected, "{version}");
+        }
     }
 
     #[test]
