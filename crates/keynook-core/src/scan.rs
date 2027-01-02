@@ -3,6 +3,7 @@
 //! Looks in the project's `.env` files, the shell's startup files and its history. Findings
 //! name files, lines and keys, never values.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use crate::dotenv::{self, Content};
@@ -158,24 +159,55 @@ fn history_assignments(line: &str) -> Vec<(KeyName, String)> {
         Some(rest) => rest.split_once(';').map_or(rest, |(_, command)| command),
         None => line,
     };
-    let mut found = Vec::new();
-    for word in command.split_whitespace() {
-        let Some((name, value)) = word.split_once('=') else {
-            continue;
-        };
-        let value = value.trim_matches(|c| c == '"' || c == '\'');
-        if value.is_empty()
-            || value.contains('$')
-            || value.contains('`')
-            || !needs::looks_secret(name)
-        {
-            continue;
-        }
-        if let Ok(name) = KeyName::new(name) {
-            found.push((name, value.to_owned()));
+    words(command)
+        .into_iter()
+        .filter_map(|word| {
+            let (name, value) = word.split_once('=')?;
+            if value.is_empty() || !needs::looks_secret(name) {
+                return None;
+            }
+            Some((KeyName::new(name).ok()?, value.to_owned()))
+        })
+        .collect()
+}
+
+/// The words of a command line as the shell would read them, quotes and escapes taken out.
+/// Leaves out a word only the shell can work out ($ or a backtick), and one that goes on in the
+/// next line: storing part of a value would lose the rest with its line.
+fn words(command: &str) -> Vec<String> {
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut is_literal = true;
+    let mut quote = None;
+    let mut characters = command.chars();
+    while let Some(character) = characters.next() {
+        match (quote, character) {
+            (Some(open), _) if character == open => quote = None,
+            (Some('\''), _) => word.push(character),
+            (_, '$' | '`') => is_literal = false,
+            (Some(_), '\\') => match characters.next() {
+                Some(next @ ('"' | '\\' | '$' | '`')) => word.push(next),
+                Some(next) => word.extend(['\\', next]),
+                None => return words,
+            },
+            (None, '\\') => match characters.next() {
+                Some(next) => word.push(next),
+                None => return words,
+            },
+            (None, '"' | '\'') => quote = Some(character),
+            (None, ';' | '&' | '|' | '(' | ')' | '<' | '>') | (None, ' ' | '\t' | '\r') => {
+                if std::mem::replace(&mut is_literal, true) && !word.is_empty() {
+                    words.push(std::mem::take(&mut word));
+                }
+                word.clear();
+            }
+            _ => word.push(character),
         }
     }
-    found
+    if quote.is_none() && is_literal && !word.is_empty() {
+        words.push(word);
+    }
+    words
 }
 
 /// The value a finding points at, read again from its file.
@@ -188,14 +220,7 @@ pub fn value_of(finding: &Finding) -> Result<SecretValue> {
         .into_iter()
         .find(|(line, name, _)| *line == finding.line && name == &finding.name)
         .map(|(_, _, value)| value)
-        .ok_or_else(|| {
-            KeynookError::new(format!(
-                "{} changed: line {} no longer sets {}.",
-                finding.file.display(),
-                finding.line,
-                finding.name
-            ))
-        })?;
+        .ok_or_else(|| changed(finding))?;
     SecretValue::new(value).map_err(|error| {
         KeynookError::new(format!(
             "{} on line {}: {error}",
@@ -204,14 +229,62 @@ pub fn value_of(finding: &Finding) -> Result<SecretValue> {
     })
 }
 
-/// Deletes the lines `numbers` (1-based) from `file`, keeping everything else byte for byte.
-pub fn remove_lines(file: &Path, numbers: &[usize]) -> Result<()> {
+fn changed(finding: &Finding) -> KeynookError {
+    KeynookError::new(format!(
+        "{} changed: line {} no longer sets {}.",
+        finding.file.display(),
+        finding.line,
+        finding.name
+    ))
+}
+
+/// Deletes the lines of `moved`, each with the value now stored for it, from their files. A line
+/// that also holds a key in `kept` stays, as does a whole file that changed since it was
+/// scanned. Returns what went wrong, file by file.
+pub fn remove_moved(moved: &[(&Finding, SecretValue)], kept: &[&Finding]) -> Vec<KeynookError> {
+    let mut files: BTreeMap<&Path, Vec<(&Finding, &SecretValue)>> = BTreeMap::new();
+    for (finding, value) in moved {
+        let is_shared_line = kept
+            .iter()
+            .any(|other| other.file == finding.file && other.line == finding.line);
+        if !is_shared_line {
+            files
+                .entry(&finding.file)
+                .or_default()
+                .push((finding, value));
+        }
+    }
+    files
+        .into_iter()
+        .filter_map(|(file, findings)| remove_lines(file, &findings).err())
+        .collect()
+}
+
+/// Deletes the lines of `findings` from `file`, keeping everything else byte for byte.
+fn remove_lines(file: &Path, findings: &[(&Finding, &SecretValue)]) -> Result<()> {
     let data = std::fs::read(file)
         .map_err(|error| KeynookError::new(format!("Couldn't read {}: {error}", file.display())))?;
+    // A shell may have rewritten its history while the person answered, which moves lines. The
+    // line there now can set the same key to another value, which isn't stored.
+    let text = String::from_utf8_lossy(&data);
+    for (finding, stored) in findings {
+        if !assignments(&text, finding.place)
+            .iter()
+            .any(|(line, name, value)| {
+                *line == finding.line && name == &finding.name && value == stored.exposed()
+            })
+        {
+            return Err(changed(finding));
+        }
+    }
     let kept: Vec<&[u8]> = data
         .split(|b| *b == b'\n')
         .enumerate()
-        .filter(|(index, _)| !numbers.contains(&(index + 1)))
+        .filter(|(index, _)| {
+            !findings
+                .iter()
+                .any(|(finding, _)| finding.line == index + 1)
+        })
         .map(|(_, line)| line)
         .collect();
     let joined = kept.join(&b'\n');
@@ -295,11 +368,81 @@ mod tests {
     }
 
     #[test]
+    fn a_value_in_history_is_read_as_the_shell_read_it() {
+        let read = |line: &str| -> Vec<String> {
+            history_assignments(line)
+                .into_iter()
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect()
+        };
+        for (line, found) in [
+            ("A_KEY='two words' npm start", "A_KEY=two words"),
+            ("export A_KEY=abc; npm start", "A_KEY=abc"),
+            ("A_KEY=abc&&npm start", "A_KEY=abc"),
+            (r#"A_KEY="say \"hi\" \\ \n" x"#, r#"A_KEY=say "hi" \ \n"#),
+            (r"A_KEY=a\ b x", "A_KEY=a b"),
+            (r#"docker run -e "A_KEY=abc" app"#, "A_KEY=abc"),
+            ("A_KEY='literal $HOME' x", "A_KEY=literal $HOME"),
+            (": 1700000000:0;A_KEY=abc x", "A_KEY=abc"),
+        ] {
+            assert_eq!(read(line), vec![found.to_owned()], "{line}");
+        }
+        for line in [
+            "A_KEY=\"$OTHER\" x",
+            "A_KEY=`id` x",
+            "A_KEY='goes on in the next line",
+            "A_KEY=abc\\",
+        ] {
+            assert!(read(line).is_empty(), "{line}");
+        }
+    }
+
+    fn value(text: &str) -> SecretValue {
+        SecretValue::new(text).unwrap()
+    }
+
+    fn finding(file: &Path, line: usize, name: &str, place: Place) -> Finding {
+        Finding {
+            file: file.to_owned(),
+            line,
+            name: KeyName::new(name).unwrap(),
+            place,
+            environment: None,
+        }
+    }
+
+    #[test]
     fn removing_a_line_keeps_the_rest_exactly() {
         let folder = tempfile::tempdir().unwrap();
         let file = folder.path().join(".env");
         std::fs::write(&file, "A=1\r\nB_KEY=secret\r\nC=3\n").unwrap();
-        remove_lines(&file, &[2]).unwrap();
+        let moved = finding(&file, 2, "B_KEY", Place::Project);
+        assert!(remove_moved(&[(&moved, value("secret"))], &[]).is_empty());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "A=1\r\nC=3\n");
+    }
+
+    #[test]
+    fn a_line_that_also_holds_a_key_left_alone_stays() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(".zsh_history");
+        let text = "A_KEY=one B_KEY=two x\n";
+        std::fs::write(&file, text).unwrap();
+        let a = finding(&file, 1, "A_KEY", Place::History);
+        let b = finding(&file, 1, "B_KEY", Place::History);
+        assert!(remove_moved(&[(&a, value("one"))], &[&b]).is_empty());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+    }
+
+    #[test]
+    fn a_file_whose_lines_moved_since_is_left_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join(".zsh_history");
+        // The second has the key on that line again, with a value that isn't stored.
+        for text in ["git push\nA_KEY=one x\n", "A_KEY=two x\n"] {
+            std::fs::write(&file, text).unwrap();
+            let moved = finding(&file, 1, "A_KEY", Place::History);
+            assert_eq!(remove_moved(&[(&moved, value("one"))], &[]).len(), 1);
+            assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        }
     }
 }

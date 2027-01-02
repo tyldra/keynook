@@ -363,8 +363,11 @@ pub fn write_block(file: &Path, text: &str) -> std::io::Result<bool> {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(error) => return Err(error),
     };
-    let without = strip_block(&current);
-    let mut next = without.clone();
+    let mut next = if is_own_file(file) {
+        String::new()
+    } else {
+        strip_block(&current)?
+    };
     if !next.is_empty() && !next.ends_with('\n') {
         next.push('\n');
     }
@@ -372,9 +375,6 @@ pub fn write_block(file: &Path, text: &str) -> std::io::Result<bool> {
         next.push('\n');
     }
     next.push_str(text);
-    if is_own_file(file) {
-        next = text.to_owned();
-    }
     if next == current {
         return Ok(false);
     }
@@ -400,7 +400,7 @@ pub fn remove_block(file: &Path) -> std::io::Result<bool> {
         std::fs::remove_file(file)?;
         return Ok(true);
     }
-    std::fs::write(file, strip_block(&current))?;
+    std::fs::write(file, strip_block(&current)?)?;
     Ok(true)
 }
 
@@ -408,15 +408,16 @@ fn is_own_file(file: &Path) -> bool {
     file.file_name().is_some_and(|name| name == "keynook.fish")
 }
 
-/// `text` without the block, and without the blank line written before it.
-fn strip_block(text: &str) -> String {
+/// `text` without the block, and without the blank line written before it. An error when the
+/// block's last line is gone: what follows its first line may be the person's own.
+fn strip_block(text: &str) -> std::io::Result<String> {
     let Some(start) = text.find(BEGIN) else {
-        return text.to_owned();
+        return Ok(text.to_owned());
     };
     let end = text[start..]
         .find(END)
         .map(|at| start + at + END.len())
-        .unwrap_or(text.len());
+        .ok_or_else(|| unclosed(END))?;
     let end = if text[end..].starts_with('\n') {
         end + 1
     } else {
@@ -426,7 +427,15 @@ fn strip_block(text: &str) -> String {
     if before.ends_with("\n\n") {
         before.pop();
     }
-    before + &text[end..]
+    Ok(before + &text[end..])
+}
+
+/// A block whose closing line, `end`, someone deleted.
+pub(crate) fn unclosed(end: &str) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        format!("the Keynook block has no \"{end}\" line. Put it back, or delete the block"),
+    )
 }
 
 /// The login item's file: a LaunchAgent on macOS, an autostart entry on Linux.
@@ -965,6 +974,18 @@ mod tests {
             std::fs::read_to_string(&file).unwrap(),
             "export EDITOR=vim\nalias ll=ls\n"
         );
+    }
+
+    #[test]
+    fn a_block_without_its_last_line_is_left_for_the_person() {
+        let home = tempfile::tempdir().unwrap();
+        let file = home.path().join(".zshrc");
+        let text = format!("{BEGIN}\nold line\nalias ll=ls\n");
+        std::fs::write(&file, &text).unwrap();
+        assert!(remove_block(&file).is_err());
+        let error = write_block(&file, &format!("{BEGIN}\nnew\n{END}\n")).unwrap_err();
+        assert!(error.to_string().contains(END), "{error}");
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
     }
 
     #[test]

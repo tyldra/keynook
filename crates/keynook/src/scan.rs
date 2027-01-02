@@ -1,10 +1,9 @@
 //! `keynook scan`: plain-text keys, moved into the secret store.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::collections::BTreeSet;
 
-use keynook_core::KeyName;
 use keynook_core::scan::{self, Finding, Place};
+use keynook_core::{KeyName, SecretValue};
 
 use crate::context::Context;
 use crate::terminal::{self, Style};
@@ -61,8 +60,7 @@ impl Scan {
             }
             return Ok(());
         }
-        let mut lines: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
-        let (mut moved, mut kept) = (0, 0);
+        let (mut moved, mut kept) = (Vec::new(), Vec::new());
         let mut to_share = BTreeSet::new();
         for finding in &findings {
             let place = format!("{}:{}", context.display(&finding.file), finding.line);
@@ -74,52 +72,48 @@ impl Scan {
             if !self.yes
                 && !terminal::confirm(&format!("Move {} from {place}{into}?", finding.name))
             {
-                kept += 1;
+                kept.push(finding);
                 continue;
             }
             match take(&context, finding) {
-                Ok(true) => {
-                    lines
-                        .entry(finding.file.clone())
-                        .or_default()
-                        .push(finding.line);
-                    moved += 1;
+                Ok(Some(value)) => {
+                    moved.push((finding, value));
                     if finding.place != Place::Project {
                         to_share.insert(finding.name.clone());
                     }
                 }
-                Ok(false) => {
+                Ok(None) => {
                     terminal::warn(&format!(
                         "{} is already stored with another value; left {place} as it is.",
                         finding.name
                     ));
-                    kept += 1;
+                    kept.push(finding);
                 }
                 Err(error) => {
                     terminal::warn(&error.message);
-                    kept += 1;
+                    kept.push(finding);
                 }
             }
         }
-        for (file, numbers) in &lines {
-            scan::remove_lines(file, numbers)?;
-        }
+        let left = scan::remove_moved(&moved, &kept);
         terminal::say(&format!(
-            "Moved {moved} into the {}.",
+            "Moved {} into the {}.",
+            moved.len(),
             context.keynook.store_name
         ));
-        if !share_all(&context, to_share) {
-            kept += 1;
+        for error in &left {
+            terminal::warn(&format!(
+                "{} Its lines stay; run keynook scan again.",
+                error.message
+            ));
         }
-        if findings
-            .iter()
-            .any(|f| f.place == Place::History && lines.contains_key(&f.file))
-        {
+        let is_shared = share_all(&context, to_share);
+        if moved.iter().any(|(f, _)| f.place == Place::History) {
             terminal::dim(
                 "Open shells keep their own history in memory; close them so they don't write it back.",
             );
         }
-        if kept > 0 {
+        if !kept.is_empty() || !left.is_empty() || !is_shared {
             return Err(Failure::Exit(1));
         }
         Ok(())
@@ -160,9 +154,12 @@ fn share_all(context: &Context, names: BTreeSet<KeyName>) -> bool {
     applied.problems.is_empty()
 }
 
-/// Stores a finding's value. True when the store now has it (stored or already the same);
-/// false when another value is stored under that name.
-fn take(context: &Context, finding: &Finding) -> Result<bool, keynook_core::KeynookError> {
+/// Stores a finding's value and returns it once the store has it (stored or already the same);
+/// none when another value is stored under that name.
+fn take(
+    context: &Context,
+    finding: &Finding,
+) -> Result<Option<SecretValue>, keynook_core::KeynookError> {
     let value = scan::value_of(finding)?;
     if let Some(environment) = &finding.environment {
         let project = context.project_here()?;
@@ -170,7 +167,7 @@ fn take(context: &Context, finding: &Finding) -> Result<bool, keynook_core::Keyn
             .keynook
             .environment_value(&project, environment, &finding.name)?
         {
-            Some(stored) => Ok(stored == value),
+            Some(stored) => Ok((stored == value).then_some(value)),
             None => {
                 context.keynook.add_to_environment(
                     &project,
@@ -179,13 +176,13 @@ fn take(context: &Context, finding: &Finding) -> Result<bool, keynook_core::Keyn
                     &value,
                     false,
                 )?;
-                Ok(true)
+                Ok(Some(value))
             }
         };
     }
     match context.keynook.value(&finding.name)? {
         Some(stored) if stored == value => {}
-        Some(_) => return Ok(false),
+        Some(_) => return Ok(None),
         None => context.keynook.add(&finding.name, &value, false)?,
     }
     // A value moved out of the project's files is still a name the project reads.
@@ -193,5 +190,5 @@ fn take(context: &Context, finding: &Finding) -> Result<bool, keynook_core::Keyn
         let project = context.project_here()?;
         context.keynook.need(&project, &finding.name, true)?;
     }
-    Ok(true)
+    Ok(Some(value))
 }
