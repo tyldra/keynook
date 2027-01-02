@@ -60,6 +60,17 @@ changelog '' "## [1.1.0] - 2026-02-01\n\n**It stays.**\n\n### Action needed\n\n-
 expect pass 'a release with links' 'chore: release 1.1.0'
 changelog '' "## [1.1.0] - 2026-02-01\n\n### Fixed\n\n- It stays. $link\n- It goes.\n"
 expect 'no pull request link in: - It goes.' 'a release with an entry that has no link' 'chore: release 1.1.0'
+changelog '' "## [1.1.0] - 2026-02-01\n\n### Fixed\n\n- It stays. $link\n"
+readme() { printf '[x](https://github.com/o/r/releases/download/%s)\n' "$1" >"$work/README.md"; }
+readme v1.1.0/app-1.1.0-macos.dmg
+expect pass 'a README that links the newest files'
+readme v1.0.0/app-1.0.0-macos.dmg
+expect pass 'a README that waits for the new files'
+readme v0.9.0/app-0.9.0-macos.dmg
+expect "link the newest release's files" 'a README that links old files'
+readme v1.1.0/app-1.0.0-macos.dmg
+expect 'under v1.1.0' 'a README link whose file has another version'
+rm "$work/README.md"
 touch "$work/refuse"
 changelog ''
 said=0

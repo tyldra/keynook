@@ -133,6 +133,9 @@ did real work. Signing and the `feed` approval: `feed/README.md`.
   On release, that version opens with one
   bold sentence that sums it up, then Action needed.
   `scripts/changelog-check.sh` checks both in every pull request.
+- README download links name the version. Move them to the new one right after a
+  release is out, not in the release pull request: the files do not exist
+  before. The same script refuses older links.
 
 ## Skills
 

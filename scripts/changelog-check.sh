@@ -4,6 +4,7 @@
 # - Unreleased and the newest version use the known headings, in order, none of them empty.
 # - The newest version passes scripts/release-notes.sh, which builds its release page.
 # - In the pull request that adds a version, every entry links its pull request.
+# - README.md links downloads of the newest version, or of the one before it.
 # - A pull request titled feat, fix, perf or with a "!" changes CHANGELOG.md, or has a line
 #   in its description that says why not: "No changelog: <reason>". The scopes ci, release,
 #   scripts and test are left out: users don't see those.
@@ -72,6 +73,20 @@ for version in Unreleased $newest; do
   done <<<"$(section "## [$version]" | headings)"
 done
 if [ -n "$newest" ]; then ./scripts/release-notes.sh "$newest" >/dev/null || failed=1; fi
+
+# A release pull request is merged before its files exist, so the README may still link the
+# version before the newest; anything older, or a name that disagrees with its link, is a mistake.
+if [ -f README.md ]; then
+  recent=$(sed -n 's/^## \[\([0-9][^]]*\)\].*/\1/p' CHANGELOG.md | head -n 2)
+  while IFS=/ read -r tag name; do
+    if [ -z "$tag" ]; then continue; fi
+    if ! grep -qxF -- "${tag#v}" <<<"$recent"; then
+      problem "README.md links $name of $tag; link the newest release's files"
+    elif [[ $name == *[0-9].[0-9]* && $name != *-"${tag#v}"[-.]* ]]; then
+      problem "README.md links $name under $tag"
+    fi
+  done <<<"$(grep -oE 'releases/download/v[^/ )"]+/[^ )">]+' README.md | sed 's|^releases/download/||')"
+fi
 
 if [ -n "$base" ]; then
   before=$(git show "$base:CHANGELOG.md")
