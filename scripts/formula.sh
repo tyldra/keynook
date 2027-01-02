@@ -60,6 +60,7 @@ class Keynook < Formula
   # there is nothing to compile.
   def install
     bin.install "keynook"
+    prefix.install "THIRD-PARTY-NOTICES"
     generate_completions_from_executable(bin/"keynook", "completions")
   end
 

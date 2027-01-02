@@ -27,6 +27,10 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Added
+
+- **The licenses of the software inside Keynook come with it.** Each archive has a `THIRD-PARTY-NOTICES` file beside `LICENSE`. Homebrew, DNF, APK and pacman install it too, and the `.deb` has the same text in `/usr/share/doc/keynook/copyright`. ([#PR](https://github.com/tyldra/keynook/pull/PR))
+
 ## [2.2.0] - 2026-12-31
 
 **Keynook now needs macOS 26 or later on a Mac.**

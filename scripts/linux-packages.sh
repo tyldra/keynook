@@ -33,7 +33,13 @@ nfpm=${NFPM:-nfpm}
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-tar -xzf "$archive" -C "$stage" keynook LICENSE
+tar -xzf "$archive" -C "$stage" keynook LICENSE THIRD-PARTY-NOTICES
+# A .deb keeps every license in its copyright file.
+{
+  cat "$stage/LICENSE"
+  echo
+  cat "$stage/THIRD-PARTY-NOTICES"
+} >"$stage/copyright"
 "$stage/keynook" completions bash >"$stage/keynook.bash"
 "$stage/keynook" completions zsh >"$stage/_keynook"
 "$stage/keynook" completions fish >"$stage/keynook.fish"

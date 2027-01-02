@@ -29,18 +29,28 @@ contents:
     dst: /usr/bin/keynook
     file_info:
       mode: 0755
-  - src: ./LICENSE
+  - src: ./copyright
     dst: /usr/share/doc/keynook/copyright
     packager: deb
   - src: ./LICENSE
     dst: /usr/share/licenses/keynook/LICENSE
     type: license
     packager: rpm
+  - src: ./THIRD-PARTY-NOTICES
+    dst: /usr/share/licenses/keynook/THIRD-PARTY-NOTICES
+    type: license
+    packager: rpm
   - src: ./LICENSE
     dst: /usr/share/licenses/keynook/LICENSE
     packager: apk
+  - src: ./THIRD-PARTY-NOTICES
+    dst: /usr/share/licenses/keynook/THIRD-PARTY-NOTICES
+    packager: apk
   - src: ./LICENSE
     dst: /usr/share/licenses/keynook/LICENSE
+    packager: archlinux
+  - src: ./THIRD-PARTY-NOTICES
+    dst: /usr/share/licenses/keynook/THIRD-PARTY-NOTICES
     packager: archlinux
   - src: ./keynook.bash
     dst: /usr/share/bash-completion/completions/keynook

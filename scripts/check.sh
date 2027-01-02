@@ -98,7 +98,7 @@ stage_command() {
         *) printf '%s' "$SELECTED_TEST_CMD" ;;
       esac
       ;;
-    shell) printf '%s' 'shellcheck <tracked *.sh files>' ;;
+    shell) printf '%s' 'scripts/*.test.sh, shellcheck <tracked *.sh files>' ;;
     workflows) printf '%s' 'actionlint, zizmor --offline' ;;
     formula) printf '%s' 'scripts/check-formula.sh (brew style and audit, as the tap CI runs)' ;;
   esac
@@ -203,10 +203,11 @@ shell_files() {
 }
 
 run_shell_stage() {
-  # The scope cases need only bash and git, so they run without shellcheck too.
-  if [ -x scripts/ci-scope.test.sh ]; then
-    run_timed shell "ci-scope cases" scripts/ci-scope.test.sh
-  fi
+  # The scripts' own tests need only bash and git, so they run without shellcheck too.
+  local test
+  for test in scripts/*.test.sh; do
+    run_timed shell "$(basename "$test" .test.sh) cases" "$test"
+  done
   local files=()
   while IFS= read -r f; do
     [ -n "$f" ] && files+=("$f")
