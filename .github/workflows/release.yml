@@ -9,13 +9,13 @@
 #   verify    the tag, the release notes and the full check, on Linux
 #   build     one archive per system, each built on that system from scratch,
 #             with its checksum:
-#               keynook-<version>-macos.tar.gz           Apple silicon and Intel
-#               keynook-<version>-linux-x86_64.tar.gz    static
-#               keynook-<version>-linux-aarch64.tar.gz   static
-#               keynook-<version>-windows-x86_64.zip
-#               keynook-<version>-windows-aarch64.zip
-#             Linux also builds keynook-<version>-linux-<arch>.deb, .rpm, .apk
-#             and .pkg.tar.zst from its archive's binary
+#               keynook-macos.tar.gz           Apple silicon and Intel
+#               keynook-linux-x86_64.tar.gz    static
+#               keynook-linux-aarch64.tar.gz   static
+#               keynook-windows-x86_64.zip
+#               keynook-windows-aarch64.zip
+#             Linux also builds keynook-linux-<arch>.deb, .rpm, .apk and
+#             .pkg.tar.zst from its archive's binary
 #   test      what build made, on other machines, every supported macOS
 #             among them: each archive unpacked and used end to end against the
 #             real secret store (scripts/e2e-test.sh); the packages in Ubuntu,
@@ -246,8 +246,7 @@ jobs:
         run: |
           extension=tar.gz
           if [[ "$RUNNER_OS" == Windows ]]; then extension=zip; fi
-          name=$(cd "$RUNNER_TEMP/dist" && ls keynook-*-"$ID.$extension")
-          echo "path=$RUNNER_TEMP/dist/$name" >> "$GITHUB_OUTPUT"
+          echo "path=$RUNNER_TEMP/dist/keynook-$ID.$extension" >> "$GITHUB_OUTPUT"
       # What the end-to-end test drives: a throwaway GNOME Keyring, tmux for
       # the full-screen view (pywinpty on Windows), zsh, and on Linux a virtual
       # display for the clipboard. PowerShell comes with every image.
@@ -480,28 +479,24 @@ jobs:
           version=$(./scripts/version.sh)
           ./scripts/release-notes.sh "$version" > "$RUNNER_TEMP/notes.md"
           dist="$RUNNER_TEMP/dist"
-          archives=(
-            "keynook-$version-macos.tar.gz"
-            "keynook-$version-linux-x86_64.tar.gz"
-            "keynook-$version-linux-aarch64.tar.gz"
-            "keynook-$version-windows-x86_64.zip"
-            "keynook-$version-windows-aarch64.zip"
-          )
+          kinds=(macos.tar.gz linux-{x86_64,aarch64}.tar.gz windows-{x86_64,aarch64}.zip)
+          archives=("${kinds[@]/#/keynook-}")
           for arch in x86_64 aarch64; do
-            for format in deb rpm apk pkg.tar.zst; do archives+=("keynook-$version-linux-$arch.$format"); done
+            for format in deb rpm apk pkg.tar.zst; do archives+=("keynook-linux-$arch.$format"); done
           done
           files=()
           for archive in "${archives[@]}"; do
             (cd "$dist" && sha256sum --check "$archive.sha256")
             files+=("$dist/$archive" "$dist/$archive.sha256")
           done
-          # The same archives under names without a version, for releases/latest/download links.
-          for kind in macos.tar.gz linux-{x86_64,aarch64}.tar.gz windows-{x86_64,aarch64}.zip; do
-            cp "$dist/keynook-$version-$kind" "$dist/keynook-$kind"
-            (cd "$dist" && sha256sum "keynook-$kind" > "keynook-$kind.sha256")
-            files+=("$dist/keynook-$kind" "$dist/keynook-$kind.sha256")
+          # Copies up to 2.3.0 look for their update under a name with the version, so each release
+          # keeps the archives under those names too.
+          for kind in "${kinds[@]}"; do
+            cp "$dist/keynook-$kind" "$dist/keynook-$version-$kind"
+            (cd "$dist" && sha256sum "keynook-$version-$kind" > "keynook-$version-$kind.sha256")
+            files+=("$dist/keynook-$version-$kind" "$dist/keynook-$version-$kind.sha256")
           done
-          sha() { awk '{ print $1 }' "$dist/keynook-$version-$1.sha256"; }
+          sha() { awk '{ print $1 }' "$dist/keynook-$1.sha256"; }
           macos=$(sha macos.tar.gz)
           linux_x86_64=$(sha linux-x86_64.tar.gz)
           linux_aarch64=$(sha linux-aarch64.tar.gz)

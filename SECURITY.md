@@ -93,6 +93,6 @@ Each archive and package ships with a `.sha256` file beside it and a build
 provenance attestation. Verify a download in the folder that holds both:
 
 ```sh
-sha256sum --check keynook-<version>-<system>.tar.gz.sha256   # macOS: shasum -a 256 --check
-gh attestation verify keynook-<version>-<system>.tar.gz --repo tyldra/keynook
+sha256sum --check keynook-<system>.tar.gz.sha256   # macOS: shasum -a 256 --check
+gh attestation verify keynook-<system>.tar.gz --repo tyldra/keynook
 ```

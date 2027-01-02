@@ -2,9 +2,9 @@
 # Builds the Linux packages of a Keynook release from its Linux archive, with
 # nfpm and packaging/nfpm.yaml.
 #
-#   ./scripts/linux-packages.sh <keynook-<version>-linux-<arch>.tar.gz> <out-dir> [version]
+#   ./scripts/linux-packages.sh <keynook-linux-<arch>.tar.gz> <out-dir> [version]
 #
-# Writes keynook-<version>-linux-<arch>.deb, .rpm, .apk and .pkg.tar.zst, each
+# Writes keynook-linux-<arch>.deb, .rpm, .apk and .pkg.tar.zst, each
 # with its .sha256, and prints their paths. With a version, the packages hold a
 # stand-in that only says that version, for scripts/package-test.sh, which
 # updates to it. The archive's binary runs
@@ -13,18 +13,18 @@
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 if [[ $# -lt 2 || $# -gt 3 ]]; then
-  echo "Usage: linux-packages.sh <keynook-<version>-linux-<arch>.tar.gz> <out-dir> [version]" >&2
+  echo "Usage: linux-packages.sh <keynook-linux-<arch>.tar.gz> <out-dir> [version]" >&2
   exit 2
 fi
 archive=$1
 mkdir -p "$2"
 out=$(cd "$2" && pwd)
-if [[ ! $(basename "$archive") =~ ^keynook-([0-9]+\.[0-9]+\.[0-9]+)-linux-(x86_64|aarch64)\.tar\.gz$ ]]; then
+if [[ ! $(basename "$archive") =~ ^keynook-linux-(x86_64|aarch64)\.tar\.gz$ ]]; then
   echo "linux-packages.sh: not a Linux release archive: $archive" >&2
   exit 2
 fi
-version=${3:-${BASH_REMATCH[1]}}
-arch=${BASH_REMATCH[2]}
+arch=${BASH_REMATCH[1]}
+version=${3:-$("$root/scripts/version.sh")}
 case $arch in
   x86_64) nfpm_arch=amd64 ;;
   aarch64) nfpm_arch=arm64 ;;
@@ -52,7 +52,7 @@ for packager in deb rpm apk archlinux; do
     archlinux) extension=pkg.tar.zst ;;
     *) extension=$packager ;;
   esac
-  package="keynook-$version-linux-$arch.$extension"
+  package="keynook-linux-$arch.$extension"
   rm -f "$out/$package" "$out/$package.sha256"
   # nfpm reads the files from the folder it runs in.
   (cd "$stage" && VERSION=$version NFPM_ARCH=$nfpm_arch \

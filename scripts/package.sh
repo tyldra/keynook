@@ -4,14 +4,14 @@
 #   ./scripts/package.sh [output-dir] [target]    default: dist, this system
 #
 # Writes one archive, holding keynook (keynook.exe on Windows), LICENSE and
-# THIRD-PARTY-NOTICES (scripts/third-party-notices.sh), and its .sha256, where
-# <version> is what scripts/version.sh prints, and prints the archive's path.
-# The names are the ones keynook update looks for:
+# THIRD-PARTY-NOTICES (scripts/third-party-notices.sh), and its .sha256, and
+# prints the archive's path. The names are the ones keynook update looks for,
+# without a version, so a releases/latest/download link always gets the newest:
 #
-#   macOS    keynook-<version>-macos.tar.gz            Apple silicon and Intel in one binary,
-#                                                      signed ad hoc with the hardened runtime
-#   Linux    keynook-<version>-linux-<arch>.tar.gz     static (musl), for any distribution
-#   Windows  keynook-<version>-windows-<arch>.zip      the C runtime linked in
+#   macOS    keynook-macos.tar.gz            Apple silicon and Intel in one binary,
+#                                            signed ad hoc with the hardened runtime
+#   Linux    keynook-linux-<arch>.tar.gz     static (musl), for any distribution
+#   Windows  keynook-windows-<arch>.zip      the C runtime linked in
 #
 # <arch> is x86_64 or aarch64. target picks it on Linux and Windows, for example
 # aarch64-unknown-linux-musl; the default is this machine's. The release
@@ -61,7 +61,7 @@ case $host in
     codesign --force --sign - --options runtime --identifier com.tyldra.keynook "$stage/keynook"
     codesign --verify --strict "$stage/keynook"
     program=keynook
-    name="keynook-$version-macos.tar.gz"
+    name="keynook-macos.tar.gz"
     ;;
   *-linux-*)
     target="${target:-${host%%-*}-unknown-linux-musl}"
@@ -70,7 +70,7 @@ case $host in
     cargo build --release --locked -p keynook --target "$target" >&2
     cp "$built_in/$target/release/keynook" "$stage/keynook"
     program=keynook
-    name="keynook-$version-linux-${target%%-*}.tar.gz"
+    name="keynook-linux-${target%%-*}.tar.gz"
     ;;
   *-windows-*)
     target="${target:-${host%%-*}-pc-windows-msvc}"
@@ -80,7 +80,7 @@ case $host in
     RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked -p keynook --target "$target" >&2
     cp "$built_in/$target/release/keynook.exe" "$stage/keynook.exe"
     program=keynook.exe
-    name="keynook-$version-windows-${target%%-*}.zip"
+    name="keynook-windows-${target%%-*}.zip"
     ;;
   *)
     echo "package.sh: no release archive for $host" >&2

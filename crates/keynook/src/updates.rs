@@ -220,7 +220,7 @@ fn signed_sha256(context: &Context, version: &str) -> Option<String> {
         .release
         .filter(|release| release.version == version)?
         .sha256
-        .remove(&archive_name(version))
+        .remove(&archive_name())
 }
 
 /// The newer version to tell this person about without being asked, if any.
@@ -550,12 +550,12 @@ fn replace(
             ),
             format!(
                 "Download {} from the release page and install it by hand.",
-                archive_name(&release.version)
+                archive_name()
             ),
         )
     })?;
     let result = (|| {
-        let archive_path = staging.join(archive_name(&release.version));
+        let archive_path = staging.join(archive_name());
         download(&release.archive, &archive_path, release.size, watch)?;
         watch(Step::Installing);
         let archive = std::fs::read(&archive_path).map_err(|e| KeynookError::new(e.to_string()))?;

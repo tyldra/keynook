@@ -23,8 +23,8 @@ pub struct Release {
 
 pub const RELEASE_FEED: &str = "https://api.github.com/repos/tyldra/keynook/releases/latest";
 
-/// The name of this system's release archive for `version`.
-pub fn archive_name(version: &str) -> String {
+/// The name of this system's archive on every release.
+pub fn archive_name() -> String {
     let platform = if cfg!(target_os = "macos") {
         "macos".to_owned()
     } else if cfg!(windows) {
@@ -33,7 +33,7 @@ pub fn archive_name(version: &str) -> String {
         format!("linux-{}", std::env::consts::ARCH)
     };
     let extension = if cfg!(windows) { "zip" } else { "tar.gz" };
-    format!("keynook-{version}-{platform}.{extension}")
+    format!("keynook-{platform}.{extension}")
 }
 
 impl Release {
@@ -63,7 +63,7 @@ impl Release {
         if !is_version(&version) {
             return None;
         }
-        let name = archive_name(&version);
+        let name = archive_name();
         let asset = payload.assets.into_iter().find(|asset| {
             asset.name == name
                 && asset
@@ -637,7 +637,7 @@ mod tests {
 
     #[test]
     fn a_release_needs_this_systems_archive_from_github() {
-        let name = archive_name("0.8.0");
+        let name = archive_name();
         let body = format!(
             r#"{{"tag_name":"v0.8.0","assets":[{{"name":"{name}","browser_download_url":"https://github.com/a"}}],"published_at":"2026-12-01T10:00:00Z"}}"#
         );

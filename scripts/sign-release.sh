@@ -76,7 +76,7 @@ sign_with_openssl() {
 }
 archives=()
 for platform in macos.tar.gz linux-x86_64.tar.gz linux-aarch64.tar.gz windows-x86_64.zip windows-aarch64.zip; do
-  archives+=("keynook-$version-$platform")
+  archives+=("keynook-$platform")
 done
 for archive in "${archives[@]}"; do
   gh release download "v$version" --repo "$repository" --dir "$work" --pattern "$archive" --pattern "$archive.sha256"
@@ -86,7 +86,10 @@ for archive in "${archives[@]}"; do
   echo "sign-release: $archive was built by the release workflow from v$version"
 done
 (cd "$work" && shasum -a 256 "${archives[@]}") |
-  jq --raw-input --null-input '[inputs | split("  ") | {(.[1]): .[0]}] | add' >"$work/sha256.json"
+  # Copies up to 2.3.0 look for the same archives under names with the version, which the
+  # release also has.
+  jq --raw-input --null-input --arg version "$version" \
+    '[inputs | split("  ") | {(.[1]): .[0]}, {(.[1] | sub("^keynook-"; "keynook-\($version)-")): .[0]}] | add' >"$work/sha256.json"
 jq --arg version "$version" --slurpfile sha256 "$work/sha256.json" \
   '{serial: 0, app: "keynook"} + . | .release = {version: $version, sha256: $sha256[0]}' "$feed" >"$work/app.json"
 # Sign and check a copy, so a failure leaves the file and its signature as

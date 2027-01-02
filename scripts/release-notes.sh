@@ -15,7 +15,15 @@ if [[ $# -ne 1 ]]; then
   exit 2
 fi
 version=$1
-download="$repo/releases/download/v$version/keynook-$version"
+# Releases after 2.3.0 have no version in their file names.
+after_2_3_0() {
+  local major minor patch
+  IFS=. read -r major minor patch <<<"$1"
+  ((major > 2 || (major == 2 && minor > 3) || (major == 2 && minor == 3 && patch > 0)))
+}
+name=keynook
+if ! after_2_3_0 "$version"; then name="keynook-$version"; fi
+download="$repo/releases/download/v$version/$name"
 
 # The version's section, with Keep a Changelog's headings renamed for readers.
 section=$(awk -v heading="## [$version]" '
@@ -111,11 +119,11 @@ unpack it and put \`keynook\` (\`keynook.exe\` on Windows) in a folder on your \
 
 | System | Archive |
 | --- | --- |
-| macOS 26 or later, Apple silicon or Intel | [\`keynook-$version-macos.tar.gz\`]($download-macos.tar.gz) |
-| Linux x86_64, any distribution | [\`keynook-$version-linux-x86_64.tar.gz\`]($download-linux-x86_64.tar.gz) |
-| Linux aarch64, any distribution | [\`keynook-$version-linux-aarch64.tar.gz\`]($download-linux-aarch64.tar.gz) |
-| Windows x86_64 | [\`keynook-$version-windows-x86_64.zip\`]($download-windows-x86_64.zip) |
-| Windows on Arm | [\`keynook-$version-windows-aarch64.zip\`]($download-windows-aarch64.zip) |
+| macOS 26 or later, Apple silicon or Intel | [\`$name-macos.tar.gz\`]($download-macos.tar.gz) |
+| Linux x86_64, any distribution | [\`$name-linux-x86_64.tar.gz\`]($download-linux-x86_64.tar.gz) |
+| Linux aarch64, any distribution | [\`$name-linux-aarch64.tar.gz\`]($download-linux-aarch64.tar.gz) |
+| Windows x86_64 | [\`$name-windows-x86_64.zip\`]($download-windows-x86_64.zip) |
+| Windows on Arm | [\`$name-windows-aarch64.zip\`]($download-windows-aarch64.zip) |
 
 On Linux, Keynook keeps keys in the Secret Service (GNOME Keyring or KWallet); on
 Windows, in Credential Manager.
@@ -130,8 +138,8 @@ GitHub Actions, which proves it was built by this repository's release workflow
 from the tagged commit:
 
 \`\`\`sh
-shasum -a 256 -c keynook-$version-macos.tar.gz.sha256      # sha256sum -c on Linux
-gh attestation verify keynook-$version-macos.tar.gz --repo tyldra/keynook
+shasum -a 256 -c $name-macos.tar.gz.sha256      # sha256sum -c on Linux
+gh attestation verify $name-macos.tar.gz --repo tyldra/keynook
 \`\`\`
 
 On Windows, compare \`(Get-FileHash <archive>).Hash\` with the \`.sha256\` file.

@@ -390,12 +390,12 @@ mod tests {
     #[test]
     fn a_release_is_listed_with_its_archives() {
         let config: RemoteConfig = serde_json::from_str(
-            r#"{"items":[],"release":{"version":"0.10.0","sha256":{"keynook-0.10.0-macos.tar.gz":"ab"}}}"#,
+            r#"{"items":[],"release":{"version":"0.10.0","sha256":{"keynook-macos.tar.gz":"ab"}}}"#,
         )
         .unwrap();
         let release = config.release.unwrap();
         assert_eq!(release.version, "0.10.0");
-        assert_eq!(release.sha256["keynook-0.10.0-macos.tar.gz"], "ab");
+        assert_eq!(release.sha256["keynook-macos.tar.gz"], "ab");
         let without: RemoteConfig = serde_json::from_str(r#"{"items":[]}"#).unwrap();
         assert!(without.release.is_none());
     }

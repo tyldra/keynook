@@ -5,7 +5,7 @@
 # only: Arch has no Arm image), on this machine's architecture. Needs Docker and
 # nfpm (from PATH, or NFPM).
 #
-#   ./scripts/package-test.sh <package> <newer package>
+#   ./scripts/package-test.sh <package> <newer package> <newer version>
 #
 # The newer package is linux-packages.sh's with another version. In each
 # container it
@@ -168,7 +168,7 @@ if [[ ${1:-} == --inside ]]; then
 
   # keynook asks GitHub through curl which release is newest.
   mkdir -p /tmp/stand-in
-  name="keynook-$newer_version-linux-$(uname -m).tar.gz"
+  name="keynook-linux-$(uname -m).tar.gz"
   cat >/tmp/stand-in/curl <<CURL
 #!/bin/sh
 echo '{"tag_name":"v$newer_version","assets":[{"name":"$name","browser_download_url":"https://github.com/a"},{"name":"$name.sha256","browser_download_url":"https://github.com/b"}]}'
@@ -232,19 +232,19 @@ CURL
   exit 0
 fi
 
-if [[ $# -ne 2 ]]; then
-  echo "Usage: package-test.sh <package> <newer package>" >&2
+if [[ $# -ne 3 ]]; then
+  echo "Usage: package-test.sh <package> <newer package> <newer version>" >&2
   exit 2
 fi
 package=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 newer=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
-pattern='^keynook-([0-9]+\.[0-9]+\.[0-9]+)-linux-(x86_64|aarch64)\.(deb|rpm|apk|pkg\.tar\.zst)$'
+pattern='^keynook-linux-(x86_64|aarch64)\.(deb|rpm|apk|pkg\.tar\.zst)$'
 [[ $(basename "$newer") =~ $pattern ]] || { echo "package-test.sh: not a Keynook package: $2" >&2; exit 2; }
-newer_version=${BASH_REMATCH[1]}
+newer_version=$3
 [[ $(basename "$package") =~ $pattern ]] || { echo "package-test.sh: not a Keynook package: $1" >&2; exit 2; }
-version=${BASH_REMATCH[1]}
-arch=${BASH_REMATCH[2]}
-case ${BASH_REMATCH[3]} in
+arch=${BASH_REMATCH[1]}
+version=$("$(dirname "${BASH_SOURCE[0]}")/version.sh")
+case ${BASH_REMATCH[2]} in
   deb) kind=deb packager=deb images=(ubuntu:24.04 debian:13) ;;
   rpm) kind=rpm packager=rpm images=(fedora:43) ;;
   apk) kind=apk packager=apk images=(alpine:3.24) ;;
@@ -279,8 +279,8 @@ script="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[
 for image in "${images[@]}"; do
   echo "package-test: $(basename "$package") in $image"
   # Alpine comes without bash.
-  docker run --rm -v "$package:/tmp/$(basename "$package"):ro" -v "$newer:/tmp/$(basename "$newer"):ro" \
+  docker run --rm -v "$package:/tmp/$(basename "$package"):ro" -v "$newer:/tmp/newer/$(basename "$newer"):ro" \
     -v "$other:/tmp/$(basename "$other"):ro" -v "$script:/tmp/package-test.sh:ro" "$image" \
     sh -c 'command -v bash >/dev/null || apk add -q bash; exec bash /tmp/package-test.sh "$@"' sh \
-    --inside "$kind" "/tmp/$(basename "$package")" "$version" "/tmp/$(basename "$newer")" "$newer_version" "/tmp/$(basename "$other")"
+    --inside "$kind" "/tmp/$(basename "$package")" "$version" "/tmp/newer/$(basename "$newer")" "$newer_version" "/tmp/$(basename "$other")"
 done

@@ -14,7 +14,7 @@ Both hand their work to a PowerShell that waits for keynook to end, so the test
 waits for that to finish and checks that nothing is left: the program, Scoop's
 shim, cached download and bucket, the program's folder and its Path entry.
 
-  pwsh -File scripts/e2e-installers.ps1 -Archive <keynook-<version>-windows-<arch>.zip>
+  pwsh -File scripts/e2e-installers.ps1 -Archive <keynook-windows-<arch>.zip>
 
 It runs only on GitHub Actions with KEYNOOK_E2E_REAL=1, like the real part of
 scripts/e2e-test.sh: keynook uninstall deletes the keys of whoever runs it.
@@ -54,10 +54,10 @@ $root = Split-Path -Parent $PSScriptRoot
 $bash = Join-Path $env:ProgramFiles 'Git\bin\bash.exe'
 $archive = (Resolve-Path $Archive).Path
 $name = Split-Path -Leaf $archive
-if ($name -notmatch '^keynook-(\d+\.\d+\.\d+)-windows-(x86_64|aarch64)\.zip$') { Fail "not a Windows release archive: $name" }
-$version = $Matches[1]
+if ($name -notmatch '^keynook-windows-(x86_64|aarch64)\.zip$') { Fail "not a Windows release archive: $name" }
 $sha = (Get-FileHash -Algorithm SHA256 -LiteralPath $archive).Hash.ToLowerInvariant()
 function Unix([string] $path) { $path -replace '\\', '/' }
+$version = (& $bash (Unix "$root/scripts/version.sh")).Trim()
 
 # keynook asks GitHub through curl which release is newest. Windows looks for
 # curl.exe beside the program first, so a stand-in there answers.
@@ -67,7 +67,7 @@ function Add-StandInCurl([string] $folder) {
   @{
     tag_name = "v$newer"
     items = @()
-    assets = @(@{ name = "keynook-$newer-windows-$arch.zip"; browser_download_url = 'https://github.com/a' })
+    assets = @(@{ name = "keynook-windows-$arch.zip"; browser_download_url = 'https://github.com/a' })
   } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $folder 'feed.json') -Encoding utf8NoBOM
   $source = 'class P { static int Main() { System.Console.Write(System.IO.File.ReadAllText(System.IO.Path.Combine(System.AppDomain.CurrentDomain.BaseDirectory, "feed.json"))); return 0; } }'
   $file = Join-Path $env:RUNNER_TEMP 'curl.cs'
@@ -78,11 +78,11 @@ function Add-StandInCurl([string] $folder) {
 
 # The archive over HTTP, as GitHub serves a release's. The manifest and the
 # script name both architectures, so both names serve this one; each picks this
-# machine's. The newer version is the same program under another name.
+# machine's. The newer version is the same file.
 $serve = Join-Path $env:RUNNER_TEMP 'installers-serve'
 New-Item -ItemType Directory -Force $serve | Out-Null
 foreach ($arch in 'x86_64', 'aarch64') {
-  foreach ($v in $version, $newer) { Copy-Item -LiteralPath $archive (Join-Path $serve "keynook-$v-windows-$arch.zip") }
+  Copy-Item -LiteralPath $archive (Join-Path $serve "keynook-windows-$arch.zip")
 }
 $port = 8765
 $base = "http://127.0.0.1:$port"

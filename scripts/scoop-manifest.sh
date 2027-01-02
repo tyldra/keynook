@@ -4,7 +4,7 @@
 #
 #   ./scripts/scoop-manifest.sh <version> <windows-x86_64 sha256> <windows-aarch64 sha256> [base-url]
 #
-# Each SHA-256 is of that release archive, keynook-<version>-windows-<arch>.zip.
+# Each SHA-256 is of that release archive, keynook-windows-<arch>.zip.
 # base-url replaces the release's download folder, for the end-to-end test,
 # which serves the archive itself.
 set -euo pipefail
@@ -31,11 +31,11 @@ cat <<MANIFEST
     "license": "Apache-2.0",
     "architecture": {
         "64bit": {
-            "url": "$base/keynook-$version-windows-x86_64.zip",
+            "url": "$base/keynook-windows-x86_64.zip",
             "hash": "$x86_64"
         },
         "arm64": {
-            "url": "$base/keynook-$version-windows-aarch64.zip",
+            "url": "$base/keynook-windows-aarch64.zip",
             "hash": "$aarch64"
         }
     },
@@ -51,13 +51,13 @@ cat <<MANIFEST
     "autoupdate": {
         "architecture": {
             "64bit": {
-                "url": "$releases/v\$version/keynook-\$version-windows-x86_64.zip",
+                "url": "$releases/v\$version/keynook-windows-x86_64.zip",
                 "hash": {
                     "url": "\$url.sha256"
                 }
             },
             "arm64": {
-                "url": "$releases/v\$version/keynook-\$version-windows-aarch64.zip",
+                "url": "$releases/v\$version/keynook-windows-aarch64.zip",
                 "hash": {
                     "url": "\$url.sha256"
                 }

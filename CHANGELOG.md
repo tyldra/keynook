@@ -27,6 +27,11 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ## [Unreleased]
 
+### Changed
+
+- Linux packages no longer have a version in their names, such as `keynook-linux-x86_64.deb`, so the same link
+  always gets the newest. The archives already had such names.
+
 ## [2.3.0] - 2027-01-02
 
 **Updating from the full-screen view now shows what the new version brings and how much is left to download.**

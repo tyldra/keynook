@@ -36,7 +36,7 @@
   $work = Join-Path ([IO.Path]::GetTempPath()) "keynook-install-$([Guid]::NewGuid())"
   New-Item -ItemType Directory -Force -Path $work | Out-Null
   try {
-    $name = "keynook-@VERSION@-$platform.zip"
+    $name = "keynook-$platform.zip"
     $archive = Join-Path $work $name
     Write-Host 'Downloading Keynook @VERSION@...'
     Invoke-WebRequest "@BASE@/$name" -OutFile $archive -UseBasicParsing

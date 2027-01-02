@@ -16,11 +16,11 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 [[ $# -eq 1 ]] || { echo 'Usage: e2e-install-script.sh <archive>' >&2; exit 2; }
 archive=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
 name=$(basename "$archive")
-[[ $name =~ ^keynook-([0-9]+\.[0-9]+\.[0-9]+)-(macos|linux-x86_64|linux-aarch64)\.tar\.gz$ ]] || {
+[[ $name =~ ^keynook-(macos|linux-x86_64|linux-aarch64)\.tar\.gz$ ]] || {
   echo "e2e-install-script.sh: not a macOS or Linux release archive: $1" >&2
   exit 2
 }
-version=${BASH_REMATCH[1]}
+version=$("$root/scripts/version.sh")
 work=$(mktemp -d)
 # In bash 3.2, the macOS bash, an unset variable under set -u runs the EXIT
 # trap with status 0, so the script would report success. It succeeds only
@@ -69,14 +69,9 @@ ok "replaces its own copy"
 
 # Even with the test key of a debug build: this is a release build.
 mkdir "$work/stand-in"
-case $name in
-  *macos*) newer=keynook-99.0.0-macos.tar.gz ;;
-  *x86_64*) newer=keynook-99.0.0-linux-x86_64.tar.gz ;;
-  *) newer=keynook-99.0.0-linux-aarch64.tar.gz ;;
-esac
 cat >"$work/stand-in/curl" <<CURL
 #!/bin/sh
-echo '{"tag_name":"v99.0.0","items":[],"assets":[{"name":"$newer","browser_download_url":"https://github.com/a"}]}'
+echo '{"tag_name":"v99.0.0","items":[],"assets":[{"name":"$name","browser_download_url":"https://github.com/a"}]}'
 CURL
 chmod 755 "$work/stand-in/curl"
 before=$(cksum <"$program")

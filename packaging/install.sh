@@ -71,7 +71,7 @@ main() {
   }
   trap finish EXIT
   trap 'exit 1' HUP INT TERM
-  archive=keynook-@VERSION@-$platform.tar.gz
+  archive=keynook-$platform.tar.gz
   say "Downloading Keynook @VERSION@..."
   curl -fsSL --retry 3 -o "$work/$archive" "@BASE@/$archive" || fail "couldn't download @BASE@/$archive"
   actual=$(sha256 "$work/$archive")

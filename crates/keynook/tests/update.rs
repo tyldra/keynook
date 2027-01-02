@@ -72,7 +72,7 @@ impl Fixture {
         let curl = if cfg!(windows) { "bin" } else { "path" };
         std::fs::copy(&stand_in, root.join(curl).join(program_name("curl"))).unwrap();
 
-        let archive = root.join("served").join(archive_name(NEWER));
+        let archive = root.join("served").join(archive_name());
         let packed = root.join("archive").join(program_name("keynook"));
         std::fs::copy(&stand_in, &packed).unwrap();
         if cfg!(target_os = "macos") {
@@ -102,7 +102,7 @@ impl Fixture {
             .unwrap();
         assert!(status.success());
 
-        let name = archive_name(NEWER);
+        let name = archive_name();
         let latest = format!(
             r#"{{"tag_name":"v{NEWER}","assets":[{{"name":"{name}","browser_download_url":"https://github.com/tyldra/keynook/{name}"}}]}}"#
         );
@@ -122,7 +122,7 @@ impl Fixture {
     }
 
     fn sign(&self, version: &str, sha256: &str, key: &SigningKey) {
-        let name = archive_name(version);
+        let name = archive_name();
         self.serve_feed(
             &format!(
                 r#"{{"items":[],"release":{{"version":"{version}","sha256":{{"{name}":"{sha256}"}}}}}}"#
@@ -345,7 +345,7 @@ fn homebrew_updates_by_itself_once_its_tap_has_the_signed_release() {
     );
     std::fs::write(&brew, script).unwrap();
     std::fs::set_permissions(&brew, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let archive = std::fs::read(root.join("served").join(archive_name(NEWER))).unwrap();
+    let archive = std::fs::read(root.join("served").join(archive_name())).unwrap();
     let sha256 = Sha256::digest(archive)
         .iter()
         .map(|byte| format!("{byte:02x}"))
