@@ -5,7 +5,7 @@
 #   ./scripts/sign-release.sh <version> [app.json]
 #
 # The release workflow's feed job runs it once the maintainer approves the run,
-# with the key from the release environment (FEED_SIGNING_KEY), and pushes the
+# with the key from the feed environment (FEED_SIGNING_KEY), and pushes the
 # result to the feed branch, where copies read it. Until then no copy installs
 # the release by itself, and a copy from the install script or by hand doesn't
 # install it at all. On the maintainer's Mac it signs with the key in the login
@@ -22,6 +22,12 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 version=$1
 feed=${2:-$root/feed/app.json}
 [[ -f $feed ]] || { echo "sign-release: no file at $feed" >&2; exit 1; }
+# GitHub Actions passes a missing secret as an empty one, and a runner has no
+# Keychain to fall back on.
+if [[ ${GITHUB_ACTIONS:-} == true && -z ${FEED_SIGNING_KEY:-} ]]; then
+  echo 'sign-release: FEED_SIGNING_KEY is empty; set it in the feed environment' >&2
+  exit 1
+fi
 repository=tyldra/keynook
 # A draft can still change, and a prerelease never installs unasked.
 state=$(gh release view "v$version" --repo "$repository" --json isDraft,isPrerelease --jq '[.isDraft, .isPrerelease] | @tsv')
@@ -46,7 +52,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 key=$(sed -n 's/^pub const PUBLIC_KEY: &str = "\(.*\)";$/\1/p' "$root/crates/keynook-core/src/remote_config.rs")
 [[ -n $key ]] || { echo 'sign-release: no PUBLIC_KEY in crates/keynook-core/src/remote_config.rs' >&2; exit 1; }
-# On the release workflow's Linux runner FEED_SIGNING_KEY comes from the release
+# On the release workflow's Linux runner FEED_SIGNING_KEY comes from the feed
 # environment, and OpenSSL signs exactly as remote-config.swift does: "serial"
 # one higher, then an Ed25519 signature over the exact bytes, base64 in .sig.
 sign_with_openssl() {

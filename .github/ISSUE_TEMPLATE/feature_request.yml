@@ -1,15 +1,10 @@
 name: Feature request
 description: Propose a new feature or improvement for Keynook.
-title: "feat: "
+type: Feature
 labels:
   - enhancement
   - needs-triage
 body:
-  - type: markdown
-    attributes:
-      value: |
-        Describe the problem first. A clear problem statement is more useful
-        than a specific solution.
   - type: dropdown
     id: area
     attributes:
@@ -17,7 +12,7 @@ body:
       options:
         - Commands in the terminal
         - The full-screen view
-        - Storing, sharing or approving keys
+        - Storing or sharing keys
         - Projects and profiles
         - Shell startup
         - Installing, updating or uninstalling
@@ -34,31 +29,5 @@ body:
   - type: textarea
     id: solution
     attributes:
-      label: Proposed solution
-      description: How you would like Keynook to behave.
-    validations:
-      required: true
-  - type: textarea
-    id: alternatives
-    attributes:
-      label: Alternatives considered
-      description: Workarounds or other approaches, and why they fall short.
-  - type: dropdown
-    id: contribute
-    attributes:
-      label: Would you like to implement this?
-      options:
-        - "Yes"
-        - "Maybe, with guidance"
-        - "No"
-    validations:
-      required: true
-  - type: checkboxes
-    id: checks
-    attributes:
-      label: Checks
-      options:
-        - label: I searched existing issues.
-          required: true
-        - label: I agree to follow the Code of Conduct.
-          required: true
+      label: What you would like
+      description: How Keynook should behave, and anything you tried instead.

@@ -172,7 +172,7 @@ jobs:
     name: Test on macOS
     needs: changes
     if: needs.changes.outputs.macos == 'true' || (github.event_name != 'pull_request' && needs.changes.outputs.code == 'true')
-    # macOS 27 with Xcode 27 (public preview image).
+    # macOS 27 with Xcode 27.
     # The maintainer's own Mac comes last (spare-runners.yml): the program on it names the run it takes.
     runs-on: >-
       ${{ vars.TYLDRA_MAC_RUN == github.run_id
