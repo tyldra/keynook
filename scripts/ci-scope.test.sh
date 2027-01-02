@@ -72,6 +72,13 @@ expect classify windows=true crates/keynook-core/tests/store.rs
 expect classify macos=true scripts/package.sh
 expect classify windows=true scripts/package.sh
 expect classify code=true scripts/package.sh
+for path in scripts/third-party-notices.sh packaging/licenses/rust.txt; do
+  expect classify code=true "$path"
+  expect classify macos=true "$path"
+  expect classify windows=true "$path"
+  expect classify full=false "$path"
+done
+expect classify code=false scripts/third-party-notices.test.sh
 expect classify code=true packaging/nfpm.yaml
 expect classify full=false packaging/nfpm.yaml
 expect classify installers=true packaging/nfpm.yaml

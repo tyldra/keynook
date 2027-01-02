@@ -41,7 +41,9 @@ else
   tar -xf "$archive" -C "$work"
   program="$work/keynook"
 fi
-[ -f "$work/LICENSE" ] || { echo "e2e: no LICENSE in $archive" >&2; exit 1; }
+for file in LICENSE THIRD-PARTY-NOTICES; do
+  [ -s "$work/$file" ] || { echo "e2e: no $file in $archive" >&2; exit 1; }
+done
 
 passed=0
 skipped=()

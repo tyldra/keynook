@@ -9,7 +9,8 @@
 #
 # The newer package is linux-packages.sh's with another version. In each
 # container it
-#   - installs the package and checks the program and its shell completions;
+#   - installs the package and checks the program, its shell completions and the
+#     licenses of what it contains;
 #   - has keynook believe a newer one is out (its curl is a stand-in) and runs
 #     keynook update, which says the package manager doesn't have it yet; offers
 #     it in a repository and runs keynook update again, which updates with the
@@ -160,7 +161,10 @@ if [[ ${1:-} == --inside ]]; then
   for file in /usr/share/bash-completion/completions/keynook /usr/share/fish/vendor_completions.d/keynook.fish "$zsh_completion"; do
     [[ -s $file ]] || fail "no $file"
   done
-  ok "installs keynook $version with its completions"
+  notices=/usr/share/licenses/keynook/THIRD-PARTY-NOTICES
+  [[ $kind != deb ]] || notices=/usr/share/doc/keynook/copyright
+  grep -q 'The Rust Project Contributors' "$notices" || fail "no third-party licenses in $notices"
+  ok "installs keynook $version with its completions and licenses"
 
   # keynook asks GitHub through curl which release is newest.
   mkdir -p /tmp/stand-in

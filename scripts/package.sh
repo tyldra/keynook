@@ -3,9 +3,10 @@
 #
 #   ./scripts/package.sh [output-dir] [target]    default: dist, this system
 #
-# Writes one archive, holding keynook (keynook.exe on Windows) and LICENSE, and
-# its .sha256, where <version> is what scripts/version.sh prints, and prints the
-# archive's path. The names are the ones keynook update looks for:
+# Writes one archive, holding keynook (keynook.exe on Windows), LICENSE and
+# THIRD-PARTY-NOTICES (scripts/third-party-notices.sh), and its .sha256, where
+# <version> is what scripts/version.sh prints, and prints the archive's path.
+# The names are the ones keynook update looks for:
 #
 #   macOS    keynook-<version>-macos.tar.gz            Apple silicon and Intel in one binary,
 #                                                      signed ad hoc with the hardened runtime
@@ -50,7 +51,8 @@ trap 'exit 143' TERM
 case $host in
   *-apple-darwin)
     slices=()
-    for t in aarch64-apple-darwin x86_64-apple-darwin; do
+    targets=(aarch64-apple-darwin x86_64-apple-darwin)
+    for t in "${targets[@]}"; do
       cargo build --release --locked -p keynook --target "$t" >&2
       slices+=("$built_in/$t/release/keynook")
     done
@@ -63,6 +65,7 @@ case $host in
     ;;
   *-linux-*)
     target="${target:-${host%%-*}-unknown-linux-musl}"
+    targets=("$target")
     rustup target add "$target" >&2
     cargo build --release --locked -p keynook --target "$target" >&2
     cp "$built_in/$target/release/keynook" "$stage/keynook"
@@ -71,6 +74,7 @@ case $host in
     ;;
   *-windows-*)
     target="${target:-${host%%-*}-pc-windows-msvc}"
+    targets=("$target")
     rustup target add "$target" >&2
     # The C runtime linked in, so keynook runs without the Visual C++ redistributable.
     RUSTFLAGS="-C target-feature=+crt-static" cargo build --release --locked -p keynook --target "$target" >&2
@@ -90,19 +94,21 @@ if [[ "$built" != "$version" ]]; then
   exit 1
 fi
 cp LICENSE "$stage/LICENSE"
+scripts/third-party-notices.sh "${targets[@]}" >"$stage/THIRD-PARTY-NOTICES"
+files=("$program" LICENSE THIRD-PARTY-NOTICES)
 
 mkdir -p "$out"
 archive="$out/$name"
 rm -f "$archive" "$archive.sha256"
 case $name in
   *-macos.tar.gz)
-    # No extended attributes or local owner in the archive: only the two files.
+    # No extended attributes or local owner in the archive: only the files.
     tar -C "$stage" --no-mac-metadata --uid 0 --gid 0 --uname root --gname wheel \
-      -czf "$archive" "$program" LICENSE
+      -czf "$archive" "${files[@]}"
     ;;
-  *.tar.gz) tar -C "$stage" --owner 0 --group 0 --numeric-owner -czf "$archive" "$program" LICENSE ;;
+  *.tar.gz) tar -C "$stage" --owner 0 --group 0 --numeric-owner -czf "$archive" "${files[@]}" ;;
   # Windows' tar writes a zip when the name ends in .zip, and keynook update reads it back.
-  *.zip) (cd "$stage" && "$tar" -a -cf "$(cygpath -w "$archive")" "$program" LICENSE) ;;
+  *.zip) (cd "$stage" && "$tar" -a -cf "$(cygpath -w "$archive")" "${files[@]}") ;;
 esac
 if command -v sha256sum >/dev/null 2>&1; then
   (cd "$out" && sha256sum "$name" >"$name.sha256")

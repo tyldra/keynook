@@ -29,7 +29,7 @@ is_full() {
 }
 # Source code and what builds it: format, lint, build and test.
 is_code() {
-  case $1 in crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | scripts/lint-platforms.sh | scripts/with-test-keyring.sh | scripts/package.sh | scripts/e2e-test.sh | scripts/e2e-ui-windows.py) return 0 ;; esac
+  case $1 in crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml | scripts/lint-platforms.sh | scripts/with-test-keyring.sh | scripts/package.sh | scripts/third-party-notices.sh | scripts/e2e-test.sh | scripts/e2e-ui-windows.py) return 0 ;; esac
   is_installers "$1"
 }
 # Code that runs only on macOS or only on Windows, so that system's job starts
@@ -38,6 +38,7 @@ is_code() {
 is_macos() {
   case $1 in
     */macos.rs | crates/keynook-core/tests/store.rs | scripts/package.sh | scripts/e2e-test.sh | .github/actions/select-xcode/*) return 0 ;;
+    scripts/third-party-notices.sh | packaging/licenses/*) return 0 ;;
     packaging/install.sh | scripts/install-scripts.sh | scripts/e2e-install-script.sh) return 0 ;;
     Cargo.toml | Cargo.lock | rust-toolchain.toml | crates/*/Cargo.toml) return 0 ;;
     crates/*.rs) has_cfg "$1" 'target_os = "macos"|cfg\((not\()?unix' ;;
@@ -47,6 +48,7 @@ is_macos() {
 is_windows() {
   case $1 in
     */windows.rs | *.ps1 | crates/keynook-core/tests/store.rs | scripts/package.sh | scripts/e2e-test.sh | scripts/e2e-ui-windows.py) return 0 ;;
+    scripts/third-party-notices.sh | packaging/licenses/*) return 0 ;;
     Cargo.toml | Cargo.lock | rust-toolchain.toml | crates/*/Cargo.toml) return 0 ;;
     crates/*.rs) has_cfg "$1" 'cfg\((not\()?windows|target_os = "windows"|cfg\(not\(unix' ;;
     *) return 1 ;;

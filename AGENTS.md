@@ -46,9 +46,10 @@ tests install.sh in a temporary home; `linux-packages.sh`, `package-test.sh` and
 `test-packages.sh`, which runs it for every package at once, need nfpm and
 Docker and run on Linux (`.github/workflows/ci.yml` shows the
 sequence); `formula.sh`, `scoop-manifest.sh` and `install-scripts.sh` print
-what a release publishes; `credits.sh <version>` checks that a version's
-changelog credits everyone who did real work. Signing and the `feed` approval:
-`feed/README.md`.
+what a release publishes; `third-party-notices.sh <target>` prints the licenses
+of what keynook contains, and fails on one its `ACCEPTED` list lacks;
+`credits.sh <version>` checks that a version's changelog credits everyone who
+did real work. Signing and the `feed` approval: `feed/README.md`.
 
 ## Rules
 
