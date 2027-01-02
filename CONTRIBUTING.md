@@ -46,7 +46,9 @@ in-memory store, and the full-screen view's tests are in
 If users will notice the change, update the docs and add a line to
 `CHANGELOG.md` under `Unreleased`. Write what they now see ("`keynook list`
 shows keys in the order you added them"), and end it with your pull request
-link and `by @your-handle`, so the release credits you.
+link and `by @your-handle`, so the release credits you. CI asks for the line on
+every `feat`, `fix` and `perf`; if users won't notice, put `No changelog:` and the
+reason on a line of the description instead.
 
 Then run `./scripts/check.sh`, which CI runs too. `--list` shows its stages, and
 a stage's name runs only that one. It skips a stage whose tool you don't have

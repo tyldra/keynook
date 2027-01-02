@@ -4,7 +4,8 @@ at most 64 characters. One problem per pull request; split independent fixes.
 Write in your own words and in prose, not a list of files. Don't hard-wrap
 paragraphs. Report security problems privately (SECURITY.md), not here.
 A change users see needs a line in CHANGELOG.md under Unreleased, and the docs
-brought up to date. A breaking change has ! in the title and says below how to
+brought up to date. CI asks for that line on every feat, fix and perf; if users
+won't notice, say so on a line of its own: "No changelog: <reason>". A breaking change has ! in the title and says below how to
 move. Never paste a real key value, here or in code, tests or output.
 -->
 
