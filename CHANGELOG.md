@@ -30,12 +30,12 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 ### Added
 
 - **The licenses of the software inside Keynook come with it.** Each archive has a `THIRD-PARTY-NOTICES` file beside `LICENSE`. Homebrew, DNF, APK and pacman install it too, and the `.deb` has the same text in `/usr/share/doc/keynook/copyright`. It names the crates inside the Rust standard library but doesn't hold their license texts yet. ([#179](https://github.com/tyldra/keynook/pull/179))
-- **What's new, after an update.** The first time the full-screen view opens on a new version, a panel lists what it brings. ([#PR](https://github.com/tyldra/keynook/pull/PR))
+- **What's new, after an update.** The first time the full-screen view opens on a new version, a panel lists what it brings. ([#192](https://github.com/tyldra/keynook/pull/192))
 
 ### Changed
 
-- **A newer version's panel lists what it brings**, and the view looks for one each time it opens. ([#PR](https://github.com/tyldra/keynook/pull/PR))
-- **Updates show how much is downloaded.** A copy from the install script or by hand now updates inside the view, and esc stops the download. ([#PR](https://github.com/tyldra/keynook/pull/PR))
+- **A newer version's panel lists what it brings**, and the view looks for one each time it opens. ([#192](https://github.com/tyldra/keynook/pull/192))
+- **Updates show how much is downloaded.** A copy from the install script or by hand now updates inside the view, and esc stops the download. ([#192](https://github.com/tyldra/keynook/pull/192))
 - **`keynook rename` and `keynook remove` can exit with 1 although the key changed.** They do when the key was shared and your terminals and apps couldn't be updated, and say what failed, as `keynook set` already did. Before, they said nothing and exited with 0. ([#184](https://github.com/tyldra/keynook/pull/184))
 - **An empty `NO_COLOR` no longer turns colour off** in what commands print, as in the full-screen view. Set it to any value, such as `NO_COLOR=1`. ([#184](https://github.com/tyldra/keynook/pull/184))
 
