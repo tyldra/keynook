@@ -2,6 +2,7 @@ use std::collections::HashMap;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use keynook_core::project::{EnvName, Project, ProjectId};
+use keynook_core::release_notes::ReleaseNotes;
 use keynook_core::settings::{CLIPBOARD_CHOICES, Settings};
 use keynook_core::{KeyName, Keynook, KeynookError, SecretValue, ValueHint};
 
@@ -41,10 +42,20 @@ pub trait Host {
     fn offer(&self) -> Option<Offer> {
         None
     }
-    /// Updates Keynook once the view has closed, then opens it again.
-    fn update(&self) -> Result<(), KeynookError> {
+    /// What this version brings, the first time the view opens after an update.
+    fn news(&self) -> Option<News> {
+        None
+    }
+    /// Starts updating Keynook, which opens again after it, and says where that happens.
+    fn update(&self) -> Result<Updates, KeynookError> {
         Err(KeynookError::new("Run keynook update in a terminal."))
     }
+    /// How far an update in the view is.
+    fn progress(&self) -> Progress {
+        Progress::Done
+    }
+    /// Stops that update while it downloads; nothing has changed by then.
+    fn stop_update(&self) {}
     /// Keeps `version` quiet for a day, or with `skip`, for good.
     fn put_off(&self, version: &str, skip: bool) -> Result<(), KeynookError> {
         let _ = (version, skip);
@@ -89,12 +100,37 @@ pub trait Host {
 pub struct Offer {
     pub version: String,
     pub current: String,
-    /// What it brings, in a sentence.
-    pub about: Option<String>,
+    pub notes: ReleaseNotes,
     /// What to know before updating, such as who installs it.
     pub note: Option<String>,
     /// Whether Keynook can update this copy; otherwise `note` says how.
     pub can_update: bool,
+}
+
+/// What the version running now brings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct News {
+    pub version: String,
+    /// The version it replaced.
+    pub from: String,
+    pub notes: ReleaseNotes,
+}
+
+/// Where an update happens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Updates {
+    InTheView,
+    /// Its package manager may ask for a password in the terminal.
+    OnceClosed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Progress {
+    /// In percent, once the size is known.
+    Downloading(Option<u8>),
+    Installing,
+    Done,
+    Failed(KeynookError),
 }
 
 /// What a check for a newer version found.
@@ -283,6 +319,10 @@ pub enum Mode {
     },
     /// A newer version is out.
     Update(Offer),
+    /// That version is on its way.
+    Updating(Offer, Progress),
+    /// This version is new here.
+    News(News),
     /// Every key and what it does.
     Help,
     /// The first time the view opens: what Keynook does and the first steps.
@@ -367,16 +407,33 @@ impl Screen {
                 screen.fail(error);
             }
         }
+        if screen.mode == Mode::Browse
+            && let Some(news) = host.news()
+        {
+            screen.mode = Mode::News(news);
+        }
         screen.offer_update(host);
-        if screen.message.is_none() && !matches!(screen.mode, Mode::Update(_)) {
+        if screen.message.is_none() && matches!(screen.mode, Mode::Browse | Mode::Welcome { .. }) {
             screen.message = host.announcement().map(|text| (text, false));
         }
         screen
     }
 
     /// Nobody pressed a key for a while: picks up changes made elsewhere, such as in another
-    /// terminal, and offers a version that came out meanwhile.
+    /// terminal, and offers a version that came out meanwhile. During an update, follows it.
     pub fn idle(&mut self, host: &dyn Host) {
+        if let Mode::Updating(_, progress) = &mut self.mode {
+            *progress = host.progress();
+            match progress.clone() {
+                Progress::Done => self.quit = true,
+                Progress::Failed(error) => {
+                    self.mode = Mode::Browse;
+                    self.fail(error);
+                }
+                Progress::Downloading(_) | Progress::Installing => {}
+            }
+            return;
+        }
         self.reload(host);
         self.offer_update(host);
     }
@@ -607,10 +664,12 @@ impl Screen {
     pub fn handle(&mut self, key: KeyEvent, host: &dyn Host) {
         self.shake = 0;
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            if self.mode == Mode::Browse {
-                self.quit = true;
-            } else {
-                self.mode = Mode::Browse;
+            match &self.mode {
+                Mode::Browse => self.quit = true,
+                Mode::Updating(offer, progress) => {
+                    self.updating_key(KeyCode::Esc, &offer.clone(), &progress.clone(), host);
+                }
+                _ => self.mode = Mode::Browse,
             }
             return;
         }
@@ -672,6 +731,21 @@ impl Screen {
                 }
             }
             Mode::Update(offer) => self.update_key(key, &offer, host),
+            Mode::Updating(offer, progress) => {
+                self.updating_key(key.code, &offer, &progress, host);
+            }
+            Mode::News(news) => match key.code {
+                KeyCode::Enter | KeyCode::Esc => {
+                    self.mode = Mode::Browse;
+                    self.offer_update(host);
+                }
+                KeyCode::Char('n' | 'N') => {
+                    if let Err(error) = host.whats_new(&news.version) {
+                        self.fail(error);
+                    }
+                }
+                _ => self.shake = SHAKE_FRAMES,
+            },
             Mode::Help => match key.code {
                 KeyCode::Char('q') => self.quit = true,
                 KeyCode::Esc | KeyCode::Char('?') | KeyCode::Enter => self.mode = Mode::Browse,
@@ -743,9 +817,17 @@ impl Screen {
 
     fn update_key(&mut self, key: KeyEvent, offer: &Offer, host: &dyn Host) {
         let done = match key.code {
-            KeyCode::Char('u' | 'U') if offer.can_update => {
-                host.update().map(|()| self.quit = true)
-            }
+            KeyCode::Char('u' | 'U') if offer.can_update => match host.update() {
+                Ok(Updates::InTheView) => {
+                    self.mode = Mode::Updating(offer.clone(), Progress::Downloading(None));
+                    return;
+                }
+                Ok(Updates::OnceClosed) => {
+                    self.quit = true;
+                    Ok(())
+                }
+                Err(error) => Err(error),
+            },
             KeyCode::Char('l' | 'L') | KeyCode::Esc => host.put_off(&offer.version, false),
             KeyCode::Char('s' | 'S') => host.put_off(&offer.version, true).map(|()| {
                 self.say(format!(
@@ -768,6 +850,16 @@ impl Screen {
         self.mode = Mode::Browse;
         if let Err(error) = done {
             self.fail(error);
+        }
+    }
+
+    /// Only a download can be stopped: the version is on offer again.
+    fn updating_key(&mut self, code: KeyCode, offer: &Offer, progress: &Progress, host: &dyn Host) {
+        if code == KeyCode::Esc && matches!(progress, Progress::Downloading(_)) {
+            host.stop_update();
+            self.mode = Mode::Update(offer.clone());
+        } else {
+            self.shake = SHAKE_FRAMES;
         }
     }
 

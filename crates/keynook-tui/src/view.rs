@@ -4,9 +4,12 @@
 //! value, tag) with a rail on the selected row, then a rule and the keys, what acts on the
 //! selected row on the left and the rest on the right. A panel is the same in small.
 
+use keynook_core::release_notes::ReleaseNotes;
 use keynook_core::{KeyName, SecretValue};
 
-use crate::screen::{Hint, MIN_PASSPHRASE, Mode, Page, Place, Prompt, Row, SETTINGS_ROWS, Screen};
+use crate::screen::{
+    Hint, MIN_PASSPHRASE, Mode, Page, Place, Progress, Prompt, Row, SETTINGS_ROWS, Screen,
+};
 
 /// How a piece of text looks. The terminal's own colours carry these, so the view follows
 /// its theme; without colour, symbols, words and weight still tell states apart.
@@ -148,7 +151,7 @@ pub fn render(screen: &mut Screen, width: usize, height: usize) -> Vec<Line> {
     lines.push(footer(screen, width));
     lines.push(Vec::new());
     let lines: Vec<Line> = lines.into_iter().map(|line| fit(line, width)).collect();
-    match panel(screen) {
+    match panel(screen, height - FRAME) {
         Some(panel) => with_panel(lines, panel, width, nudge(screen.shake)),
         None => lines,
     }
@@ -627,6 +630,8 @@ fn note(text: impl Into<String>, indent: usize) -> Line {
 
 /// How wide a panel's sentences run: they fit the narrowest one.
 const WRAP: usize = 52;
+/// The lines a panel's frame, title and keys take around its body.
+const FRAME: usize = 8;
 
 /// `text` in lines of at most `width` characters, broken between words.
 fn wrapped(text: &str, width: usize) -> Vec<String> {
@@ -639,6 +644,40 @@ fn wrapped(text: &str, width: usize) -> Vec<String> {
             }
             _ => lines.push(word.to_owned()),
         }
+    }
+    lines
+}
+
+/// What a version brings: what to do first, the summary, and up to `most` changes, as many as fit in
+/// `room` lines.
+fn release_notes(notes: &ReleaseNotes, most: usize, room: usize) -> Vec<Line> {
+    let mut lines: Vec<Line> = Vec::new();
+    if let Some(action) = &notes.action {
+        let text = format!("Action needed: {action}");
+        lines.extend(
+            wrapped(&text, WRAP)
+                .into_iter()
+                .map(|line| vec![span("   ", Tone::Plain), span(line, Tone::Warn)]),
+        );
+        lines.push(Vec::new());
+    }
+    if let Some(about) = &notes.about {
+        lines.extend(
+            wrapped(about, WRAP)
+                .into_iter()
+                .map(|line| vec![span("   ", Tone::Plain), span(line, Tone::Plain)]),
+        );
+    }
+    lines.truncate(room);
+    for change in notes.changes.iter().take(most) {
+        let words = wrapped(change, WRAP - 2);
+        if lines.len() + words.len() > room {
+            break;
+        }
+        lines.extend(words.into_iter().enumerate().map(|(index, line)| {
+            let lead = if index == 0 { "   • " } else { "     " };
+            vec![span(lead, Tone::Accent), span(line, Tone::Plain)]
+        }));
     }
     lines
 }
@@ -777,7 +816,8 @@ enum Goes<'a> {
     Profile(&'a Place),
 }
 
-fn panel(screen: &Screen) -> Option<Panel> {
+/// `room` is how many lines its body can have in this window.
+fn panel(screen: &Screen, room: usize) -> Option<Panel> {
     let cancel = vec![("esc", "cancel")];
     let keep = vec![("esc", "keep")];
     let go = |key: &'static str, label: &str| vec![(key, label.to_owned())];
@@ -1078,23 +1118,22 @@ fn panel(screen: &Screen) -> Option<Panel> {
             danger: true,
         },
         Mode::Update(offer) => {
-            let mut body: Vec<Line> = offer
-                .about
+            let foot: Vec<Line> = offer
+                .note
                 .iter()
-                .flat_map(|about| wrapped(about, WRAP))
-                .map(|line| vec![span("   ", Tone::Plain), span(line, Tone::Plain)])
+                .flat_map(|text| wrapped(text, WRAP))
+                .map(|line| note(line, 0))
                 .collect();
-            if let Some(text) = &offer.note {
-                if !body.is_empty() {
-                    body.push(Vec::new());
-                }
-                body.extend(wrapped(text, WRAP).into_iter().map(|line| note(line, 0)));
+            let mut body = release_notes(&offer.notes, 3, room.saturating_sub(foot.len() + 1));
+            if !body.is_empty() && !foot.is_empty() {
+                body.push(Vec::new());
             }
+            body.extend(foot);
             let mut go = Vec::new();
             if offer.can_update {
                 go.push(("u", "update".to_owned()));
             }
-            go.push(("n", "what's new".to_owned()));
+            go.push(("n", "all notes".to_owned()));
             go.push(("s", "skip it".to_owned()));
             Panel {
                 title: format!("Keynook {} is out", offer.version),
@@ -1105,6 +1144,47 @@ fn panel(screen: &Screen) -> Option<Panel> {
                 danger: false,
             }
         }
+        Mode::Updating(offer, progress) => {
+            let (percent, says) = match progress {
+                Progress::Downloading(Some(percent)) => (
+                    *percent,
+                    format!("Downloading, {percent}%. Keynook then opens again."),
+                ),
+                Progress::Downloading(None) => {
+                    (0, "Downloading. Keynook then opens again.".to_owned())
+                }
+                _ => (100, "Installing. Keynook then opens again.".to_owned()),
+            };
+            let done = WRAP * usize::from(percent.min(100)) / 100;
+            Panel {
+                title: "Updating Keynook".into(),
+                context: dim(format!("{} → {}", offer.current, offer.version)),
+                body: vec![
+                    vec![
+                        span("   ", Tone::Plain),
+                        span("━".repeat(done), Tone::Accent),
+                        span("─".repeat(WRAP - done), Tone::Dim),
+                    ],
+                    Vec::new(),
+                    note(says, 0),
+                ],
+                go: Vec::new(),
+                back: if matches!(progress, Progress::Downloading(_)) {
+                    vec![("esc", "cancel")]
+                } else {
+                    Vec::new()
+                },
+                danger: false,
+            }
+        }
+        Mode::News(news) => Panel {
+            title: format!("What's new in Keynook {}", news.version),
+            context: dim(format!("you had {}", news.from)),
+            body: release_notes(&news.notes, 6, room),
+            go: vec![("n", "all notes".to_owned())],
+            back: vec![("enter", "continue")],
+            danger: false,
+        },
         Mode::Help => Panel {
             title: "Keys".into(),
             context: Vec::new(),

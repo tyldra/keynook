@@ -10,7 +10,7 @@ use crossterm::style::{
 };
 use crossterm::{cursor, execute, queue, terminal};
 
-use crate::screen::{Host, Screen};
+use crate::screen::{Host, Mode, Screen};
 use crate::view::{Tone, render};
 
 /// Restores the terminal when dropped, panics included.
@@ -48,9 +48,12 @@ pub fn run(host: &dyn Host) -> std::io::Result<()> {
         if screen.quit {
             return Ok(());
         }
-        // A shaking panel moves one step every frame; otherwise wait for a key.
+        // A shaking panel moves one step every frame, and an update's bar follows it; otherwise
+        // wait for a key.
         let wait = if screen.shake > 0 {
             Duration::from_millis(35)
+        } else if matches!(screen.mode, Mode::Updating(..)) {
+            Duration::from_millis(100)
         } else {
             Duration::from_secs(30)
         };

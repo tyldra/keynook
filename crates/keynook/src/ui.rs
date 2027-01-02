@@ -1,16 +1,21 @@
 //! The full-screen view, wired to this program.
 
 use std::process::{Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use keynook_core::project::Project;
+use keynook_core::release_notes::ReleaseNotes;
 use keynook_core::updates::{Installation, UpdateState, UpdateStore};
 use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
-use keynook_tui::{Automatic, Found, Offer};
+use keynook_tui::{Automatic, Found, News, Offer, Progress, Updates};
 use time::OffsetDateTime;
 
 use crate::context::{Context, VERSION};
 use crate::installers::Done;
+use crate::updates::Step;
 use crate::{Failure, Outcome, clipboard, terminal, updates};
 
 /// While the view is open it asks for a check this often at most: offline, one stays due.
@@ -23,12 +28,63 @@ struct Host {
     checked: std::cell::Cell<Option<Instant>>,
     /// What to do once the view has closed: these may ask for a password in the terminal.
     after: std::cell::Cell<Option<After>>,
+    /// An update while the view is open.
+    updating: std::cell::RefCell<Option<Updating>>,
 }
 
 #[derive(Clone, Copy)]
 enum After {
     Uninstall,
     Update,
+    /// The view updated Keynook.
+    Reopen,
+}
+
+/// Values of `Updating::percent` past 100.
+const INSTALLING: u8 = 101;
+const UNKNOWN: u8 = 102;
+
+/// This copy replacing itself on a thread of its own, so the view goes on.
+struct Updating {
+    percent: Arc<AtomicU8>,
+    stop: Arc<AtomicBool>,
+    thread: JoinHandle<Result<(), KeynookError>>,
+}
+
+impl Updating {
+    fn start() -> Self {
+        let percent = Arc::new(AtomicU8::new(UNKNOWN));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (shown, stopped) = (percent.clone(), stop.clone());
+        let thread = std::thread::spawn(move || {
+            let context = Context::current();
+            let release = updates::latest()?;
+            let (Installation::Script(binary) | Installation::Manual(binary)) =
+                updates::installation(&context)
+            else {
+                return Err(KeynookError::new("Run keynook update in a terminal."));
+            };
+            updates::replace_itself(&context, &binary, &release, &mut |step| {
+                let percent = match step {
+                    Step::Downloading(percent) => percent.unwrap_or(UNKNOWN),
+                    Step::Installing => INSTALLING,
+                };
+                shown.store(percent, Ordering::Relaxed);
+                !stopped.load(Ordering::Relaxed)
+            })
+        });
+        Self {
+            percent,
+            stop,
+            thread,
+        }
+    }
+
+    fn finish(self) -> Result<(), KeynookError> {
+        self.thread
+            .join()
+            .unwrap_or_else(|_| Err(KeynookError::new("The update stopped unexpectedly.")))
+    }
 }
 
 impl Host {
@@ -36,12 +92,7 @@ impl Host {
         UpdateStore::new(&self.context.environment.config_directory)
     }
 
-    fn offer_of(
-        &self,
-        version: String,
-        about: Option<String>,
-        installation: &Installation,
-    ) -> Offer {
+    fn offer_of(&self, version: String, notes: ReleaseNotes, installation: &Installation) -> Offer {
         let can_update = !matches!(installation, Installation::Pacman | Installation::Other(_));
         let note = match installation {
             Installation::Script(_) | Installation::Manual(_) => {
@@ -63,7 +114,7 @@ impl Host {
         Offer {
             version,
             current: VERSION.to_owned(),
-            about,
+            notes,
             note: Some(note),
             can_update,
         }
@@ -91,13 +142,14 @@ impl keynook_tui::Host for Host {
         if updates::is_disabled() {
             return None;
         }
-        if self
-            .checked
-            .get()
-            .is_none_or(|checked| checked.elapsed() >= BETWEEN_CHECKS)
-        {
+        let checked = self.checked.get();
+        if checked.is_none_or(|checked| checked.elapsed() >= BETWEEN_CHECKS) {
             self.checked.set(Some(Instant::now()));
-            updates::check_in_background(&self.context);
+            if checked.is_none() {
+                updates::check_on_opening(&self.context);
+            } else {
+                updates::check_in_background(&self.context);
+            }
         }
         let state: UpdateState = self.update_store().load();
         let version = updates::announced(&self.context, &state)?;
@@ -105,12 +157,61 @@ impl keynook_tui::Host for Host {
         let updates_itself = installation.no_automatic_updates().is_none();
         state
             .may_offer(&version, VERSION, updates_itself, OffsetDateTime::now_utc())
-            .then(|| self.offer_of(version, state.about, &installation))
+            .then(|| self.offer_of(version, state.notes, &installation))
     }
 
-    fn update(&self) -> Result<(), KeynookError> {
+    fn news(&self) -> Option<News> {
+        let (from, notes) = updates::news(&self.context)?;
+        Some(News {
+            version: VERSION.to_owned(),
+            from,
+            notes,
+        })
+    }
+
+    fn update(&self) -> Result<Updates, KeynookError> {
+        if let Installation::Script(_) | Installation::Manual(_) =
+            updates::installation(&self.context)
+        {
+            self.updating.replace(Some(Updating::start()));
+            return Ok(Updates::InTheView);
+        }
         self.after.set(Some(After::Update));
-        Ok(())
+        Ok(Updates::OnceClosed)
+    }
+
+    fn progress(&self) -> Progress {
+        let finished = self
+            .updating
+            .borrow_mut()
+            .take_if(|updating| updating.thread.is_finished());
+        if let Some(updating) = finished {
+            return match updating.finish() {
+                Ok(()) => {
+                    self.after.set(Some(After::Reopen));
+                    Progress::Done
+                }
+                Err(error) => Progress::Failed(error),
+            };
+        }
+        match self.updating.borrow().as_ref() {
+            None => Progress::Done,
+            Some(updating) => match updating.percent.load(Ordering::Relaxed) {
+                INSTALLING => Progress::Installing,
+                UNKNOWN => Progress::Downloading(None),
+                percent => Progress::Downloading(Some(percent)),
+            },
+        }
+    }
+
+    fn stop_update(&self) {
+        if let Some(updating) = self.updating.take() {
+            updating.stop.store(true, Ordering::Relaxed);
+            // It had nothing left to stop when it finished after all.
+            if updating.finish().is_ok() {
+                self.after.set(Some(After::Reopen));
+            }
+        }
     }
 
     fn put_off(&self, version: &str, skip: bool) -> Result<(), KeynookError> {
@@ -202,7 +303,7 @@ impl keynook_tui::Host for Host {
             None => Found::Nothing(format!("Keynook {VERSION} is the newest version")),
             Some(release) => Found::Newer(self.offer_of(
                 release.version,
-                release.about,
+                release.notes,
                 &updates::installation(&self.context),
             )),
         })
@@ -238,6 +339,7 @@ pub fn run() -> Outcome {
         project,
         checked: Default::default(),
         after: Default::default(),
+        updating: Default::default(),
     };
     keynook_tui::run(&host)
         .map_err(|error| Failure::from(KeynookError::new(format!("The view stopped: {error}"))))?;
@@ -248,16 +350,27 @@ pub fn run() -> Outcome {
             finish_uninstall(&host.context)
         }
         Some(After::Update) => update_and_reopen(&host.context),
+        Some(After::Reopen) => {
+            if let Some(program) = updates::updated_program(&host.context) {
+                updates::clean_up_with(&program);
+            }
+            reopen(&host.context)
+        }
     }
 }
 
-/// Updates in the terminal, where a package manager can ask for a password, then puts the new
-/// Keynook in this one's place.
+/// Updates in the terminal, where a package manager can ask for a password, then opens the new
+/// Keynook.
 fn update_and_reopen(context: &Context) -> Outcome {
     let release = updates::latest()?;
     if updates::install_release(&release, context)? == Done::WhenKeynookEnds {
         return Ok(());
     }
+    reopen(context)
+}
+
+/// Puts the new Keynook in this one's place.
+fn reopen(context: &Context) -> Outcome {
     let Some(program) = updates::updated_program(context) else {
         return Ok(());
     };

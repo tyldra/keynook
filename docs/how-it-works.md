@@ -28,7 +28,7 @@ Backups: the passphrase comes from the terminal, or, with no terminal, from a sy
 
 ## Updates
 
-Keynook asks GitHub for its newest release at most once an hour, in the background after a command you type in a terminal and while the full-screen view is open. What happens next depends on how you installed it, which Keynook reads from the receipt left by whoever did:
+Keynook asks GitHub for its newest release in the background: each time the full-screen view opens, and at most once an hour after a command you type in a terminal and while the view stays open. What happens next depends on how you installed it, which Keynook reads from the receipt left by whoever did:
 
 | Installed with | A new version |
 | --- | --- |
@@ -38,7 +38,7 @@ Keynook asks GitHub for its newest release at most once an hour, in the backgrou
 | pacman, paru or yay | Keynook tells you; `sudo pacman -Syu` (or `paru`, `yay`) installs it |
 | Nix, `cargo install`, someone else's package | Keynook tells you which tool to use, and never touches the file |
 
-The full-screen view offers a newer version in a panel, where `u` does what `keynook update` does and then opens Keynook again (with Scoop, open it yourself). `l` keeps that version quiet for a day; `s` skips it, so Keynook neither mentions it nor installs it by itself.
+The full-screen view offers a newer version in a panel that lists what it brings, where `u` does what `keynook update` does and then opens Keynook again (with Scoop, open it yourself). A copy from the install script or by hand updates in the view, which shows how much is downloaded, and esc stops the download; a package manager runs in the terminal once the view has closed. The first time the view opens after an update, it says what's new, from the changelog inside the program. `l` keeps that version quiet for a day; `s` skips it, so Keynook neither mentions it nor installs it by itself.
 
 A copy from the install script or by hand installs only an archive whose SHA-256 is in `app.json` on the repository's `feed` branch, a file the release workflow signs after a maintainer approves the run and it has checked where the archive was built, and only when it runs as that version (and, on macOS, has Keynook's code signature). An automatic Homebrew update checks the formula against the same file. `KEYNOOK_NO_UPDATE_CHECK=1` turns all of it off; it never runs when `CI` is set.
 

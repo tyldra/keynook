@@ -86,6 +86,14 @@ pub fn say(text: &str) {
     let _ = writeln!(std::io::stderr(), "{text}");
 }
 
+/// A line that replaces itself while something goes on, for a person only; empty to clear it.
+pub fn progress(text: &str) {
+    if is_terminal(Stream::Err) {
+        let _ = write!(std::io::stderr(), "\r\u{1B}[K{text}");
+        let _ = std::io::stderr().flush();
+    }
+}
+
 pub fn warn(text: &str) {
     say(&format!(
         "{} {text}",

@@ -8,8 +8,8 @@ mod terminal;
 mod view;
 
 pub use screen::{
-    Automatic, Found, Hint, Host, Mode, Offer, Page, Place, Prompt, Row, SETTINGS_ROWS,
-    SHAKE_FRAMES, Screen,
+    Automatic, Found, Hint, Host, Mode, News, Offer, Page, Place, Progress, Prompt, Row,
+    SETTINGS_ROWS, SHAKE_FRAMES, Screen, Updates,
 };
 pub use terminal::run;
 pub use view::{Line, MIN_HEIGHT, MIN_WIDTH, Span, Tone, render, text};

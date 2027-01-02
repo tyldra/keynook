@@ -7,11 +7,12 @@ use std::sync::Arc;
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use keynook_core::paths::KeynookEnvironment;
 use keynook_core::project::{EnvName, Project};
+use keynook_core::release_notes::ReleaseNotes;
 use keynook_core::store::MemoryStore;
 use keynook_core::{KeyName, Keynook, KeynookError, SecretValue};
 use keynook_tui::{
-    Automatic, Found, Host, MIN_HEIGHT, MIN_WIDTH, Mode, Offer, Page, Row, SETTINGS_ROWS,
-    SHAKE_FRAMES, Screen, Tone, render, text,
+    Automatic, Found, Host, MIN_HEIGHT, MIN_WIDTH, Mode, News, Offer, Page, Progress, Row,
+    SETTINGS_ROWS, SHAKE_FRAMES, Screen, Tone, Updates, render, text,
 };
 
 const VALUE: &str = "sk-live-abcdefghijklmnop";
@@ -24,6 +25,9 @@ struct TestHost {
     offer: std::cell::RefCell<Option<Offer>>,
     /// What the view asked of a newer version.
     asked: std::cell::RefCell<Vec<String>>,
+    /// How far an update in the view is; none when it happens once the view has closed.
+    progress: std::cell::RefCell<Option<Progress>>,
+    news: std::cell::RefCell<Option<News>>,
     automatic: std::cell::RefCell<Automatic>,
     /// What updating terminals and apps after a change fails with.
     sync_fails: Cell<Option<&'static str>>,
@@ -60,9 +64,21 @@ impl Host for TestHost {
     fn offer(&self) -> Option<Offer> {
         self.offer.borrow().clone()
     }
-    fn update(&self) -> Result<(), KeynookError> {
+    fn news(&self) -> Option<News> {
+        self.news.take()
+    }
+    fn update(&self) -> Result<Updates, KeynookError> {
         self.asked.borrow_mut().push("update".into());
-        Ok(())
+        Ok(match *self.progress.borrow() {
+            Some(_) => Updates::InTheView,
+            None => Updates::OnceClosed,
+        })
+    }
+    fn progress(&self) -> Progress {
+        self.progress.borrow().clone().unwrap()
+    }
+    fn stop_update(&self) {
+        self.asked.borrow_mut().push("stop".into());
     }
     fn put_off(&self, version: &str, skip: bool) -> Result<(), KeynookError> {
         let what = if skip { "skip" } else { "later" };
@@ -103,14 +119,25 @@ impl Host for TestHost {
     }
 }
 
+fn notes() -> ReleaseNotes {
+    ReleaseNotes {
+        about: Some("Profiles, and quieter panels.".into()),
+        action: None,
+        changes: vec![
+            "Profiles give each project its own dev, qa and prod values, served as .env files."
+                .into(),
+            "The second change.".into(),
+            "The third change.".into(),
+            "The fourth change.".into(),
+        ],
+    }
+}
+
 fn offer() -> Offer {
     Offer {
         version: "9.1.0".into(),
         current: "9.0.0".into(),
-        about: Some(
-            "Profiles give each project its own dev, qa and prod values, served as .env files."
-                .into(),
-        ),
+        notes: notes(),
         note: Some("Homebrew installs it, then Keynook opens again.".into()),
         can_update: true,
     }
@@ -144,6 +171,8 @@ fn new_host(home: &Path) -> TestHost {
         backups: Default::default(),
         offer: Default::default(),
         asked: Default::default(),
+        progress: Default::default(),
+        news: Default::default(),
         automatic: Automatic::Switch(true).into(),
         sync_fails: Cell::new(None),
     }
@@ -505,6 +534,8 @@ fn empty_host(home: &Path, project: bool) -> TestHost {
         backups: Default::default(),
         offer: Default::default(),
         asked: Default::default(),
+        progress: Default::default(),
+        news: Default::default(),
         automatic: Automatic::Switch(true).into(),
         sync_fails: Cell::new(None),
     };
@@ -1097,11 +1128,13 @@ fn a_newer_version_is_offered_in_a_panel_that_updates_puts_off_or_skips() {
         for part in [
             "Keynook 9.1.0 is out",
             "you have 9.0.0",
-            "Profiles give each project its own dev, qa and prod",
-            "values, served as .env files.",
+            "Profiles, and quieter panels.",
+            "• Profiles give each project its own dev, qa and",
+            "  prod values, served as .env files.",
+            "• The third change.",
             "Homebrew installs it, then Keynook opens again.",
             "u update",
-            "n what's new",
+            "n all notes",
             "s skip it",
             "l later",
         ] {
@@ -1132,6 +1165,99 @@ fn a_newer_version_is_offered_in_a_panel_that_updates_puts_off_or_skips() {
         screen.idle(&host);
         assert_eq!(screen.mode, Mode::Browse, "and stays quiet");
     }
+}
+
+#[test]
+fn an_update_in_the_view_shows_how_far_it_is_and_can_be_stopped_while_it_downloads() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path());
+    let open = || {
+        host.offer.replace(Some(offer()));
+        host.asked.borrow_mut().clear();
+        host.progress.replace(Some(Progress::Downloading(None)));
+        let mut screen = Screen::new(&host);
+        press(&mut screen, &host, KeyCode::Char('u'));
+        screen
+    };
+    let mut screen = open();
+    assert!(!screen.quit);
+    assert!(drawn(&mut screen).contains("Downloading. Keynook"));
+    host.progress.replace(Some(Progress::Downloading(Some(62))));
+    screen.idle(&host);
+    let shown = drawn(&mut screen);
+    for part in [
+        "Updating Keynook",
+        "9.0.0 → 9.1.0",
+        "━──",
+        "Downloading, 62%. Keynook then opens again.",
+        "esc cancel",
+    ] {
+        assert!(shown.contains(part), "{part}: {shown}");
+    }
+    press(&mut screen, &host, KeyCode::Esc);
+    assert!(matches!(screen.mode, Mode::Update(_)), "on offer again");
+    assert_eq!(*host.asked.borrow(), ["update", "stop"]);
+
+    // Ctrl-c stops it too, rather than leave it running behind the list.
+    let mut screen = open();
+    screen.handle(
+        KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL),
+        &host,
+    );
+    assert_eq!(*host.asked.borrow(), ["update", "stop"]);
+
+    // Past the download there is nothing to stop.
+    let mut screen = open();
+    host.progress.replace(Some(Progress::Installing));
+    screen.idle(&host);
+    assert!(!drawn(&mut screen).contains("esc cancel"));
+    press(&mut screen, &host, KeyCode::Esc);
+    assert_eq!(*host.asked.borrow(), ["update"]);
+    host.progress.replace(Some(Progress::Done));
+    screen.idle(&host);
+    assert!(screen.quit, "the new version opens");
+
+    let mut screen = open();
+    let error = KeynookError::new("The folder isn't writable.");
+    host.progress.replace(Some(Progress::Failed(error)));
+    screen.idle(&host);
+    assert_eq!((&screen.mode, screen.quit), (&Mode::Browse, false));
+    assert!(drawn(&mut screen).contains("The folder isn't writable."));
+}
+
+#[test]
+fn what_is_new_shows_before_an_offer_and_fits_the_smallest_window() {
+    let home = tempfile::tempdir().unwrap();
+    let host = host(home.path());
+    host.offer.replace(Some(offer()));
+    host.news.replace(Some(News {
+        version: "9.0.0".into(),
+        from: "8.2.0".into(),
+        notes: ReleaseNotes {
+            action: Some("Run keynook setup again.".into()),
+            ..notes()
+        },
+    }));
+    let mut screen = Screen::new(&host);
+    for (width, height) in [(MIN_WIDTH, MIN_HEIGHT), (100, 30)] {
+        let lines = render(&mut screen, width, height);
+        assert_eq!(lines.len(), height);
+        let shown = lines.iter().map(text).collect::<Vec<_>>().join("\n");
+        for part in [
+            "What's new in Keynook 9.0.0",
+            "you had 8.2.0",
+            "Action needed: Run keynook setup again.",
+            "• The fourth change.",
+            "n all notes",
+            "enter continue",
+        ] {
+            assert!(shown.contains(part), "{part}: {shown}");
+        }
+    }
+    press(&mut screen, &host, KeyCode::Char('n'));
+    assert_eq!(*host.asked.borrow(), ["new 9.0.0"]);
+    press(&mut screen, &host, KeyCode::Enter);
+    assert!(matches!(screen.mode, Mode::Update(_)), "then the offer");
 }
 
 #[test]
