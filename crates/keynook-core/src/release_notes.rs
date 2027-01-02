@@ -4,6 +4,8 @@
 use serde::{Deserialize, Serialize};
 
 const LONGEST: usize = 200;
+/// What a person has to do is not cut short so soon.
+const LONGEST_ACTION: usize = 400;
 /// GitHub's copy goes on with how to install, under this heading.
 const AFTER: &str = "Install or update";
 const ACTION: &str = "Action needed";
@@ -96,12 +98,12 @@ impl ReleaseNotes {
             .first()
             .filter(|block| block.heading.is_empty() && block.kind == Kind::Paragraph)
             .and_then(|block| block.text.strip_prefix("**")?.strip_suffix("**"))
-            .map(plain)
+            .map(|text| plain(text, LONGEST))
             .filter(|text| !text.is_empty());
         let action = blocks
             .iter()
             .find(|block| block.heading == ACTION)
-            .map(|block| plain(&block.text))
+            .map(|block| plain(&block.text, LONGEST_ACTION))
             .filter(|text| !text.starts_with("None"));
         let entries = |only: Option<&str>| -> Vec<String> {
             blocks
@@ -139,15 +141,16 @@ fn is_link_definition(text: &str) -> bool {
             .is_some_and(|(name, _)| !name.contains(' '))
 }
 
-/// The words in bold an entry starts with, else its first sentence.
+/// The sentence in bold an entry starts with, else its first one.
 fn first_sentence(entry: &str) -> String {
     if let Some((bold, _)) = entry
         .strip_prefix("**")
         .and_then(|rest| rest.split_once("**"))
+        .filter(|(bold, _)| bold.ends_with(['.', '!', '?']))
     {
-        return plain(bold);
+        return plain(bold, LONGEST);
     }
-    let text = plain(entry);
+    let text = plain(entry, LONGEST);
     let end = text.match_indices(['.', '!', '?']).find(|(at, _)| {
         let rest = &text[at + 1..];
         rest.starts_with(' ') && rest.trim_start().starts_with(char::is_uppercase)
@@ -160,7 +163,7 @@ fn first_sentence(entry: &str) -> String {
 
 /// Without Markdown, the pull request links at the end and the credits after them, and nothing a
 /// terminal would obey.
-fn plain(text: &str) -> String {
+fn plain(text: &str, most: usize) -> String {
     let mut text = text.to_owned();
     while let Some((start, length)) = text
         .find("<!--")
@@ -177,10 +180,10 @@ fn plain(text: &str) -> String {
         .filter(|c| !c.is_control() && *c != '`')
         .collect();
     let text = text.trim();
-    if text.chars().count() <= LONGEST {
+    if text.chars().count() <= most {
         return text.to_owned();
     }
-    let short: String = text.chars().take(LONGEST - 1).collect();
+    let short: String = text.chars().take(most - 1).collect();
     format!("{short}…")
 }
 
@@ -224,9 +227,10 @@ Run [the setup](https://example.com) again.
 
 ### Added
 
-- **`keynook env-file` serves files** to tools that
+- **`keynook env-file` serves files.** To tools that
   need them. ([#1](https://example.com/1), reported by @someone in #2)
   - A detail of it.
+- **Settings → Updates** has it.
 
 ### Fixed
 
@@ -259,7 +263,8 @@ None. This release needs no changes from you.
         assert_eq!(
             notes.changes,
             [
-                "keynook env-file serves files",
+                "keynook env-file serves files.",
+                "Settings → Updates has it.",
                 "Version 0.5.1 no longer hides dev or [x]."
             ]
         );
@@ -318,7 +323,7 @@ None. This release needs no changes from you.
             {
                 assert!(
                     !line.is_empty()
-                        && line.chars().count() <= LONGEST
+                        && line.chars().count() <= LONGEST_ACTION
                         && !["](", "**", "`"].iter().any(|mark| line.contains(mark)),
                     "{version}: {line}"
                 );
