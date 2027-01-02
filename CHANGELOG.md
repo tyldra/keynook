@@ -29,7 +29,29 @@ On release, rename Unreleased to [x.y.z] - YYYY-MM-DD and add a link below.
 
 ### Added
 
-- **The licenses of the software inside Keynook come with it.** Each archive has a `THIRD-PARTY-NOTICES` file beside `LICENSE`. Homebrew, DNF, APK and pacman install it too, and the `.deb` has the same text in `/usr/share/doc/keynook/copyright`. ([#179](https://github.com/tyldra/keynook/pull/179))
+- **The licenses of the software inside Keynook come with it.** Each archive has a `THIRD-PARTY-NOTICES` file beside `LICENSE`. Homebrew, DNF, APK and pacman install it too, and the `.deb` has the same text in `/usr/share/doc/keynook/copyright`. It names the crates inside the Rust standard library but doesn't hold their license texts yet. ([#179](https://github.com/tyldra/keynook/pull/179))
+
+### Changed
+
+- **`keynook rename` and `keynook remove` can exit with 1 although the key changed.** They do when the key was shared and your terminals and apps couldn't be updated, and say what failed, as `keynook set` already did. Before, they said nothing and exited with 0. ([#184](https://github.com/tyldra/keynook/pull/184))
+- **An empty `NO_COLOR` no longer turns colour off** in what commands print, as in the full-screen view. Set it to any value, such as `NO_COLOR=1`. ([#184](https://github.com/tyldra/keynook/pull/184))
+
+### Fixed
+
+- **`keynook run` hides a value that starts with another key's value.** When a command printed the longer value in pieces, Keynook could mask only the shorter one and let the rest through. ([#182](https://github.com/tyldra/keynook/pull/182))
+- **Exports and backups leave the folder you choose as it was.** They used to make it readable only by you. The file itself is now private before it holds any value, and `keynook backup --to name.age` works without a folder in front. ([#182](https://github.com/tyldra/keynook/pull/182))
+- **An export in a git worktree or submodule is kept out of git too.** If Keynook can't add it to the repository's exclude list, it stops with "Couldn't keep … out of git" and writes nothing. ([#182](https://github.com/tyldra/keynook/pull/182))
+- **Your own lines stay when Keynook's block in a startup file has lost its last line.** Updating or removing that block deleted everything after it. Keynook now leaves the file alone and names the missing line; put it back or delete the block. ([#183](https://github.com/tyldra/keynook/pull/183))
+- **`keynook scan` reads shell history as the shell does.** From `KEY="two words"` it stored only part of the value and then deleted the line. It now takes the whole value, skips one that only the shell can work out, such as `"$OTHER"`, and leaves a file alone when its lines moved while you answered. ([#183](https://github.com/tyldra/keynook/pull/183))
+- **A 0.x project that couldn't be moved is tried again.** Keynook deleted its old files even when saving the project failed. ([#183](https://github.com/tyldra/keynook/pull/183))
+- **`keynook uninstall` removes every copy of the agent skill that `keynook setup` made**, also after the skill moved to `~/.agents/skills` or setup stopped halfway. ([#183](https://github.com/tyldra/keynook/pull/183))
+- **A locked keyring no longer takes your shared keys away.** When Keynook couldn't read them, changing one removed the block in your startup file and the login item, as if nothing was shared. Both now stay. The full-screen view also says when terminals and apps couldn't be updated. ([#184](https://github.com/tyldra/keynook/pull/184))
+- **On macOS and Linux, a paste in the full-screen view never runs as commands.** One with a line break entered its first line and typed the rest as keys. A paste into a field now goes in whole, or not at all when it has more than one line. On Windows a paste still arrives as typed keys, so its later lines can run. ([#184](https://github.com/tyldra/keynook/pull/184))
+- **Ctrl with a letter no longer acts as that letter in the full-screen view.** ([#184](https://github.com/tyldra/keynook/pull/184))
+- **`keynook env-file` keeps serving after a read that finds the store locked.** That program gets an empty file and Keynook says why; the next read works once the store is open. ([#184](https://github.com/tyldra/keynook/pull/184))
+- **`keynook list | head -1` no longer ends in a panic**, nor does any other command whose reader stops early. ([#184](https://github.com/tyldra/keynook/pull/184))
+- **Messages that were wrong are right.** The New profile panel said prod asks every time, the welcome said only projects get keys, and counts read "1 keys". ([#184](https://github.com/tyldra/keynook/pull/184))
+- **The `.env` server restarts once after an update.** It restarted with every command while a step of the clean-up after that update kept failing. ([#189](https://github.com/tyldra/keynook/pull/189))
 
 ## [2.2.0] - 2026-12-31
 
